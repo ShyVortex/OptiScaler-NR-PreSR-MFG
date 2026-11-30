@@ -8,6 +8,7 @@
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/AmpereMfgStatusText.h>
 #include <menu/MfgSectionPolicy.h>
+#include <misc/HagsPolicy.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
 #include <framegen/xefg/XeMfgLoader.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
@@ -3473,6 +3474,16 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 ShowHelpMarker("Startup reads the PCI ids of the installed GPUs; the driver reports the GPU the game "
                                "uses.\nThe log line \"DLSS FG unlocker:\" lists what was found.");
             }
+        }
+
+        // DLSS FG needs HAGS; read at startup from the real caps, never the spoofed ones (DLSS Unlocked #76).
+        if (state.hagsWarning)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, toneMapColor(ImVec4(1.f, 0.75f, 0.2f, 1.f)));
+            StatusTextWrapped(menuScale, "%s", HagsPolicy::WarningText(state.hagsState));
+            ImGui::PopStyleColor();
+            ShowHelpMarker("Read from Windows at startup. The log line \"HAGS (hardware-accelerated GPU "
+                           "scheduling):\" shows the state found.");
         }
 
         if (mfgView.restartNeeded)

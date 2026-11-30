@@ -1,6 +1,6 @@
 ﻿// HAGS warning for the DLSS FG / MFG unlocker (DLSS Unlocked #76): the rules in the production header
 // OptiScaler/misc/HagsPolicy.h, and source checks that getGpuInfo reads the real state (through the D3DKMT
-// trampoline, never the spoofed export), stays off on Linux, and logs it.
+// trampoline, never the spoofed export), stays off on Linux, logs it, and that the MFG menu section shows it.
 //
 // Build and run from the repository root:
 //   g++ -std=c++20 -Wall -Wextra -o /tmp/hags_warning_unit tests/hags_warning_unit.cpp && /tmp/hags_warning_unit
@@ -91,7 +91,18 @@ int main()
               std::string::npos,
           "the warning is logged");
 
-    // 5. The spoof is untouched: SpoofHAGS still defaults to DLSS-G inputs only
+    // 5. Menu: amber line in the MFG section, from the startup state, before the restart note
+    const auto menu = ReadFile("OptiScaler/menu/menu_common.cpp");
+    const auto section =
+        Slice(menu, "CollapsingHeader(\"DLSS Multi-Frame Generation (MFG)\")", "if (mfgView.restartNeeded)");
+    Check(section.find("if (state.hagsWarning)") != std::string::npos, "the menu warns from state.hagsWarning");
+    Check(section.find("StatusTextWrapped(menuScale, \"%s\", HagsPolicy::WarningText(state.hagsState));") !=
+              std::string::npos,
+          "the menu text wraps at a bounded width (rule 10)");
+    Check(section.find("TextWrapped(") == section.find("StatusTextWrapped(") + std::strlen("Status"),
+          "no column-edge TextWrapped in the section");
+
+    // 6. The spoof is untouched: SpoofHAGS still defaults to DLSS-G inputs only
     const auto config = ReadFile("OptiScaler/Config.cpp");
     Check(config.find("SpoofHAGS.set_volatile_value(FGInput.value_or_default() == FGInput::NvngxFG ||") !=
               std::string::npos,
