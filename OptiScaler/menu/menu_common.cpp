@@ -8,6 +8,7 @@
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/AmpereMfgStatusText.h>
 #include <menu/MfgSectionPolicy.h>
+#include <misc/HagsPolicy.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
 #include <framegen/xefg/XeMfgLoader.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
@@ -3475,12 +3476,23 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
             }
         }
 
+        // DLSS FG needs HAGS; read at startup from the real caps, never the spoofed ones (DLSS Unlocked #76).
+        if (state.hagsWarning)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, toneMapColor(ImVec4(1.f, 0.75f, 0.2f, 1.f)));
+            StatusTextWrapped(menuScale, "%s", HagsPolicy::WarningText(state.hagsState));
+            StatusTextWrapped(menuScale, "The unlocker settings are hidden until it is on.");
+            ImGui::PopStyleColor();
+            ShowHelpMarker("Read from Windows at startup. The log line \"HAGS (hardware-accelerated GPU "
+                           "scheduling):\" shows the state found.");
+        }
+
         if (mfgView.restartNeeded)
             StatusTextWrapped(menuScale, "Save Settings and restart to apply this change.");
 
 #if defined(OPTISCALER_RTX40_MFG)
-        // ── RTX 40 (Ada) ──
-        if (config->FGDLSSGAdaMfgUnlock.value_or_default() || adaEnabledForSession)
+        // ── RTX 40 (Ada) ── (hidden while HAGS is off: DLSS FG cannot run, so its settings do nothing)
+        if (!state.hagsWarning && (config->FGDLSSGAdaMfgUnlock.value_or_default() || adaEnabledForSession))
         {
             SeparatorWithHelpMarker("RTX 40 (Ada)", "Built-in in-memory unlock of the game's nvngx_dlssg.dll. "
                                                     "Requires a supported DLSSG runtime.\nRuns only while OptiScaler "
@@ -3611,8 +3623,8 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         }
 #endif
 
-        // ── RTX 20 / 30 (Turing / Ampere) ──
-        if (ampereActive)
+        // ── RTX 20 / 30 (Turing / Ampere) ── (hidden while HAGS is off, as above)
+        if (ampereActive && !state.hagsWarning)
         {
             {
                 const auto& probeStatus = AmpereMfgLoader::LastStatus();

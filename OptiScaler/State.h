@@ -5,6 +5,7 @@
 #include "misc/SkipSpoof.h"
 #include "framegen/IFGFeature_Dx12.h"
 #include "framegen/dlssg/MfgUnlockerSelect.h"
+#include "misc/HagsPolicy.h"
 #include <inputs/FG/Streamline_Inputs_Dx12.h>
 #include <inputs/FG/Streamline_Inputs_Sl1_Dx12.h>
 
@@ -193,6 +194,9 @@ class State
     MfgUnlockerSelect::Resolution mfgUnlocker {};
     const char* mfgUnlockerArchSource = "none"; // EarlyGpuArch source: d3dkmt / registry / none
     bool mfgUnlockerArchMismatch = false;       // IdentifyGpu later reported another NVIDIA family
+    // Real HAGS state of the NVIDIA adapter (getGpuInfo, never the spoofed value) and whether the menu warns
+    HagsPolicy::HagsState hagsState = HagsPolicy::HagsState::Unknown;
+    bool hagsWarning = false;
 
     // Ampere MFG (SM86/SM75 sideload unlock): mirror of the parsed DLSSG.AmpereMfgMode value
     AmpereMfgMode ampereMfgMode = AmpereMfgMode::External;

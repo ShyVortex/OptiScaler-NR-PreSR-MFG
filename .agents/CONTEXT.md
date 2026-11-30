@@ -11,6 +11,7 @@ OptiScaler is a Windows x64 DLL proxy (dxgi.dll / d3d12.dll / version.dll etc.) 
 - Menu: one `"DLSS Multi-Frame Generation (MFG)"` collapsing header (`menu/MfgSectionPolicy.h`) with an "Unlocker" combo and an RTX 40 or RTX 20/30 sub-block. Locked without an NVIDIA GPU, on RTX 50 and on older cards.
 - RTX 40 options: `AdaMfgMaxFrames` (ceiling, only via `MfgUnlock::EffectiveMax`, `AdaMfgCeiling.h`) and `AdaMfgPreset` (DRS answer for `0x10E41DF1` in `hkNvAPI_DRS_GetSetting`, `DlssgPresetPolicy.h`). Both latched per session. No RTX 40 in-game report yet; the preset route is unconfirmed.
 - RTX 20/30 verified unchanged in-game on Windows and Linux. Rule §4 has the invariants; doc `docs/issues/FG/FG-UNIFIED-DLSSG-SECTION-ADA-PARITY.md`.
+- HAGS off on Windows with an unlocker: log + amber menu warning, and the unlocker sub-blocks are hidden. The real state is read through the D3DKMT trampoline, never the spoofed export (`misc/HagsPolicy.h`; rule §4; doc `docs/issues/FG/FG-DLSSG-HAGS-OFF-WARNING.md`, [DLSS Unlocked #76](https://github.com/ShyVortex/DLSS-Unlocked/issues/76)).
 
 ### Existing Ada MFG Unlocker Pattern
 The Ada (RTX 40) MFG unlocker is the reference pattern. It lives in:
