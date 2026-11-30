@@ -100,6 +100,10 @@ workaround in section 3.
   and the accepted DLSS-G state is kept. `tests/mfg_options` gets a stub for the new helper.
 - Unchanged and passing: `nr_game_native_unit`, `nr_format_bouncing_unit`, `nr_finished_picture_gate_unit`,
   `nr_epoch_external_fg_unit`, `nr_driver_gate_unit`, and the Streamline / DLSS-G source tests.
-- **In game: pending** (test build 0.9.98-pre1). Expected log on the reporter's setup: NR off for 3 s →
+- **Keep path, in game** (maintainer, Lost Soul Aside on Windows, 16 GB card, 0.9.98-pre1 `62bbc54`): NR works as
+  before. The model was created once at 1506×847 through the direct compatibility runtime: 8653 → 8985 MB used
+  of a 15405 MB budget, so **NR's model took about 330 MB** and left about 6.4 GB of headroom. No "freeing" line
+  and no new errors.
+- **Free path, in game: pending** (test build 0.9.98-pre1). Expected log on the reporter's setup: NR off for 3 s →
   "freeing NR's video memory", then no more `eWarnOutOfVRAM` (unless the game's own streaming fills the freed
   memory again). NR back on → model recreated without errors. Quick hotkey toggles → no free.
