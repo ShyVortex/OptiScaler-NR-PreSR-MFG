@@ -102,7 +102,16 @@ int main()
     Check(section.find("TextWrapped(") == section.find("StatusTextWrapped(") + std::strlen("Status"),
           "no column-edge TextWrapped in the section");
 
-    // 6. The spoof is untouched: SpoofHAGS still defaults to DLSS-G inputs only
+    // 6. While the warning shows, the RTX 40 and RTX 20 / 30 sub-blocks are hidden (DLSS FG cannot run)
+    Check(section.find("\"The unlocker settings are hidden until it is on.\"") != std::string::npos,
+          "the menu says why the settings are hidden");
+    Check(menu.find("if (!state.hagsWarning && (config->FGDLSSGAdaMfgUnlock.value_or_default() || "
+                    "adaEnabledForSession))") != std::string::npos,
+          "the RTX 40 sub-block is hidden while HAGS is off");
+    Check(menu.find("if (ampereActive && !state.hagsWarning)") != std::string::npos,
+          "the RTX 20 / 30 sub-block is hidden while HAGS is off");
+
+    // 7. The spoof is untouched: SpoofHAGS still defaults to DLSS-G inputs only
     const auto config = ReadFile("OptiScaler/Config.cpp");
     Check(config.find("SpoofHAGS.set_volatile_value(FGInput.value_or_default() == FGInput::NvngxFG ||") !=
               std::string::npos,

@@ -52,14 +52,22 @@
   - Off: "Hardware-accelerated GPU scheduling is off. DLSS Frame Generation needs it: the game may hide DLSS FG or
     crash when it is turned on. Turn it on in Windows Settings > System > Display > Graphics, then restart Windows."
   - NotSupported: the same, with "It needs Windows 10 2004 or newer and a current NVIDIA driver."
+  - Below it: "The unlocker settings are hidden until it is on." While the warning shows, the RTX 40 and RTX 20 / 30
+    sub-blocks are not drawn: DLSS FG cannot run, so their settings would do nothing. The switch and the "Unlocker"
+    combo stay, and the stored settings are kept. Hiding only skips drawing: every write in those blocks runs only
+    when the user changes a control.
 
 Not changed: `SpoofHAGS`, the unlocker choice, External / Internal mode. No setting is added.
 
 ## 6. Verification
 
-- `tests/hags_warning_unit.cpp` (26/26): the caps → state rules, the warning gate (Linux, Unknown, no unlocker),
+- `tests/hags_warning_unit.cpp` (29/29): the caps → state rules, the warning gate (Linux, Unknown, no unlocker),
   the texts, the probe using the trampoline and the NVIDIA adapter's WDDM 2.7 caps, every adapter handle closed,
-  the Windows-only read, the log lines, the menu line and its bounded wrap, and `SpoofHAGS`'s default unchanged.
-- Unchanged and passing: `mfg_unlocker_select_unit` (71 checks), `menu_width_unit` (7/7).
-- **In game: pending.** Windows with an unlocker and HAGS off → the log warning and the amber menu line; HAGS on →
-  `HAGS ...: on` and no warning; Linux → `unknown` and no warning.
+  the Windows-only read, the log lines, the menu line and its bounded wrap, the hidden sub-blocks, and
+  `SpoofHAGS`'s default unchanged.
+- Unchanged and passing: `mfg_unlocker_select_unit` (71 checks), `mfg_section_policy_unit` (54 checks),
+  `menu_width_unit` (7/7), `turing_menu_recognition_unit`.
+- **In game, HAGS off** (maintainer, Windows, RTX 20/30 unlocker in External mode, 0.9.98-pre2 `6b6f3c33`): the amber
+  warning shows in the MFG section. The sub-blocks below it were still drawn; they are hidden since this change.
+- **Pending:** the hidden sub-blocks with HAGS off; HAGS on → `HAGS ...: on` and no warning; Linux → `unknown` and
+  no warning.
