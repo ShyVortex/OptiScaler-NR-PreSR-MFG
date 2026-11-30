@@ -854,6 +854,9 @@
     <ClInclude Include="misc\EarlyGpuArch.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="misc\HagsPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="framegen\dlssg\MfgUnlockerSelect.h">
       <Filter>Header Files</Filter>
     </ClInclude>

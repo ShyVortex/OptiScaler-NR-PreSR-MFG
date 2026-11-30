@@ -53,6 +53,7 @@
 #include <version_check.h>
 #include <misc/IdentifyGpu.h>
 #include <misc/EarlyGpuArch.h>
+#include <misc/HagsPolicy.h>
 #include <dlssnr/DlssNr_DriverGate.h>
 #include <sha1/sha1.hpp>
 
@@ -1744,6 +1745,68 @@ void CheckMemoryForProxies()
     NVNGXProxy::InitNVNGX();
 }
 
+// Real HAGS state of the first NVIDIA adapter (DLSS Unlocked #76). hookGdi32 detours D3DKMTQueryAdapterInfo in place
+// and SpoofHAGS rewrites the WDDM 2.7 caps, so the query goes through the trampoline o_D3DKMTQueryAdapterInfo; when
+// the hook is not attached, the export itself is the real function.
+static HagsPolicy::HagsState ReadRealHagsState()
+{
+    HMODULE gdi32 = GetModuleHandleW(L"gdi32.dll");
+    if (gdi32 == nullptr)
+        return HagsPolicy::HagsState::Unknown;
+
+    auto enumAdapters =
+        reinterpret_cast<PFN_D3DKMTEnumAdapters>(KernelBaseProxy::GetProcAddress_()(gdi32, "D3DKMTEnumAdapters"));
+    auto closeAdapter =
+        reinterpret_cast<PFN_D3DKMTCloseAdapter>(KernelBaseProxy::GetProcAddress_()(gdi32, "D3DKMTCloseAdapter"));
+    auto queryAdapterInfo = o_D3DKMTQueryAdapterInfo != nullptr
+                                ? o_D3DKMTQueryAdapterInfo
+                                : reinterpret_cast<PFN_D3DKMTQueryAdapterInfo>(
+                                      KernelBaseProxy::GetProcAddress_()(gdi32, "D3DKMTQueryAdapterInfo"));
+
+    if (enumAdapters == nullptr || closeAdapter == nullptr || queryAdapterInfo == nullptr)
+        return HagsPolicy::HagsState::Unknown;
+
+    D3DKMT_ENUMADAPTERS enumeration = {};
+    if (enumAdapters(&enumeration) != 0)
+        return HagsPolicy::HagsState::Unknown;
+
+    auto state = HagsPolicy::HagsState::Unknown;
+
+    for (ULONG i = 0; i < enumeration.NumAdapters && i < MAX_ENUM_ADAPTERS; i++)
+    {
+        const auto adapter = enumeration.Adapters[i].hAdapter;
+
+        if (state == HagsPolicy::HagsState::Unknown)
+        {
+            D3DKMT_QUERY_DEVICE_IDS ids = {};
+            D3DKMT_QUERYADAPTERINFO idQuery = {};
+            idQuery.hAdapter = adapter;
+            idQuery.Type = KMTQAITYPE_PHYSICALADAPTERDEVICEIDS;
+            idQuery.pPrivateDriverData = &ids;
+            idQuery.PrivateDriverDataSize = sizeof(ids);
+
+            if (queryAdapterInfo(&idQuery) == 0 && ids.DeviceIds.VendorID == 0x10DE)
+            {
+                D3DKMT_WDDM_2_7_CAPS caps = {};
+                D3DKMT_QUERYADAPTERINFO capsQuery = {};
+                capsQuery.hAdapter = adapter;
+                capsQuery.Type = KMTQAITYPE_WDDM_2_7_CAPS;
+                capsQuery.pPrivateDriverData = &caps;
+                capsQuery.PrivateDriverDataSize = sizeof(caps);
+
+                const bool queried = queryAdapterInfo(&capsQuery) == 0;
+                state = HagsPolicy::FromCaps(queried, queried && caps.HwSchSupported, queried && caps.HwSchEnabled);
+            }
+        }
+
+        D3DKMT_CLOSEADAPTER close = {};
+        close.hAdapter = adapter;
+        closeAdapter(&close);
+    }
+
+    return state;
+}
+
 DWORD WINAPI getGpuInfo(LPVOID hModuleVoid)
 {
     auto primaryGpu = IdentifyGpu::getPrimaryGpu();
@@ -1773,6 +1836,16 @@ DWORD WINAPI getGpuInfo(LPVOID hModuleVoid)
                          MfgUnlockerSelect::ArchName(reported));
             }
         }
+
+        // DLSS FG needs HAGS; the unlockers run the real DLSS-G runtime, which SpoofHAGS cannot help.
+        if (!state.isRunningOnLinux)
+            state.hagsState = ReadRealHagsState();
+
+        state.hagsWarning = HagsPolicy::ShouldWarn(state.isRunningOnLinux, state.hagsState,
+                                                   unlocker.owner != MfgUnlockerSelect::Owner::None);
+        LOG_INFO("HAGS (hardware-accelerated GPU scheduling): {}", HagsPolicy::StateName(state.hagsState));
+        if (state.hagsWarning)
+            LOG_WARN("DLSS FG unlocker: {}", HagsPolicy::WarningText(state.hagsState));
     }
 
     // NR needs driver 610.88+ on Windows (616.64+ recommended). A volatile off keeps every NR path disabled
