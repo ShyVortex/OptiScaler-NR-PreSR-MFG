@@ -13,6 +13,8 @@
 #include <hooks/Reflex_Hooks.h>
 #include <hooks/Streamline_Hooks.h>
 #include <hooks/DxgiFactory_Hooks.h>
+#include <dlssnr/DlssNr_MemoryRelease.h>
+#include <dlssnr/DlssNr_VideoMemory.h>
 
 #include <magic_enum.hpp>
 
@@ -39,6 +41,8 @@ static bool CommitDlssgDispatchOptions(sl::Result result, const sl::DLSSGOptions
 {
     if (result != sl::Result::eOk)
     {
+        if (result == sl::Result::eWarnOutOfVRAM)
+            DlssNr::MemoryRelease::NoteOutOfVram(DlssNr::VideoMemory::NowMs());
         LOG_ERROR("Couldn't set DLSSG options, error: {}", magic_enum::enum_name(result));
         return false;
     }

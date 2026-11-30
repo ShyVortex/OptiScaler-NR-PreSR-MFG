@@ -2,6 +2,10 @@
 
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
 
 // ShyVortex/OptiScaler-NR-PreSR-MFG#44: with NR turned off, OptiScaler's NR kept its NGX feature and textures, and
 // DLSS-G stayed over Streamline's VRAM budget on an 8 GB card. NR's memory is now freed when NR has been off for a
@@ -18,8 +22,28 @@
 // 8. Decide: an unknown headroom reading never frees on its own; with a recent refusal it does.
 // 9. Headroom(): usage at or over budget is 0; a zero budget is unknown.
 // 10. NoteOutOfVram / SinceOutOfVram: never reported is empty; a report is measured from its time.
+// 11. Both DLSS-G option paths note eWarnOutOfVRAM: OptiScaler's own (CommitDlssgDispatchOptions) and the game's
+//     (hkslDLSSGSetOptions, both the pass-through and the copied-options call), and pass the result through.
+// 12. The probe reads the adapter's local segment budget through the real dxgi export with spoofing skipped, caches
+//     the adapter per LUID, never releases COM objects at shutdown, and returns empty when unknown.
+// 13. NR model creation logs the video memory reading before and after, so NR's footprint is measured in game.
 
 using namespace DlssNr::MemoryRelease;
+
+static std::string ReadFile(const char* path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+    {
+        std::fprintf(stderr, "cannot open %s (run from the repository root)\n", path);
+        std::exit(1);
+    }
+    std::ostringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+
+static bool Has(const std::string& text, const char* needle) { return text.find(needle) != std::string::npos; }
 
 static constexpr uint64_t GiB = 1ull << 30;
 static constexpr uint64_t MiB = 1ull << 20;
@@ -85,6 +109,41 @@ int main()
     }
     assert(Describe(Reason::LowHeadroom)[0] != '\0' && Describe(Reason::DlssgOutOfVram)[0] != '\0');
 
-    std::puts("nr_memory_release_unit: 10/10 PASS");
+    // 11
+    {
+        const auto dlssg = ReadFile("OptiScaler/framegen/dlssg/DLSSG_Dx12.cpp");
+        const auto commit = dlssg.substr(dlssg.find("static bool CommitDlssgDispatchOptions"));
+        assert(commit.find("eWarnOutOfVRAM") < commit.find("return false;"));
+        assert(Has(commit, "DlssNr::MemoryRelease::NoteOutOfVram(DlssNr::VideoMemory::NowMs())"));
+
+        const auto sl = ReadFile("OptiScaler/hooks/Streamline_Hooks.cpp");
+        assert(Has(sl, "static sl::Result NoteDlssgOptionsResult(sl::Result result)"));
+        assert(Has(sl, "NoteDlssgOptionsResult(o_slDLSSGSetOptions(viewport, options))"));
+        assert(Has(sl, "NoteDlssgOptionsResult(o_slDLSSGSetOptions(viewport, newOptions))"));
+        const auto note = sl.substr(sl.find("static sl::Result NoteDlssgOptionsResult"));
+        assert(note.find("return result;") < note.find("sl::Result StreamlineHooks::hkslDLSSGSetOptions"));
+    }
+    // 12
+    {
+        const auto probe = ReadFile("OptiScaler/dlssnr/DlssNr_VideoMemory.cpp");
+        assert(Has(probe, "ScopedSkipSpoofingThread"));
+        assert(Has(probe, "DxgiProxy::CreateDxgiFactory_()"));
+        assert(Has(probe, "EnumAdapterByLuid"));
+        assert(Has(probe, "QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL"));
+        assert(Has(probe, "MemoryRelease::Headroom(reading->budgetBytes, reading->usageBytes)"));
+        assert(Has(probe, "isShuttingDown"));
+        assert(Has(probe, "AdapterCache* cache = new AdapterCache;"));
+    }
+    // 13
+    {
+        const auto proxy = ReadFile("OptiScaler/dlssnr/DlssNr_Proxy.cpp");
+        const auto before = proxy.find("VideoMemory::LogReading(device, \"before the NR model is created\")");
+        const auto create = proxy.find("LOG_INFO(\"DLSS-NR: feature created at");
+        const auto after = proxy.find("VideoMemory::LogReading(device, \"after the NR model is created\")");
+        assert(before != std::string::npos && create != std::string::npos && after != std::string::npos);
+        assert(before < create && create < after);
+    }
+
+    std::puts("nr_memory_release_unit: 13/13 PASS");
     return 0;
 }

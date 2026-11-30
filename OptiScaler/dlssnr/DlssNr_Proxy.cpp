@@ -5,6 +5,7 @@
 #include "DlssNr_CompatibilityRuntime.h"
 #include "DlssNr_PrivateCreation.h"
 #include "DlssNr_DriverGate.h"
+#include "DlssNr_VideoMemory.h"
 #include <State.h>
 
 #include <Logger.h>
@@ -178,6 +179,7 @@ unsigned int Context::Impl::Prepare(ID3D12GraphicsCommandList* cmdList, ID3D12De
         state.creation = std::move(creation);
         NgxDiagnostics::Scope nrCreateTrace;
         NgxDiagnostics::RuntimeReport(cmdList, device, "before CreateFeature(18)");
+        VideoMemory::LogReading(device, "before the NR model is created");
         LOG_INFO("NR diagnostic creation: {}x{}, preset={}, style={}, intensity={}, structure={}, tone={}, "
                  "skin={}, autoMask={}, node masks=1/1, UI correction=1, UI/control/backbuffer=null, epoch={}",
                  width, height, settings.preset, settings.style, settings.intensity, settings.localStructure,
@@ -253,6 +255,7 @@ unsigned int Context::Impl::Prepare(ID3D12GraphicsCommandList* cmdList, ID3D12De
         state.creation->Record(cmdList);
         LOG_INFO("DLSS-NR: feature created at {}x{} through {}", width, height,
                  state.compatibility ? "direct compatibility runtime" : "NVIDIA NGX driver");
+        VideoMemory::LogReading(device, "after the NR model is created");
 
         // Creation must reach the GPU before any evaluation is recorded.
         return (unsigned int) NVSDK_NGX_Result_Success;
