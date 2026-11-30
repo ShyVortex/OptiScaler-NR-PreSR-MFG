@@ -27,6 +27,10 @@
 // 12. The probe reads the adapter's local segment budget through the real dxgi export with spoofing skipped, caches
 //     the adapter per LUID, never releases COM objects at shutdown, and returns empty when unknown.
 // 13. NR model creation logs the video memory reading before and after, so NR's footprint is measured in game.
+// 14. IFeature_Dx12::Evaluate checks the release right after the lazy NR creation and before the input hold, and only
+//     when it did not just create the owner.
+// 15. The release goes only through RetireNeuralRendering (the GPU-safe retire path), is driven by the tracker with
+//     "NR off" = !OwnNrEnabled(), and keeps the memory when the rule says Keep.
 
 using namespace DlssNr::MemoryRelease;
 
@@ -144,6 +148,33 @@ int main()
         assert(before < create && create < after);
     }
 
-    std::puts("nr_memory_release_unit: 13/13 PASS");
+    // 14
+    {
+        const auto feature = ReadFile("OptiScaler/upscalers/IFeature_Dx12.cpp");
+        const auto evaluate = feature.substr(feature.find("bool IFeature_Dx12::Evaluate("));
+        const auto create = evaluate.find("NeuralRendering = std::make_unique<DlssNr_Dx12>");
+        const auto release = evaluate.find("ReleaseIdleNeuralRendering();");
+        const auto hold = evaluate.find("NeuralRendering->BeginInputHold(");
+        assert(create != std::string::npos && release != std::string::npos && hold != std::string::npos);
+        assert(create < release && release < hold);
+        assert(evaluate.substr(create, release - create).find("else") != std::string::npos);
+    }
+    // 15
+    {
+        const auto feature = ReadFile("OptiScaler/upscalers/IFeature_Dx12.cpp");
+        const auto body = feature.substr(feature.find("void IFeature_Dx12::ReleaseIdleNeuralRendering()"));
+        assert(Has(body, "_nrMemoryRelease.Due(!DlssNr::OwnNrEnabled(), NeuralRendering != nullptr, now)"));
+        assert(Has(body, "MemoryRelease::Decide(headroom, MemoryRelease::SinceOutOfVram(now))"));
+        const auto keep = body.find("if (reason == MemoryRelease::Reason::Keep)");
+        const auto retire = body.find("RetireNeuralRendering();");
+        assert(keep != std::string::npos && retire != std::string::npos && keep < retire);
+        assert(body.find("NeuralRendering.reset(") == std::string::npos);
+        assert(body.find("NeuralRendering.release(") == std::string::npos);
+
+        const auto header = ReadFile("OptiScaler/upscalers/IFeature_Dx12.h");
+        assert(Has(header, "DlssNr::MemoryRelease::Tracker _nrMemoryRelease"));
+    }
+
+    std::puts("nr_memory_release_unit: 15/15 PASS");
     return 0;
 }

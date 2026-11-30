@@ -7,6 +7,7 @@
 #include "State.h"
 #include <dlssnr/DlssNr_Pipeline_Dx12.h>
 #include <dlssnr/DlssNr_OwnNr.h>
+#include <dlssnr/DlssNr_VideoMemory.h>
 
 void IFeature_Dx12::ResourceBarrier(ID3D12GraphicsCommandList* InCommandList, ID3D12Resource* InResource,
                                     D3D12_RESOURCE_STATES InBeforeState, D3D12_RESOURCE_STATES InAfterState) const
@@ -82,6 +83,8 @@ bool IFeature_Dx12::Evaluate(ID3D12GraphicsCommandList* InCommandList, NVSDK_NGX
 
     if (!NeuralRendering && DlssNr::OwnNrEnabled())
         NeuralRendering = std::make_unique<DlssNr_Dx12>("Neural Rendering", Device);
+    else
+        ReleaseIdleNeuralRendering(); // before the input hold, so nothing is open on a retired owner
 
     // Hold the inputs shared by NR and SR, not just NR's colour. Restore temporary
     // jitter/exposure/reset parameters even when evaluation exits early.
@@ -498,3 +501,33 @@ IFeature_Dx12::~IFeature_Dx12()
 }
 
 void IFeature_Dx12::RetireNeuralRendering() { DlssNr_Dx12::Retire(std::move(NeuralRendering)); }
+
+// NR turned off keeps its model and textures. When it has been off for a while and video memory is tight, retire it
+// so DLSS-G can fit under Streamline's budget (ShyVortex/OptiScaler-NR-PreSR-MFG#44). Turning NR back on recreates
+// it on the next evaluation, the same as the first time.
+void IFeature_Dx12::ReleaseIdleNeuralRendering()
+{
+    namespace MemoryRelease = DlssNr::MemoryRelease;
+
+    const auto now = DlssNr::VideoMemory::NowMs();
+    if (!_nrMemoryRelease.Due(!DlssNr::OwnNrEnabled(), NeuralRendering != nullptr, now))
+        return;
+
+    const auto reading = DlssNr::VideoMemory::Read(Device);
+    const auto headroom =
+        reading ? MemoryRelease::Headroom(reading->budgetBytes, reading->usageBytes) : std::optional<uint64_t> {};
+    const auto reason = MemoryRelease::Decide(headroom, MemoryRelease::SinceOutOfVram(now));
+    if (reason == MemoryRelease::Reason::Keep)
+        return;
+
+    constexpr double MiB = 1024.0 * 1024.0;
+    if (reading)
+        LOG_INFO("DLSS-NR: freeing NR's video memory after {:.1f} s off: {} ({:.0f} MB used of a {:.0f} MB budget)",
+                 _nrMemoryRelease.OffForMs(now) / 1000.0, MemoryRelease::Describe(reason), reading->usageBytes / MiB,
+                 reading->budgetBytes / MiB);
+    else
+        LOG_INFO("DLSS-NR: freeing NR's video memory after {:.1f} s off: {} (budget unavailable)",
+                 _nrMemoryRelease.OffForMs(now) / 1000.0, MemoryRelease::Describe(reason));
+
+    RetireNeuralRendering();
+}
