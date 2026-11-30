@@ -123,6 +123,13 @@ description: Architecture, frame generation, and safety rules for OptiScaler
      - Menu: one `CollapsingHeader("DLSS Multi-Frame Generation (MFG)")` before the External FG early return (rule §3), driven by `menu/MfgSectionPolicy.h`. Locked without an NVIDIA GPU, on RTX 50 and on older cards (a set switch can still be turned off). The RTX 20/30 sub-block keeps every existing control unchanged. Width mark "FG: DLSS MFG unlocker" (rule §10).
      - Packaging refuses `MfgUnlock`, `AdaMfgUnlock` or `AmpereMfgUnlock` switched on.
      - Documentation: `docs/issues/FG/FG-UNIFIED-DLSSG-SECTION-ADA-PARITY.md`, `docs/RTX40-MFG.md`. Associated tests: `tests/mfg_unlocker_select_unit.cpp`, `tests/mfg_section_policy_unit.cpp`.
+   - **HAGS off with an unlocker: warn and hide its settings (verified in-game on Windows, 0.9.98-pre2; [DLSS Unlocked #76](https://github.com/ShyVortex/DLSS-Unlocked/issues/76))**:
+     - DLSS FG needs Windows hardware-accelerated GPU scheduling. With it off, RE Requiem crashed when DLSS FG was turned on under the RTX 20/30 unlocker, with no hint from OptiScaler.
+     - `SpoofHAGS` only changes what the game reads; it cannot turn HAGS on for the real DLSS-G runtime both unlockers use. Never "fix" this with more spoofing.
+     - `getGpuInfo` reads the real state on Windows only (`ReadRealHagsState`, `dllmain.cpp`): the first NVIDIA adapter's `KMTQAITYPE_WDDM_2_7_CAPS`, through the `o_D3DKMTQueryAdapterInfo` trampoline (the plain export only when the hook is not attached). Never query through the hooked export: the spoof would hide the real value.
+     - Rules in `OptiScaler/misc/HagsPolicy.h`: warn only on Windows, only for Off / NotSupported (Unknown never warns), only with an unlocker owner. The log always has `HAGS (hardware-accelerated GPU scheduling): …`.
+     - Menu: the amber warning in the "DLSS Multi-Frame Generation (MFG)" section (`StatusTextWrapped`, rule §10). While it shows, the RTX 40 and RTX 20/30 sub-blocks are not drawn (`!state.hagsWarning`); the switch and "Unlocker" combo stay and stored settings are kept. Never move per-frame logic into those sub-blocks: hiding them must only skip drawing.
+     - Documentation: `docs/issues/FG/FG-DLSSG-HAGS-OFF-WARNING.md`. Associated test: `tests/hags_warning_unit.cpp`.
 
 5. **Permanent Workflow Branches & Integration Lifecycle**:
    - **`merge-upstream` (Permanent Branch)**:

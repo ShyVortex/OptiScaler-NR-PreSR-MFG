@@ -69,5 +69,6 @@ Not changed: `SpoofHAGS`, the unlocker choice, External / Internal mode. No sett
   `menu_width_unit` (7/7), `turing_menu_recognition_unit`.
 - **In game, HAGS off** (maintainer, Windows, RTX 20/30 unlocker in External mode, 0.9.98-pre2 `6b6f3c33`): the amber
   warning shows in the MFG section. The sub-blocks below it were still drawn; they are hidden since this change.
-- **Pending:** the hidden sub-blocks with HAGS off; HAGS on → `HAGS ...: on` and no warning; Linux → `unknown` and
-  no warning.
+- **Fix confirmed in game** (maintainer, Windows, 0.9.98-pre2 `1c055ef2`): with HAGS off the section shows only the
+  switch, the "Unlocker" combo and the warning.
+- Not separately reported: Linux (`unknown`, no warning by design).
