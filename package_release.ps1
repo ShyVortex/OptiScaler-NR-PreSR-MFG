@@ -223,6 +223,7 @@ $licMap = @{
     'external/FidelityFX-SDK-v2/docs/license.md' = 'Licenses/FidelityFX_v2_LICENSE.md'
     'external/directx_agility_sdk/LICENSE.txt' = 'Licenses/DirectX_LICENSE.txt'
     'Licenses/RenoDX_ATTRIBUTION.txt' = 'Licenses/RenoDX_ATTRIBUTION.txt'
+    'Licenses/dlssg-open_LICENSE.md' = 'Licenses/dlssg-open_LICENSE.md'
 }
 foreach ($entry in $licMap.GetEnumerator()) {
     $srcPath = Join-Path $root $entry.Key

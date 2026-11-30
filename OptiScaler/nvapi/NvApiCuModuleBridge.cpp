@@ -10,6 +10,7 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace NvApiCuModuleBridge
@@ -116,6 +117,7 @@ std::unordered_map<NVDX_ObjectHandle, std::vector<uint8_t>> g_retargetedCubins;
 
 std::mutex g_twinMutex;
 std::vector<NvApiCuModulePolicy::ElfCubin> g_twins;
+std::unordered_set<HMODULE> g_indexedTwinModules;
 int g_twinsTargetSm = 0;
 
 std::mutex g_launchMutex;
@@ -152,18 +154,21 @@ int GetEffectiveTargetSm()
 void EnsureTwinsLoaded(int targetSm)
 {
     std::scoped_lock lock(g_twinMutex);
-    if (g_twinsTargetSm == targetSm)
-        return;
-
-    g_twins.clear();
-    g_twinsTargetSm = targetSm;
+    if (g_twinsTargetSm != targetSm)
+    {
+        g_twins.clear();
+        g_indexedTwinModules.clear();
+        g_twinsTargetSm = targetSm;
+    }
 
     const char* candidates[] = { "nvngx_dlssg.dll", "nvngx_dlss.dll" };
     for (const char* modName : candidates)
     {
         HMODULE hMod = GetModuleHandleA(modName);
-        if (!hMod)
+        if (!hMod || g_indexedTwinModules.contains(hMod))
             continue;
+
+        g_indexedTwinModules.insert(hMod);
 
         char path[MAX_PATH] {};
         if (!GetModuleFileNameA(hMod, path, MAX_PATH))
@@ -209,6 +214,14 @@ bool RewriteCubinIfNeeded(const void* data, size_t size, std::vector<uint8_t>& o
         if (loggedFatbins.fetch_add(1) < 8)
             LOG_INFO("NvApiCuModuleBridge: retargeted {} PTX fatbin entry(ies) -> sm_{}", patchedEntries, targetSm);
         return true;
+    }
+
+    // Only load twin modules from disk when an incoming raw CUDA ELF actually targets a newer SM.
+    NvApiCuModulePolicy::ElfCubin incoming;
+    if (!NvApiCuModulePolicy::ParseElfCubin(static_cast<const uint8_t*>(data), size, incoming) ||
+        static_cast<int>(incoming.sm) <= targetSm)
+    {
+        return false;
     }
 
     EnsureTwinsLoaded(targetSm);
