@@ -597,6 +597,8 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="proxies\FfxApi_Proxy.h" />
     <ClInclude Include="hooks\D3D11_Hooks.h" />
     <ClInclude Include="hooks\Vulkan_Hooks.h" />
+    <ClInclude Include="nvapi\NvApiCuModuleBridge.h" />
+    <ClInclude Include="nvapi\NvApiCuModulePolicy.h" />
     <ClInclude Include="nvapi\NvApiHooks.h" />
     <ClInclude Include="nvapi\NvApiTypes.h" />
     <ClInclude Include="nvapi\external\nvapi.h" />
@@ -825,6 +827,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClCompile Include="inputs\XeSS_Vulkan.cpp" />
     <ClCompile Include="misc\FrameLimit.cpp" />
     <ClCompile Include="nvapi\fakenvapi.cpp" />
+    <ClCompile Include="nvapi\NvApiCuModuleBridge.cpp" />
     <ClCompile Include="nvapi\NvApiHooks.cpp" />
     <ClCompile Include="nvapi\NvApiTypes.cpp" />
     <ClCompile Include="hooks\Reflex_Hooks.cpp" />

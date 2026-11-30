@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "NvApiHooks.h"
+#include "NvApiCuModuleBridge.h"
 #include <NvApiDriverSettings.h>
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
@@ -597,6 +598,9 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
             return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
         }
 
+        if (void* cuFunc = NvApiCuModuleBridge::TryResolveInterface(InterfaceId, o_NvAPI_QueryInterface))
+            return cuFunc;
+
         return o_NvAPI_QueryInterface ? o_NvAPI_QueryInterface(InterfaceId) : nullptr;
     }
 
@@ -627,6 +631,9 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
                  "NVAPI_OK");
         return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
     }
+
+    if (void* cuFunc = NvApiCuModuleBridge::TryResolveInterface(InterfaceId, o_NvAPI_QueryInterface))
+        return cuFunc;
 
     if (InterfaceId == GET_ID(NvAPI_D3D_SetSleepMode) || InterfaceId == GET_ID(NvAPI_D3D_Sleep) ||
         InterfaceId == GET_ID(NvAPI_D3D_GetLatency) || InterfaceId == GET_ID(NvAPI_D3D_SetLatencyMarker) ||

@@ -164,6 +164,12 @@
     <ClInclude Include="hooks\Reflex_Hooks.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="nvapi\NvApiCuModuleBridge.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="nvapi\NvApiCuModulePolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="nvapi\NvApiHooks.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1287,6 +1293,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="nvapi\fakenvapi.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="nvapi\NvApiCuModuleBridge.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="nvapi\NvApiHooks.cpp">

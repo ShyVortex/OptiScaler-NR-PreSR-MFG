@@ -20,6 +20,8 @@
 #include <proxies/KernelBase_Proxy.h>
 #include <imgui/ImGuiNotify.hpp>
 
+#include <atomic>
+#include <cstring>
 #include <json.hpp>
 #include <sl1_reflex.h>
 #include <magic_enum.hpp>
@@ -82,6 +84,24 @@ void StreamlineHooks::streamlineLogCallback(sl::LogType type, const char* msg)
 {
     if (msg == nullptr)
         return;
+
+    // On Linux/Proton, Streamline's RSYNC Reflex/DMFG timing calls fail every frame across all worker threads.
+    // Because OptiScaler flushes every log line synchronously, unbounded logging of this message stalls render threads.
+    if (type == sl::LogType::eError && State::Instance().isRunningOnLinux &&
+        (std::strstr(msg, "RSYNC: setDynamicMFGParams failed") != nullptr ||
+         std::strstr(msg, "RSYNC: setReflexTiming failed") != nullptr))
+    {
+        static std::atomic<uint32_t> s_linuxRsyncErrors { 0 };
+        const uint32_t count = s_linuxRsyncErrors.fetch_add(1, std::memory_order_relaxed);
+        if (count >= 5)
+        {
+            if (o_logCallback != nullptr)
+                o_logCallback(type, msg);
+            return;
+        }
+        if (count == 4)
+            LOG_WARN("StreamlineHooks: suppressing further Linux RSYNC setDynamicMFGParams/setReflexTiming log spam");
+    }
 
     char* trimmed_msg = trimStreamlineLog(msg);
     if (trimmed_msg != nullptr)
