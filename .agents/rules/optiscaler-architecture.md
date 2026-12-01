@@ -123,6 +123,31 @@ description: Architecture, frame generation, and safety rules for OptiScaler
      - Menu: one `CollapsingHeader("DLSS Multi-Frame Generation (MFG)")` before the External FG early return (rule §3), driven by `menu/MfgSectionPolicy.h`. Locked without an NVIDIA GPU, on RTX 50 and on older cards (a set switch can still be turned off). The RTX 20/30 sub-block keeps every existing control unchanged. Width mark "FG: DLSS MFG unlocker" (rule §10).
      - Packaging refuses `MfgUnlock`, `AdaMfgUnlock` or `AmpereMfgUnlock` switched on.
      - Documentation: `docs/issues/FG/FG-UNIFIED-DLSSG-SECTION-ADA-PARITY.md`, `docs/RTX40-MFG.md`. Associated tests: `tests/mfg_unlocker_select_unit.cpp`, `tests/mfg_section_policy_unit.cpp`.
+   - **HAGS off with an unlocker: warn and hide its settings (verified in-game on Windows, 0.9.98-pre2; [DLSS Unlocked #76](https://github.com/ShyVortex/DLSS-Unlocked/issues/76))**:
+     - DLSS FG needs Windows hardware-accelerated GPU scheduling. With it off, RE Requiem crashed when DLSS FG was turned on under the RTX 20/30 unlocker, with no hint from OptiScaler.
+     - `SpoofHAGS` only changes what the game reads; it cannot turn HAGS on for the real DLSS-G runtime both unlockers use. Never "fix" this with more spoofing.
+     - `getGpuInfo` reads the real state on Windows only (`ReadRealHagsState`, `dllmain.cpp`): the first NVIDIA adapter's `KMTQAITYPE_WDDM_2_7_CAPS`, through the `o_D3DKMTQueryAdapterInfo` trampoline (the plain export only when the hook is not attached). Never query through the hooked export: the spoof would hide the real value.
+     - Rules in `OptiScaler/misc/HagsPolicy.h`: warn only on Windows, only for Off / NotSupported (Unknown never warns), only with an unlocker owner. The log always has `HAGS (hardware-accelerated GPU scheduling): …`.
+     - Menu: the amber warning in the "DLSS Multi-Frame Generation (MFG)" section (`StatusTextWrapped`, rule §10). While it shows, the RTX 40 and RTX 20/30 sub-blocks are not drawn (`!state.hagsWarning`); the switch and "Unlocker" combo stay and stored settings are kept. Never move per-frame logic into those sub-blocks: hiding them must only skip drawing.
+     - Documentation: `docs/issues/FG/FG-DLSSG-HAGS-OFF-WARNING.md`. Associated test: `tests/hags_warning_unit.cpp`.
+   - **Linux D3D12 CuModule bridge for DLSS-G (verified in-game on Linux: TLOU2 4X by the maintainer, Witcher 3 and Cyberpunk 2X–6X by o-qn, Metro 2033 Redux SR/NR regression check; 0.9.98, [PR #45](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/pull/45), [DLSS Unlocked #63](https://github.com/ShyVortex/DLSS-Unlocked/issues/63))**:
+     - **Why it exists:** dxvk-nvapi has no `NvAPI_D3D12_CreateCuModule` / `CreateCuFunction` / `LaunchCuKernelChain(Ex)` / `DestroyCu*`. Without them DLSS-G falls back to `CreateCubinComputeShaderExV2`, which fails on vkd3d-proton (`0xBAD00002`, mod log `routed:false status -3`, TLOU2 black screen).
+     - **What it does** (`OptiScaler/nvapi/NvApiCuModuleBridge.{h,cpp}`, rules in `NvApiCuModulePolicy.h`, adapted from dlssg-open, MIT):
+       - it provides those functions on top of vkd3d-proton's `ID3D12DeviceExt` / `ID3D12GraphicsCommandListExt(1)`;
+       - it wraps the `CreateCubin*` / `DestroyCubin*` calls;
+       - it retargets PTX fatbins to the GPU's SM and swaps ELF cubins above that SM for matching twins.
+     - **Entry point:** `NvApiHooks::hkNvAPI_QueryInterface` calls `NvApiCuModuleBridge::TryResolveInterface` in both modes. It must return `nullptr` at once for every interface ID outside the CuModule / Cubin tables. Never let it resolve other IDs: the first PR revision returned the real `SetSleepMode` before the Reflex branch and bypassed `ReflexHooks` on every platform (rule §8).
+     - **Activation gates — never widen them:**
+       - The CuModule functions are provided only when the GPU is NVIDIA, OptiScaler runs on Linux or vkd3d-proton, and the real NVAPI returns no function (`ShouldProvideCuModuleBridge`). A driver or future dxvk-nvapi that implements them keeps its own.
+       - The Cubin wrapper runs only when the GPU is NVIDIA, on Linux or vkd3d-proton, with a real function and a target SM (`ShouldWrapCubinShaders`). Target SM: Turing 75, Ampere 86, Ada / Blackwell 0 (off). `DXVK_NVAPI_CUBIN_RETARGET_SM` overrides it (`0` / `off` turns retargeting off). There is no INI switch yet.
+     - **Cubins at or below the target SM pass through untouched** (`RewriteCubinIfNeeded` returns before any disk read). This keeps SR / RR / NR cubins as they were.
+     - **Twins are indexed per `HMODULE`** (`g_indexedTwinModules`), and the index is cleared only when the target SM changes. Never cache once per SM: a DLSS SR cubin arriving before `nvngx_dlssg.dll` loads would leave DLSS-G without twins.
+     - **Expected side effect:** on Linux, NGX also takes the CuModule path for DLSS SR, so its PTX is retargeted through the bridge. This was checked in Metro 2033 Redux and is not a regression.
+     - **RSYNC log throttle (`StreamlineHooks::streamlineLogCallback`):** Linux only. After 5 lines, Streamline's per-frame `RSYNC: setDynamicMFGParams failed` / `setReflexTiming failed` errors go only to the game's callback, not OptiScaler's log.
+     - **Licence:** `Licenses/dlssg-open_LICENSE.md` stays in `package_release.ps1` `$licMap`.
+     - **Proton-side hangs are not the bridge:** Proton-CachyOS 11.0-20261015 hangs after DLSS-G recreates the swapchain (`winevulkan` `signaller_worker` timeout, rule §9). The known-good builds are GE-Proton10-34 with `WINEDLLOVERRIDES="nvml=d"` (driver 580) and Wineland / Salkim 11.0-20261127 (driver 620). Do not "fix" this in OptiScaler.
+     - **Not merged:** o-qn's External-mode Reflex cap (it conflicts with rule §8) and the Vulkan swapchain boost. Each needs its own review.
+     - Documentation: `docs/issues/FG/FG-LINUX-DLSSG-CUMODULE-BRIDGE.md`. Associated test: `tests/nvapi_cumodule_bridge_unit.cpp`.
 
 5. **Permanent Workflow Branches & Integration Lifecycle**:
    - **`merge-upstream` (Permanent Branch)**:
