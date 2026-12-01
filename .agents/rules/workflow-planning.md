@@ -81,3 +81,10 @@ description: Implementation planning, task progression, testing, and explicit ap
    - **Strict Prohibition on Premature Updates**: The agent MUST NEVER update `.agents/rules/optiscaler-architecture.md` or `.agents/CONTEXT.md` during development, triage, or unverified task completion.
    - **Explicit User Confirmation Required**: These files MUST ONLY be updated **after** the user explicitly tests and confirms in real gameplay/execution that the solution or feature is working as intended.
    - **Active Investigation Artifacts**: During implementation and testing, all triage, findings, root cause analysis, and test results belong strictly in `docs/issues/`, unit tests (`tests/`), and the implementation plan.
+
+9. **Mandatory Merge Gate: Ask Every Time Whether to Open a Pull Request**:
+   - Before merging any branch into `main`, the agent MUST ask the user (`ask_question` / AskUserQuestion) whether to:
+     - open a pull request first and merge it, or
+     - merge the branch directly into `main`.
+   - Ask for **every** merge. An answer given for one branch never carries over to the next one, even in the same session.
+   - Once a pull request exists, ask again before merging it.
