@@ -229,6 +229,22 @@ description: Architecture, frame generation, and safety rules for OptiScaler
        - `PublishCallbacks` opens the direct runtime with `CompatibilityRuntime::TryOpen`, retains it until NGX shutdown (the same module `CreateDirect` uses) and calls `CompatibilityRuntime::Populate`. `Populate` calls the module's export under `module->mutex` and `CallerScope`. The export stays optional: never add it to the required-export check.
        - The Windows `FAIL_OutOfDate` refusal above is unchanged: nothing is published without `Unlock`.
        - Documentation: `docs/issues/NR/NR-STREAMLINE-GAME-NR-SCALING-RATIO.md`. Associated test: `tests/nr_streamline_scaling_ratio_unit.cpp`.
+     - **Free NR's Video Memory While NR Stays Off and Memory Is Tight (in game: the release was confirmed by the reporter in MWII on 8 GB, and the keep path by the maintainer in Lost Soul Aside on 16 GB; 0.9.98, [fork #44](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/issues/44))**:
+       - **Why:** turning OptiScaler's own NR off used to skip only its work. The NGX feature-18 model and its textures stayed allocated until the game released DLSS. On an 8 GB card, DLSS-G then stayed over Streamline's budget (`eWarnOutOfVRAM`) even with NR off.
+       - **When memory is freed:** the decision is made only by `DlssNr::MemoryRelease` (`OptiScaler/dlssnr/DlssNr_MemoryRelease.h`). All of these must hold:
+         - NR is off and its owner exists;
+         - NR has been off for at least 3 s (`OffDelayMs`), so a quick hotkey A/B toggle never frees;
+         - memory is tight: under 1 GiB of DXGI budget headroom, or DLSS-G returned `eWarnOutOfVRAM` in the last 10 s;
+         - an unknown budget never frees on its own;
+         - the check runs at most once a second.
+       - **No new setting:** cards with room to spare keep NR's memory, so turning NR back on stays instant there.
+       - **How it frees:** `IFeature_Dx12::ReleaseIdleNeuralRendering` runs in `Evaluate` after the lazy NR creation and before the input hold. It only retires the owner through `RetireNeuralRendering` (kept until its GPU work finishes, `CollectRetiredNrOwners`). Never add a second teardown path.
+       - **What it leaves alone:** the game's own NR (`GameNr`) and the `altSurfaces` cache rules above.
+       - **Video memory reading** (`DlssNr_VideoMemory`): it reads the NR device adapter's local segment through the real DXGI export, with adapter spoofing skipped. The adapter is cached per LUID and never released at shutdown (loader lock).
+       - **Out-of-VRAM signal:** `NoteOutOfVram` is called from both `CommitDlssgDispatchOptions` and `hkslDLSSGSetOptions`.
+       - **Scope:** DX12 only. Vulkan NR is unchanged.
+       - **It cannot make NR and DLSS-G fit together when the game itself fills the card.** MWII streams textures up to its VRAM target and fills the freed space again. Lowering MWII's VRAM allocation from 90% to 85% fixed it for the reporter. Point users to the game's VRAM or texture setting; never turn DLSS-G `eOn` + 0 frames into `eOff` ([DLSS Unlocked #66](https://github.com/ShyVortex/DLSS-Unlocked/issues/66)).
+       - Documentation: `docs/issues/NR/NR-FREE-MEMORY-WHEN-OFF.md`. Associated test: `tests/nr_memory_release_unit.cpp`.
 
 7. **Preservation of NVSmooth30 (RTX 30 Smooth Motion Unlocker) Integration Across Upstream Merges**:
    - Upstream author (`wilsjo2`) does not maintain the NVSmooth30 proxy integration.

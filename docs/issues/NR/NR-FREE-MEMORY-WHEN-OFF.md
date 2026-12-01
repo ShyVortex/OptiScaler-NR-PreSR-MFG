@@ -104,6 +104,14 @@ workaround in section 3.
   before. The model was created once at 1506×847 through the direct compatibility runtime: 8653 → 8985 MB used
   of a 15405 MB budget, so **NR's model took about 330 MB** and left about 6.4 GB of headroom. No "freeing" line
   and no new errors.
-- **Free path, in game: pending** (test build 0.9.98-pre1). Expected log on the reporter's setup: NR off for 3 s →
-  "freeing NR's video memory", then no more `eWarnOutOfVRAM` (unless the game's own streaming fills the freed
-  memory again). NR back on → model recreated without errors. Quick hotkey toggles → no free.
+- **Free path, in game** (reporter, MWII on the RTX 3070 8 GB, preview build 0.9.98-pre1, 2026-12-01): NR's
+  memory **is freed** when NR is turned off. FG still did not come back, even with NR off for more than 10 s, in
+  game or in the pause menu.
+  - Likely cause: MWII streams textures up to its own VRAM target and fills the freed space again (about 330 MB), so
+    use stays over Streamline's budget. This is the exception noted above, not a failure of the release.
+  - Lowering MWII's VRAM allocation from 90% to 85% fixed it: FG and NR both stay on after a death and checkpoint
+    reload.
+  - No log came with this result. The `freeing NR's video memory` line and its used/budget numbers were asked for
+    in the issue.
+- **Conclusion:** the release works as designed and stays in, because it helps games that do not refill freed memory.
+  For MWII on 8 GB, the setting to use with NR and DLSS-G together is a VRAM allocation of 85% or lower.
