@@ -322,6 +322,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClCompile Include="dlssnr\DlssNr_CompatibilityRuntime.cpp" />
     <ClCompile Include="dlssnr\DlssNr_CompatibilityRuntimePaths.cpp" />
     <ClCompile Include="dlssnr\DlssNr_GameNrRuntime.cpp" />
+    <ClCompile Include="dlssnr\DlssNr_VideoMemory.cpp" />
     <ClInclude Include="dlssnr\DlssNr_CompatibilityRuntime.h" />
     <ClInclude Include="dlssnr\DlssNr_GameNr.h" />
     <ClInclude Include="dlssnr\DlssNr_GameNrRuntime.h" />
@@ -1023,6 +1024,8 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
   <ItemGroup>
     <ClInclude Include="dlssnr\DlssNr_Placement.h" />
     <ClInclude Include="dlssnr\DlssNr_DriverGate.h" />
+    <ClInclude Include="dlssnr\DlssNr_MemoryRelease.h" />
+    <ClInclude Include="dlssnr\DlssNr_VideoMemory.h" />
     <ClInclude Include="shaders\dlssnr\DlssNr_ResidualHistory.h" />
     <ClInclude Include="dlssnr\DlssNr_MenuPresets.h" />
     <ClInclude Include="dlssnr\DlssNr_FinishedReady.h" />

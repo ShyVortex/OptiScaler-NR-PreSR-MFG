@@ -169,6 +169,7 @@ Every implementation plan created for the project must document:
 
 ## Game-Native NR Unlock
 - A game's own NR (NGX feature 18) is unlocked on unsupported GPUs and created through `DlssNr::CompatibilityRuntime` (`DlssNr_GameNr.h`, `DlssNr_GameNrRuntime.cpp`). Confirmed on Linux (Metro 2033 Redux, direct NGX) and on Windows (Where Winds Meet, Streamline `sl.dlss_nr`, RTX 3060). For Streamline, OptiScaler lets the module publish `DLSSNRComputeScalingRatioCallback` into the NGX parameter blocks, because the driver skips that for a disqualified module. Rule §6; docs `docs/issues/NR/NR-GAME-NATIVE-NR-UNLOCK.md`, `NR-STREAMLINE-GAME-NR-SCALING-RATIO.md`.
+- OptiScaler's own NR frees its video memory once it has been off for 3 s while memory is tight (under 1 GiB of headroom, or a recent DLSS-G `eWarnOutOfVRAM`), so DLSS-G can fit again. It is DX12 only and adds no setting (`DlssNr_MemoryRelease.h`). Rule §6; doc `docs/issues/NR/NR-FREE-MEMORY-WHEN-OFF.md`.
 
 ## Linux / Proton Notes
 - On Proton, D3D games present through DXVK / vkd3d-proton, so the Vulkan hooks and `MenuOverlayVk` also run for D3D games, on those layers' own threads. Window resizes reach the window before the Vulkan swapchains are recreated.

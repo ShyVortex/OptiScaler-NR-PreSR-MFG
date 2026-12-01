@@ -181,6 +181,8 @@ struct StreamlineHooks
     static void initializeDlssgOptions();
     static void applyMenuDlssgInterlock(sl::DLSSGOptions&, bool);
 };
+// Production notes eWarnOutOfVRAM for the NR memory release; covered by tests/nr_memory_release_unit.cpp.
+static sl::Result NoteDlssgOptionsResult(sl::Result result) { return result; }
 #include "production-methods.inc"
 
 static unsigned checks = 0, failures = 0;

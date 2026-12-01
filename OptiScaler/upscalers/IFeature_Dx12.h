@@ -10,6 +10,7 @@
 #include <shaders/bias/Bias_Dx12.h>
 #include <shaders/magnifier/Magnifier_Dx12.h>
 #include <shaders/dlssnr/DlssNr_Dx12.h>
+#include <dlssnr/DlssNr_MemoryRelease.h>
 #include "ShaderPipeline_Dx12.h"
 #include <gpu_time/GpuTime_Dx12.h>
 
@@ -24,6 +25,7 @@ class IFeature_Dx12 : public virtual IFeature
     std::unique_ptr<Magnifier_Dx12> Magnifier = nullptr;
     std::unique_ptr<DlssNr_Dx12> NeuralRendering = nullptr;
     int _denoiseGameRoute = 0; // Last successfully evaluated input route; zero is ordinary NR/raw.
+    DlssNr::MemoryRelease::Tracker _nrMemoryRelease {};
 
     std::unique_ptr<GpuTime_Dx12> UpscalerTime = nullptr;
 
@@ -32,6 +34,9 @@ class IFeature_Dx12 : public virtual IFeature
 
     virtual bool InitInternal(ID3D12GraphicsCommandList* InCommandList, NVSDK_NGX_Parameter* InParameters) = 0;
     virtual bool EvaluateInternal(ID3D12GraphicsCommandList* InCommandList, NVSDK_NGX_Parameter* InParameters) = 0;
+
+  private:
+    void ReleaseIdleNeuralRendering();
 
   public:
     bool Init(ID3D12Device* InDevice, ID3D12GraphicsCommandList* InCommandList, NVSDK_NGX_Parameter* InParameters);

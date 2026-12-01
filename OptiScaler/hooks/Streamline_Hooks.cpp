@@ -17,6 +17,8 @@
 #include <framegen/nvngx/Nvngx_FG.h>
 #include <framegen/dlssg/MfgUnlock.h>
 #include <framegen/xefg/XeMfgLoader.h>
+#include <dlssnr/DlssNr_MemoryRelease.h>
+#include <dlssnr/DlssNr_VideoMemory.h>
 #include <proxies/KernelBase_Proxy.h>
 #include <imgui/ImGuiNotify.hpp>
 
@@ -1174,6 +1176,15 @@ bool StreamlineHooks::hkcommon_slOnPluginLoad(sl::param::IParameters* params, co
     return result;
 }
 
+// DLSS-G refusing its options for lack of video memory lets OptiScaler free NR's memory while NR is off
+// (DlssNr_MemoryRelease.h). The result is passed through unchanged.
+static sl::Result NoteDlssgOptionsResult(sl::Result result)
+{
+    if (result == sl::Result::eWarnOutOfVRAM)
+        DlssNr::MemoryRelease::NoteOutOfVram(DlssNr::VideoMemory::NowMs());
+    return result;
+}
+
 sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGOptions& options)
 {
     // Establish API ownership before entering Streamline. Its downstream NGX
@@ -1192,7 +1203,7 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
         if (MfgUnlock::LastFailure() != MfgUnlock::Failure::None)
             return sl::Result::eErrorInvalidParameter;
 #endif
-        const auto result = o_slDLSSGSetOptions(viewport, options);
+        const auto result = NoteDlssgOptionsResult(o_slDLSSGSetOptions(viewport, options));
         if (result != sl::Result::eOk)
         {
             LOG_WARN("DLSSG pass-through options rejected: version {}, viewport {}, thread {}, frame {}, result {}",
@@ -1260,7 +1271,7 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
         }
         const auto result = (state.activeFgInput == FGInput::DLSSG || o_slDLSSGSetOptions == nullptr)
                                 ? sl::Result::eOk
-                                : o_slDLSSGSetOptions(viewport, newOptions);
+                                : NoteDlssgOptionsResult(o_slDLSSGSetOptions(viewport, newOptions));
         if (result == sl::Result::eOk)
         {
             const auto previousMode = state.dlssgLastSetMode;

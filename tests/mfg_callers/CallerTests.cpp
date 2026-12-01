@@ -15,6 +15,7 @@ enum class Result
 {
     eOk,
     eErrorInvalidParameter,
+    eWarnOutOfVRAM,
 };
 enum class DLSSGMode
 {
@@ -84,6 +85,24 @@ struct StreamlineHooks
     inline static std::optional<uint64_t> acceptedGeneration {};
     static void acceptDlssgOverrides(uint64_t generation) { acceptedGeneration = generation; }
 };
+
+namespace DlssNr
+{
+namespace VideoMemory
+{
+static uint64_t NowMs() { return 1234; }
+} // namespace VideoMemory
+namespace MemoryRelease
+{
+static unsigned outOfVramNotes = 0;
+static uint64_t lastNoteMs = 0;
+static void NoteOutOfVram(uint64_t nowMs)
+{
+    ++outOfVramNotes;
+    lastNoteMs = nowMs;
+}
+} // namespace MemoryRelease
+} // namespace DlssNr
 
 static unsigned errorLogs = 0;
 #define LOG_ERROR(...) (++errorLogs)
@@ -215,6 +234,16 @@ int main()
                State::Instance().dlssgLastSetMode == sl::DLSSGMode::eOn && ReflexHooks::frameCount == 2,
            "rejected dispatch options must retain all accepted state");
     Expect(errorLogs == 1, "dispatch rejection must emit a diagnostic");
+    Expect(DlssNr::MemoryRelease::outOfVramNotes == 0, "only eWarnOutOfVRAM is noted for the NR memory release");
+
+    Expect(!CommitDlssgDispatchOptions(sl::Result::eWarnOutOfVRAM, options, acceptedFrames),
+           "dispatch must stop when DLSS-G is out of video memory");
+    Expect(DlssNr::MemoryRelease::outOfVramNotes == 1 && DlssNr::MemoryRelease::lastNoteMs == 1234,
+           "eWarnOutOfVRAM must be noted for the NR memory release");
+    Expect(acceptedFrames == 2 && State::Instance().dlssgDetectedInterpolationCount == 2 &&
+               State::Instance().dlssgLastSetMode == sl::DLSSGMode::eOn && ReflexHooks::frameCount == 2,
+           "out-of-memory options must retain all accepted state");
+    Expect(errorLogs == 2, "an out-of-memory refusal must emit a diagnostic");
 
     Expect(CommitDlssgDispatchOptions(sl::Result::eOk, options, acceptedFrames),
            "accepted dispatch options must continue dispatch");
