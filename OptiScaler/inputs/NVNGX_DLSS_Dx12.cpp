@@ -520,11 +520,11 @@ static NVSDK_NGX_Result ShutdownDx12(ID3D12Device* requestedDevice)
         const auto stopDevice = NVNGXProxy::D3D12_Shutdown1();
         // Choose exactly one entry point, including runtimes exposing only one variant.
         if (requestedDevice && stopDevice)
-            result = stopDevice(requestedDevice);
+            result = NgxDriverShutdown::Call(stopDevice, requestedDevice);
         else if (stop)
             result = stop();
         else if (stopDevice)
-            result = stopDevice(requestedDevice);
+            result = NgxDriverShutdown::Call(stopDevice, requestedDevice);
         else
             result = NVSDK_NGX_Result_Fail;
         if (NVSDK_NGX_FAILED(result))
