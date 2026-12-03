@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -75,6 +76,24 @@ inline bool ShouldWrapCubinShaders(bool onLinux, bool usesVkd3dProton, bool isNv
     if (!isNvidia || realDriverFunc == nullptr || targetSm < 10 || targetSm > 99)
         return false;
     return onLinux || usesVkd3dProton;
+}
+
+// [DLSSG] LinuxCuModuleBridge: unset / auto keeps the bridge on; only an explicit false turns it off.
+// When off, TryResolveInterface resolves neither the CuModule nor the Cubin wrapper IDs, so the game
+// sees plain dxvk-nvapi (as before 0.9.98). It never widens the gates above.
+inline bool BridgeAllowedByConfig(std::optional<bool> configured) { return configured.value_or(true); }
+
+// Failed kernel launches repeat every frame. Log the first five, then only at counts 10, 100, 1000, ...
+// (count is 1-based: the number of failures so far, including this one).
+inline bool ShouldLogLaunchFailure(uint64_t count)
+{
+    if (count == 0)
+        return false;
+    if (count <= 5)
+        return true;
+    while (count % 10 == 0)
+        count /= 10;
+    return count == 1;
 }
 
 // Resolve target SM for PTX retargeting and ELF twin substitution:

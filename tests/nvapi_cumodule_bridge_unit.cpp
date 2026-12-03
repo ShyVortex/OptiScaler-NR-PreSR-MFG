@@ -262,6 +262,31 @@ int main()
         std::printf("  [PASS] Case 5: NVAPI CuModule & Cubin interface ID tables\n");
     }
 
+    // 6. [DLSSG] LinuxCuModuleBridge switch: unset (auto) and true keep the bridge, only false turns it off
+    {
+        assert(BridgeAllowedByConfig(std::nullopt));
+        assert(BridgeAllowedByConfig(true));
+        assert(!BridgeAllowedByConfig(false));
+        std::printf("  [PASS] Case 6: LinuxCuModuleBridge switch defaults to on\n");
+    }
+
+    // 7. Launch-failure log throttle: first five, then 10, 100, 1000, ...
+    {
+        assert(!ShouldLogLaunchFailure(0));
+        for (uint64_t n = 1; n <= 5; ++n)
+            assert(ShouldLogLaunchFailure(n));
+        for (uint64_t n : { 6ull, 7ull, 9ull, 11ull, 20ull, 50ull, 99ull, 101ull, 110ull, 200ull, 999ull, 1001ull })
+            assert(!ShouldLogLaunchFailure(n));
+        for (uint64_t n : { 10ull, 100ull, 1000ull, 10000ull, 1000000ull })
+            assert(ShouldLogLaunchFailure(n));
+
+        uint64_t logged = 0;
+        for (uint64_t n = 1; n <= 100000; ++n)
+            logged += ShouldLogLaunchFailure(n) ? 1 : 0;
+        assert(logged == 5 + 5); // 1..5, then 10, 100, 1000, 10000, 100000
+        std::printf("  [PASS] Case 7: launch-failure log throttle\n");
+    }
+
     std::printf("=== All NVAPI Linux CuModule Bridge Unit Tests PASSED! ===\n");
     return 0;
 }
