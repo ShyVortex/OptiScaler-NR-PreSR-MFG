@@ -19,4 +19,23 @@ template <typename Queue> Queue* PresentQueue(bool fgHookedPresenter, Queue* fgQ
 // ID3D12Fence::GetCompletedValue returns UINT64_MAX once the device is removed. That value satisfies every "has the
 // GPU finished" test, so it must be checked first: an allocator is never reused after device removal.
 constexpr bool FenceReportsDeviceRemoved(uint64_t completedValue) { return completedValue == UINT64_MAX; }
+
+// Packed depth/stencil (R24G8_TYPELESS, R32G8X24_TYPELESS) cannot be NT-shared: a shared copy in that format failed
+// with E_INVALIDARG. The bridge converts it to an R32_FLOAT texture with the depth-transfer shader and shares that,
+// with an NT handle unless NT sharing is off (upstream wilsjo2 4e14c4d9, SR-DX11WDX12-PACKED-DEPTH-NT-SHARE.md).
+// A source the game already shares through a legacy handle, or through an NT handle while NT sharing is allowed, is
+// opened as it is.
+constexpr bool ConvertPackedDepthBeforeSharing(bool depth, bool packedFormat, bool sourceLegacyShared,
+                                               bool sourceNtShared, bool dontUseNtShared)
+{
+    return depth && packedFormat && !sourceLegacyShared && (!sourceNtShared || dontUseNtShared);
+}
+
+// The converted texture is reused only while it still fits: same source description, same handle type, and a handle
+// that exists. Anything else creates it again.
+constexpr bool ConvertedDepthReusable(bool hasOwnedTexture, bool hasHandle, bool isFloatFormat, bool usesNtHandle,
+                                      bool wantNtHandle, bool sameSourceDesc)
+{
+    return hasOwnedTexture && hasHandle && isFloatFormat && usesNtHandle == wantNtHandle && sameSourceDesc;
+}
 } // namespace Dx11wDx12Policy
