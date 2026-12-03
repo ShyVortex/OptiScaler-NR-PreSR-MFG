@@ -19,6 +19,7 @@
 #include <misc/IdentifyGpu.h>
 #include <hooks/Reflex_Hooks.h>
 #include <hooks/FgGpuTimeSource.h>
+#include <hooks/FgForeignPresentPolicy.h>
 #include <menu/menu_overlay_dx.h>
 
 #include <d3d12.h>
@@ -1119,19 +1120,24 @@ HRESULT FGHooks::hkFGPresent1(IDXGISwapChain1* This, UINT SyncInterval, UINT Fla
 HRESULT FGHooks::FGPresent(IDXGISwapChain* This, UINT SyncInterval, UINT Flags,
                            const DXGI_PRESENT_PARAMETERS* pPresentParameters)
 {
-    _lastPresentFlags = Flags;
-
     auto& state = State::Instance();
-    auto config = Config::Instance();
 
-    if (state.isShuttingDown)
+    // A swapchain other than the registered XeFG one (an old XeFG swapchain the game did not release) shares this
+    // hook: present it as is, without FG work, limiter sleep or V-Sync override.
+    if (FgForeignPresentPolicy::PassThrough(state.isShuttingDown, state.activeFgOutput == FGOutput::XeFG, This,
+                                            state.currentFGSwapchain))
     {
+        if (!state.isShuttingDown)
+            LOG_DEBUG("Present of a swapchain other than the registered XeFG one; passing it through");
+
         if (pPresentParameters == nullptr)
             return o_FGSCPresent(This, SyncInterval, Flags);
         else
             return o_FGSCPresent1((IDXGISwapChain1*) This, SyncInterval, Flags, pPresentParameters);
     }
 
+    _lastPresentFlags = Flags;
+    auto config = Config::Instance();
     auto willPresent = (Flags & DXGI_PRESENT_TEST) == 0;
 
     if (willPresent)

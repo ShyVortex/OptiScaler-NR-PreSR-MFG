@@ -623,6 +623,9 @@
     <ClInclude Include="wrapped\wrapped_factory.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="hooks\FgForeignPresentPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="hooks\FgGpuTimeSource.h">
       <Filter>Header Files</Filter>
     </ClInclude>
