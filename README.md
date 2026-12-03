@@ -94,7 +94,7 @@ Unlocks Multi-Frame Generation on GeForce RTX 20 series, GTX 16 series, and RTX 
   - `Preset A` / `Preset B`: Standard recomposition algorithms.
   - **`Preset C` (FG Lite)**: Newly integrated lightweight recomposition pipeline, reducing GPU presentation overhead by **30% to 50%**.
 - **Turing Router Safety & Dual Runtime**: Protects Turing cards (`0x160`) from backend crashes by dynamically prioritizing SM75 kernels or emitting `Router=Auto`.
-- **Linux / Proton DLSS-G**: dxvk-nvapi lacks the D3D12 CUDA module calls DLSS-G needs, so OptiScaler provides them on top of vkd3d-proton and retargets the kernels to the GPU (by o-qn, adapted from dlssg-open). Known to work: GE-Proton10 with `WINEDLLOVERRIDES="nvml=d"`, and Wineland / Salkim 11. Proton-CachyOS 11.0 can hang in Wine's Vulkan layer ([details](docs/issues/FG/FG-LINUX-DLSSG-CUMODULE-BRIDGE.md)).
+- **Linux / Proton DLSS-G**: dxvk-nvapi lacks the D3D12 CUDA module calls DLSS-G needs, so OptiScaler provides them on top of vkd3d-proton and retargets the kernels to the GPU (by o-qn, adapted from dlssg-open). Known to work: GE-Proton10 with `WINEDLLOVERRIDES="nvml=d"`, and Wineland / Salkim 11. Proton-CachyOS 11.0 can hang in Wine's Vulkan layer. To rule the bridge out, set `[DLSSG] LinuxCuModuleBridge=false` ([details](docs/issues/FG/FG-LINUX-DLSSG-CUMODULE-BRIDGE.md)).
 - **Linux / Proton FG Fallback**: With the multiplier ceiling at 2X (`AmpereMfgMaxFrames` ≤ 1), OptiScaler's own XeFG (or FSR FG) runs instead of the unlocker.
 
 ### 3. 🛡️ Ada Lovelace & Blackwell (RTX 40/50) Multi-Frame Generation
