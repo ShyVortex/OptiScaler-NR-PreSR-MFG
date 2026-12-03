@@ -710,6 +710,9 @@ class Config
     // External FG + RTX 20/30 unlocker: refuse the game's own XeSS-FG context so it cannot take the swapchain from
     // DLSS-G (FG-LSA-EXTERNAL-MFG-NO-FEATURE-CREATE.md). auto = on.
     CustomOptional<bool> FGDLSSGAmpereMfgBlockGameXeFG { true };
+    // Linux / vkd3d-proton D3D12 CuModule bridge for DLSS-G (FG-LINUX-DLSSG-CUMODULE-BRIDGE.md). auto = on; false
+    // turns off both the CuModule functions and the Cubin retarget wrapper. Read when the game queries NVAPI: restart.
+    CustomOptional<bool> FGDLSSGLinuxCuModuleBridge { true };
     CustomOptional<bool> FGDLSSGSmoothMotion {
         false
     }; // NVIDIA Smooth Motion pacing/interpolation via DRS (strictly opt-in, default false)

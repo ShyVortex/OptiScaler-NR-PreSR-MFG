@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "NvApiCuModuleBridge.h"
 
+#include "Config.h"
 #include "State.h"
 #include <misc/IdentifyGpu.h>
 
@@ -121,6 +122,22 @@ std::unordered_set<HMODULE> g_indexedTwinModules;
 int g_twinsTargetSm = 0;
 
 std::mutex g_launchMutex;
+std::atomic<uint64_t> g_launchFailures { 0 };
+
+// Failed launches repeat every frame: throttled through NvApiCuModulePolicy::ShouldLogLaunchFailure.
+void LogLaunchFailure(const char* reason, NvU32 index, NvU32 numKernels, const CuKernelLaunchParams& k, bool ext1,
+                      HRESULT hr)
+{
+    const uint64_t count = g_launchFailures.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (!NvApiCuModulePolicy::ShouldLogLaunchFailure(count))
+        return;
+
+    LOG_WARN("NvApiCuModuleBridge: kernel launch failed ({}): kernel {}/{}, grid {}x{}x{}, block {}x{}x{}, "
+             "shared {} B, {} path, hr=0x{:X} (failure #{})",
+             reason, index + 1, numKernels, k.gridDim.x, k.gridDim.y, k.gridDim.z, k.blockDim.x, k.blockDim.y,
+             k.blockDim.z, k.dynSharedMemBytes, ext1 ? "LaunchCubinShaderEx" : "LaunchCubinShader",
+             static_cast<uint32_t>(hr), count);
+}
 
 void KeepRetargeted(NVDX_ObjectHandle handle, std::vector<uint8_t>&& buf)
 {
@@ -288,7 +305,13 @@ NvAPI_Status __stdcall hkNvAPI_D3D12_CreateCuModule(ID3D12Device* pDevice, const
 
     auto* devExt = QueryVkd3dDeviceExt(pDevice);
     if (!devExt)
+    {
+        static std::atomic<bool> logged { false };
+        if (!logged.exchange(true))
+            LOG_WARN("NvApiCuModuleBridge: CreateCuModule: the D3D12 device has no vkd3d-proton ID3D12DeviceExt with "
+                     "VK_NVX_binary_import; DLSS-G cannot create its CUDA modules (update vkd3d-proton / Proton)");
         return NVAPI_NO_IMPLEMENTATION;
+    }
     devExt->Release();
 
     const auto* bytes = static_cast<const uint8_t*>(pBlob);
@@ -370,6 +393,10 @@ NvAPI_Status __stdcall hkNvAPI_D3D12_LaunchCuKernelChain(ID3D12GraphicsCommandLi
                                                  reinterpret_cast<void**>(&cmdExt))) ||
              !cmdExt)
     {
+        static std::atomic<bool> logged { false };
+        if (!logged.exchange(true))
+            LOG_WARN("NvApiCuModuleBridge: LaunchCuKernelChain: the command list has no vkd3d-proton "
+                     "ID3D12GraphicsCommandListExt(1); DLSS-G kernels cannot run");
         return NVAPI_NO_IMPLEMENTATION;
     }
 
@@ -382,12 +409,15 @@ NvAPI_Status __stdcall hkNvAPI_D3D12_LaunchCuKernelChain(ID3D12GraphicsCommandLi
             auto* handle = reinterpret_cast<Vkd3d::D3D12_CUBIN_DATA_HANDLE*>(k.hFunction);
             if (!handle)
             {
+                LogLaunchFailure("null function handle", i, numKernels, k, cmdExt1 != nullptr, E_INVALIDARG);
                 status = NVAPI_INVALID_ARGUMENT;
                 break;
             }
 
             if (!cmdExt1 && k.dynSharedMemBytes != 0)
             {
+                LogLaunchFailure("dynamic shared memory needs ID3D12GraphicsCommandListExt1", i, numKernels, k, false,
+                                 E_NOTIMPL);
                 status = NVAPI_NO_IMPLEMENTATION;
                 break;
             }
@@ -409,6 +439,7 @@ NvAPI_Status __stdcall hkNvAPI_D3D12_LaunchCuKernelChain(ID3D12GraphicsCommandLi
 
             if (FAILED(hr))
             {
+                LogLaunchFailure("vkd3d-proton refused the launch", i, numKernels, k, cmdExt1 != nullptr, hr);
                 status = (hr == E_NOTIMPL) ? NVAPI_NO_IMPLEMENTATION : NVAPI_ERROR;
                 break;
             }
@@ -560,6 +591,15 @@ void* TryResolveInterface(unsigned int InterfaceId, PFN_NvApi_QueryInterface ori
     const bool isNvidia = (gpu.vendorId == VendorId::Nvidia);
     if ((!onLinux && !usesVkd3d) || !isNvidia)
         return nullptr;
+
+    if (!NvApiCuModulePolicy::BridgeAllowedByConfig(Config::Instance()->FGDLSSGLinuxCuModuleBridge.value_or_default()))
+    {
+        static std::atomic<bool> loggedOff { false };
+        if (!loggedOff.exchange(true))
+            LOG_INFO("NvApiCuModuleBridge: turned off by [DLSSG] LinuxCuModuleBridge=false; DLSS-G gets plain "
+                     "dxvk-nvapi (no CuModule functions, no kernel retargeting)");
+        return nullptr;
+    }
 
     if (isCuModule)
     {
