@@ -51,6 +51,13 @@ Not affected (checked, left unchanged):
 - clang-format 23.1.5 clean; UTF-8 BOM present on all touched C++ files.
 - Not verifiable here: the MSVC build (CI) and the Windows driver's export (upstream reports the same form there).
 
-## In-Game Check (pending)
+## In-Game Check
 Start and quit a DLSS game with OptiScaler on Windows and on Linux, once with NR on. Expected: clean exit, the log
 shows `NGX D3D12 shutdown: NR drained; stopping the NVIDIA runtime` and no crash on exit.
+
+- **Linux: confirmed (2026-12-03)** by the maintainer. Setup: Metro 2033 Redux, v0.10.4-pre1 (`fdb43b0`), DLSS 310.9.16
+  SR, the game's own NR through the direct runtime, quit with NR on.
+  - The log shows the full sequence: `retiring NR GPU owners` → `NR compatibility: Shutdown1 result=0x00000001` →
+    `NR drained; stopping the NVIDIA runtime` → `NGX D3D12 shutdown complete`.
+  - The game exited cleanly.
+- **Windows: pending.**
