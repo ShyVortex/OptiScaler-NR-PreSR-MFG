@@ -1040,6 +1040,9 @@
     <ClInclude Include="with_dx12\with_dx12.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="with_dx12\Dx11wDx12Policy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="with_dx12\dx11_with_dx12_sc.h">
       <Filter>Header Files</Filter>
     </ClInclude>
