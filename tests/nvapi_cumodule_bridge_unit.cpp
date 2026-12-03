@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -11,6 +13,15 @@ using namespace NvApiCuModulePolicy;
 
 namespace
 {
+
+// Run from the repository root (as CI does): the wiring checks read the real sources.
+std::string ReadSource(const char* path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
 
 // Build a valid NVIDIA CUDA fatbin (magic 0xBA55ED50, ver=1, hdr=16) containing one ELF entry
 // and one PTX entry declaring ".target sm_<ptxArch>".
@@ -260,6 +271,64 @@ int main()
         assert(IsCubinShaderInterfaceId(kIdDestroyCubinComputeShader));
         assert(!IsCubinShaderInterfaceId(kIdCreateCuModule));
         std::printf("  [PASS] Case 5: NVAPI CuModule & Cubin interface ID tables\n");
+    }
+
+    // 6. [DLSSG] LinuxCuModuleBridge switch: unset (auto) and true keep the bridge, only false turns it off
+    {
+        assert(BridgeAllowedByConfig(std::nullopt));
+        assert(BridgeAllowedByConfig(true));
+        assert(!BridgeAllowedByConfig(false));
+        std::printf("  [PASS] Case 6: LinuxCuModuleBridge switch defaults to on\n");
+    }
+
+    // 7. Launch-failure log throttle: first five, then 10, 100, 1000, ...
+    {
+        assert(!ShouldLogLaunchFailure(0));
+        for (uint64_t n = 1; n <= 5; ++n)
+            assert(ShouldLogLaunchFailure(n));
+        for (uint64_t n : { 6ull, 7ull, 9ull, 11ull, 20ull, 50ull, 99ull, 101ull, 110ull, 200ull, 999ull, 1001ull })
+            assert(!ShouldLogLaunchFailure(n));
+        for (uint64_t n : { 10ull, 100ull, 1000ull, 10000ull, 1000000ull })
+            assert(ShouldLogLaunchFailure(n));
+
+        uint64_t logged = 0;
+        for (uint64_t n = 1; n <= 100000; ++n)
+            logged += ShouldLogLaunchFailure(n) ? 1 : 0;
+        assert(logged == 5 + 5); // 1..5, then 10, 100, 1000, 10000, 100000
+        std::printf("  [PASS] Case 7: launch-failure log throttle\n");
+    }
+
+    // 8. [DLSSG] LinuxCuModuleBridge wiring: default on, loaded, saved, documented, and checked in
+    //    TryResolveInterface after the interface-ID test and before both the CuModule and Cubin branches.
+    {
+        const std::string configH = ReadSource("OptiScaler/Config.h");
+        const std::string configCpp = ReadSource("OptiScaler/Config.cpp");
+        const std::string ini = ReadSource("OptiScaler.ini");
+        const std::string bridge = ReadSource("OptiScaler/nvapi/NvApiCuModuleBridge.cpp");
+        assert(!configH.empty() && !configCpp.empty() && !ini.empty() && !bridge.empty());
+
+        assert(configH.find("CustomOptional<bool> FGDLSSGLinuxCuModuleBridge { true };") != std::string::npos);
+        assert(configCpp.find("FGDLSSGLinuxCuModuleBridge.set_from_config(readBool(\"DLSSG\", "
+                              "\"LinuxCuModuleBridge\"));") != std::string::npos);
+        assert(configCpp.find("ini.SetValue(\"DLSSG\", \"LinuxCuModuleBridge\",") != std::string::npos);
+        assert(ini.find("\nLinuxCuModuleBridge=auto") != std::string::npos);
+
+        const size_t resolve = bridge.find("void* TryResolveInterface(");
+        const size_t idCheck = bridge.find("if (!isCuModule && !isCubin)", resolve);
+        const size_t gate = bridge.find("BridgeAllowedByConfig(", resolve);
+        const size_t cuBranch = bridge.find("if (isCuModule)", resolve);
+        const size_t cubinBranch = bridge.find("if (isCubin)", resolve);
+        assert(resolve != std::string::npos && idCheck != std::string::npos && gate != std::string::npos);
+        assert(idCheck < gate && gate < cuBranch && gate < cubinBranch);
+
+        // Every failed launch path goes through the throttled logger.
+        assert(bridge.find("ShouldLogLaunchFailure(count)") != std::string::npos);
+        size_t calls = 0;
+        for (size_t pos = bridge.find("LogLaunchFailure(\""); pos != std::string::npos;
+             pos = bridge.find("LogLaunchFailure(\"", pos + 1))
+            ++calls;
+        assert(calls == 3);
+        std::printf("  [PASS] Case 8: LinuxCuModuleBridge wiring and launch-failure logging\n");
     }
 
     std::printf("=== All NVAPI Linux CuModule Bridge Unit Tests PASSED! ===\n");

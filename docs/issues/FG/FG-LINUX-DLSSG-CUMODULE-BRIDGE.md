@@ -89,7 +89,8 @@
     every worker thread.
   - OptiScaler now keeps the first 5 lines. After that the messages go only to the game's own callback.
 - **Packaging:** `package_release.ps1` ships the dlssg-open licence (`$licMap`).
-- **No INI setting.** The only switch is the environment variable above.
+- **Switch (added after 0.9.98, section 9):** `[DLSSG] LinuxCuModuleBridge` (`auto` = on). `false` turns off the
+  whole bridge. `DXVK_NVAPI_CUBIN_RETARGET_SM` still controls retargeting only.
 
 ## 5. Behaviour Change: DLSS SR on Linux
 
@@ -100,12 +101,15 @@
 ## 6. Test Verification
 
 - **Unit test:** `g++ -std=c++20 -IOptiScaler tests/nvapi_cumodule_bridge_unit.cpp -o /tmp/cumodule_test && /tmp/cumodule_test`
-  passes. Its five cases:
+  passes. Run it from the repository root: case 8 reads the sources. Its cases:
   1. target SM resolution and environment overrides;
   2. platform and driver gating;
   3. PTX retarget from `sm_89` to `sm_86` (idempotent);
   4. ELF twin matching and `.nv.shared` propagation;
-  5. interface ID tables.
+  5. interface ID tables;
+  6. the `LinuxCuModuleBridge` switch defaults to on (section 9);
+  7. the launch-failure log throttle (section 9);
+  8. the switch's wiring (Config, INI, save) and its position in `TryResolveInterface` (section 9).
 
   CI passes.
 
@@ -148,9 +152,7 @@ o-qn's launch options: `WINEDLLOVERRIDES="dxgi=n,b" PROTON_ENABLE_NVAPI=1 PROTON
 
 ## 8. Open Points
 
-- **No INI kill switch.** If the bridge itself breaks a game, the only workaround is
-  `DXVK_NVAPI_CUBIN_RETARGET_SM=0`, and that turns off retargeting only, not the CuModule functions. o-qn may send
-  a switch and launch-failure logging in a later PR.
+- **Switch and launch-failure logging:** done in 0.9.99-pre1 and confirmed in game (section 9).
 - **Linux 2X fallback** (`AmpereMfgLinuxFsrFallback=auto`):
   - With `AmpereMfgMaxFrames` ≤ 1 it still switches to OptiScaler's XeFG instead of loading the unlocker.
   - The fallback predates the bridge and is unchanged.
@@ -159,3 +161,38 @@ o-qn's launch options: `WINEDLLOVERRIDES="dxgi=n,b" PROTON_ENABLE_NVAPI=1 PROTON
   boost (`LinuxMfgSwapchainBoost`).
   - The Reflex cap conflicts with rule §8: Reflex limiting is off in External mode.
   - Either needs its own PR and review.
+
+## 9. Follow-up: Bridge Switch and Launch-Failure Logging (after 0.9.98)
+
+- **Why:**
+  - Before this, a user whose game broke because of the bridge could only set `DXVK_NVAPI_CUBIN_RETARGET_SM=0`. That
+    turns off retargeting, not the CuModule functions.
+  - A failed kernel launch returned `NVAPI_ERROR` with no log line, so a black screen or missing FG left nothing in
+    `OptiScaler.log`.
+- **Switch:** `[DLSSG] LinuxCuModuleBridge` (`auto` / `true` = on, `false` = off; `NvApiCuModulePolicy::BridgeAllowedByConfig`).
+  - With `false`, `TryResolveInterface` resolves neither the CuModule nor the Cubin wrapper IDs, so DLSS-G sees plain
+    dxvk-nvapi, as on 0.9.97 (`0xBAD00002` on Linux). The log says so once:
+    `NvApiCuModuleBridge: turned off by [DLSSG] LinuxCuModuleBridge=false`.
+  - It is checked after the interface-ID test, so every other NVAPI interface is untouched, and it never widens the
+    gates in section 4.
+  - It is read when the game queries NVAPI and DLSS-G keeps the pointers, so a change needs a game restart. INI only:
+    there is nothing to change live.
+- **Launch-failure logging** (`LaunchCuKernelChain`):
+  - A failed launch logs the kernel index, grid and block size, dynamic shared memory, the Ext / Ext1 path and the
+    `HRESULT`, plus the running failure count.
+  - Throttled (`ShouldLogLaunchFailure`): the first five failures, then only at 10, 100, 1000, …
+  - The paths that returned `NVAPI_NO_IMPLEMENTATION` silently now log once: a command list without
+    `ID3D12GraphicsCommandListExt(1)`, and a device without `VK_NVX_binary_import` in `CreateCuModule`.
+- **Unit tests:** cases 6–8 (section 6).
+- **In-game check (maintainer, TLOU2 on Linux, 0.9.99-pre1 `45c0a1a`, GE-Proton10-34 + `WINEDLLOVERRIDES="nvml=d"`,
+  driver 580.196.07, RTX 3080 Ti Laptop):**
+
+  | Run | Setting | Result |
+  |---|---|---|
+  | 1 | default (`auto`) | ❌ GPU fault about 0.8 s after DLSS-G was created: kernel Xid 69 (class error, Ampere compute class `c797`) then Xid 32, vkd3d-proton `VK_ERROR_DEVICE_LOST`. No "kernel launch failed" line: vkd3d-proton accepted every launch. |
+  | 2 | default (`auto`), same build, Proton and launch options | ✅ Bridge line logged, DLSS-G created, 3,105 evaluates in about 75 s in `eOn`, no launch failures, no Xid. |
+  | 3 | `LinuxCuModuleBridge=false` | ✅ "turned off" line logged once; `CreateFeature(11)` failed with `0xBAD00002`, black screen, as on 0.9.97. No Xid. |
+
+  - Run 1 did not happen again. This PR does not change the launch success path, so the fault is intermittent and not
+    caused by the switch or the logging. The same launch options (`VKD3D_CONFIG=descriptor_heap PROTON_VKD3D_HEAP=1`)
+    were also on in the 0.9.98 run that worked. If it comes back: test 0.9.98 final in the same setup.
