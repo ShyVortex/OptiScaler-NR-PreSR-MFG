@@ -2,6 +2,7 @@
 
 #include "Streamline_Hooks.h"
 #include "StreamlineLogPrefs.h"
+#include "StreamlineOtaPrefs.h"
 #if defined(OPTISCALER_RTX40_MFG)
 #include <framegen/dlssg/MfgUnlock.h>
 #endif
@@ -136,6 +137,12 @@ sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVe
     LOG_FUNC();
 
     sl::Preferences localPref = pref;
+
+    // Before both slInit calls below (DLSS-G input/output early return and the common one)
+    StreamlineOtaPrefs::ApplyDisableOta(localPref, Config::Instance()->DisableOTA.value_or_default(),
+                                        sl::PreferenceFlags::eAllowOTA, sl::PreferenceFlags::eLoadDownloadedPlugins);
+    if (Config::Instance()->DisableOTA.value_or_default())
+        LOG_INFO("DisableOTA: Streamline loads only the game's own plugins (no downloaded copies)");
 
     StreamlineLogPrefs::ApplyLogCapture(localPref, &streamlineLogCallback, sl::LogLevel::eCount, o_logCallback);
 
@@ -274,19 +281,6 @@ sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVe
         // return so that localFeaturesToLoad is valid
         return o_slInit(localPref, sdkVersion);
     }
-
-    // bool hookSetTag =
-    //     (State::Instance().activeFgInput == FGInput::NvngxFG || State::Instance().activeFgInput == FGInput::DLSSG);
-
-    // if (hookSetTag)
-    //     localPref->flags &= ~(sl::PreferenceFlags::eAllowOTA | sl::PreferenceFlags::eLoadDownloadedPlugins);
-
-    // To prevent mixed up OTA situations
-    // if (State::Instance().activeFgOutput == FGOutput::DLSSG)
-    //{
-    //    localPref.flags &= ~sl::PreferenceFlags::eAllowOTA;
-    //    localPref.flags &= ~sl::PreferenceFlags::eLoadDownloadedPlugins;
-    //}
 
     return o_slInit(localPref, sdkVersion);
 }

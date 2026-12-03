@@ -632,6 +632,9 @@
     <ClInclude Include="hooks\FgGpuTimeSource.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="hooks\StreamlineOtaPrefs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="hooks\StreamlineLogPrefs.h">
       <Filter>Header Files</Filter>
     </ClInclude>
