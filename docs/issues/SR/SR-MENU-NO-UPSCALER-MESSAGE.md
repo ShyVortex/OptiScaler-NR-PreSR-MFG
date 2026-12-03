@@ -43,7 +43,13 @@ game offers the option, and it gave users nowhere to look next.
 - clang-format 23.1.5 reports no changes; the UTF-8 BOM is present on `menu_common.cpp` and the test.
 - Not verifiable here: the MSVC build (CI).
 
-## In-Game Check (pending)
+## In-Game Check
 - Open the overlay in a game before an upscaler is active (main menu or loading screen).
 - The new four-line text shows, and the link opens the wiki page.
 - The menu is no wider than before. The `MenuWidthProbe` report should not appear in the log.
+
+- **Confirmed on Linux (2026-12-03)** by the maintainer, from a screenshot. Setup: Metro 2033 Redux, v0.10.4-pre1
+  (`fdb43b0`), 2560x1440, game options menu before loading a save.
+  - The four lines show, with the list `DLSS or XeSS`. The third line is the widest.
+  - The link shows at normal size on its own line.
+  - The message ends well inside the menu. The two-column table still sets the menu width.
