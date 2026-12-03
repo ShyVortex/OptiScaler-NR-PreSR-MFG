@@ -2466,8 +2466,12 @@ void MenuCommon::RenderMainMenuHeaderMessages(RenderMenuContext& ctx)
 
             std::string joinedUpscalers(joined.begin(), joined.end());
 
-            ImGui::Text("Please select %s as upscaler from game\noptions and load a save game "
-                        "to enable Opti settings.\nUpscalers don't always work in menus.",
+            // Upstream wilsjo2 57eca4d7 wording, broken so that the widest line (with "FSR or DLSS or XeSS") is no
+            // wider than the old message: this text is drawn at 2.5x inside the auto-resizing menu (rule 10).
+            ImGui::Text("Waiting for a compatible upscaler input.\n"
+                        "If the game options offer it, select\n"
+                        "%s, then load a save to activate it.\n"
+                        "Some games need an upscaler mod.",
                         joinedUpscalers.c_str());
 
             if (config->UseHQFont.value_or_default())
@@ -2475,6 +2479,9 @@ void MenuCommon::RenderMainMenuHeaderMessages(RenderMenuContext& ctx)
             else
                 ImGui::SetWindowFontScale(menuResScale);
 
+            ImGui::Spacing();
+            ImGui::TextLinkOpenURL("Check game compatibility and setup",
+                                   "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List");
             ImGui::Spacing();
 
             if (primaryGpu.dlssCapable)
