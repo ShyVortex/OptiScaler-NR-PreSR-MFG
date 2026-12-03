@@ -53,7 +53,13 @@ Genuine in the fork.
 - clang-format 23.1.5 clean; UTF-8 BOM present on all touched C++ files.
 - Not verifiable here: the MSVC build (CI).
 
-## In-Game Check (pending)
+## In-Game Check
 XeMFG with `Source=Game` in a game that recreates its swapchain (resolution change, fullscreen toggle). Expected:
 the multiplier, pacing and FPS cap behave as before the change. With `LogLevel=0`, the pass-through line appears
 only while an old swapchain still presents.
+
+- **Confirmed on Linux (2026-12-03)** by the maintainer. Setup: Metro 2033 Redux, v0.10.4-pre1 (`fdb43b0`), XeMFG
+  `Source=OptiScaler`, D3D11 game through the `Dx11wDx12` bridge.
+  - The game recreated its swapchain three times. Each old XeFG context was destroyed before the new swapchain came up.
+  - Pacing returned to 4X each time (`XeFGPacing::ReportStats`, 0 refused).
+  - The log was at `LogLevel=2`, which hides the pass-through line (debug level). No old swapchain was seen presenting.

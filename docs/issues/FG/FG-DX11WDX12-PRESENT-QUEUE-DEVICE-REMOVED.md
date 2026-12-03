@@ -53,8 +53,24 @@ Not ported: the rest of `44b6e5e5` (Streamline / native DLSS-G) is task 4 of the
 - clang-format 23.1.5 clean; UTF-8 BOM present on all touched C++ files.
 - Not verifiable here: the MSVC build (CI).
 
-## In-Game Check (pending)
+## In-Game Check
 A D3D11 game on the bridge (Metro 2033 Redux):
 - with OptiScaler FG on, and with FG off or failing to create its swapchain;
 - with "Apply NR to the finished picture" on in both cases.
 Expected: the game keeps presenting, and the NR edit shows without flicker or tearing.
+
+- **FG on: confirmed on Linux (2026-12-03)** by the maintainer. Setup: Metro 2033 Redux, v0.10.4-pre1 (`fdb43b0`),
+  XeMFG `Source=OptiScaler` at 4X, OptiScaler's own NR with "Apply NR to the finished picture".
+  - Four `Dx11wDx12SC` swapchains were created, one per game swapchain recreation.
+  - The log shows no `DEVICE_REMOVED` and no `hidden real DX11 Present failed`.
+  - NR ran (`changes saved for the finished picture`), and the maintainer saw it work in game.
+  - In this case the present queue is the FG queue, as before the change.
+- **FG off: pending.** This is the case the change actually affects. In Metro it needs the bridge swapchain without an
+  active FG feature, for example after XeFG fails to create its swapchain.
+- **Seen in the same run, not caused by this change:**
+  - Four `LocalPresent 3 87A0001` lines at quit. This is `DXGI_STATUS_OCCLUDED`, a success status.
+  - XeFG's `ERROR_POINTER_STILL_IN_USE` on swapchain destroy, already listed in FG-DX11WDX12-NATIVE-DX12-GPUTIME-CRASH.md §8.
+  - At quit, `NR shutdown deferred: owners or GPU recordings remain`: the retired NR owner still waited on GPU recordings
+    after 1 s, so NGX was kept alive. This is the safety fallback, and the game closed cleanly.
+    - The likely cause is a finished-picture recording left incomplete once the window was occluded.
+    - Follow-up: a `LogLevel=0` quit to see which recording stays busy.
