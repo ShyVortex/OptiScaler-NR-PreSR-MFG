@@ -152,7 +152,7 @@ o-qn's launch options: `WINEDLLOVERRIDES="dxgi=n,b" PROTON_ENABLE_NVAPI=1 PROTON
 
 ## 8. Open Points
 
-- **Switch and launch-failure logging:** added after 0.9.98 (section 9); the in-game check is pending.
+- **Switch and launch-failure logging:** done in 0.9.99-pre1 and confirmed in game (section 9).
 - **Linux 2X fallback** (`AmpereMfgLinuxFsrFallback=auto`):
   - With `AmpereMfgMaxFrames` ≤ 1 it still switches to OptiScaler's XeFG instead of loading the unlocker.
   - The fallback predates the bridge and is unchanged.
@@ -184,6 +184,15 @@ o-qn's launch options: `WINEDLLOVERRIDES="dxgi=n,b" PROTON_ENABLE_NVAPI=1 PROTON
   - The paths that returned `NVAPI_NO_IMPLEMENTATION` silently now log once: a command list without
     `ID3D12GraphicsCommandListExt(1)`, and a device without `VK_NVX_binary_import` in `CreateCuModule`.
 - **Unit tests:** cases 6–8 (section 6).
-- **In-game check (pending, Linux):**
-  - default settings: TLOU2 DLSS-G still works, and the log has the "providing … CuModule bridge" line;
-  - `LinuxCuModuleBridge=false`: the log has the "turned off" line, and DLSS-G fails as on 0.9.97.
+- **In-game check (maintainer, TLOU2 on Linux, 0.9.99-pre1 `45c0a1a`, GE-Proton10-34 + `WINEDLLOVERRIDES="nvml=d"`,
+  driver 580.196.07, RTX 3080 Ti Laptop):**
+
+  | Run | Setting | Result |
+  |---|---|---|
+  | 1 | default (`auto`) | ❌ GPU fault about 0.8 s after DLSS-G was created: kernel Xid 69 (class error, Ampere compute class `c797`) then Xid 32, vkd3d-proton `VK_ERROR_DEVICE_LOST`. No "kernel launch failed" line: vkd3d-proton accepted every launch. |
+  | 2 | default (`auto`), same build, Proton and launch options | ✅ Bridge line logged, DLSS-G created, 3,105 evaluates in about 75 s in `eOn`, no launch failures, no Xid. |
+  | 3 | `LinuxCuModuleBridge=false` | ✅ "turned off" line logged once; `CreateFeature(11)` failed with `0xBAD00002`, black screen, as on 0.9.97. No Xid. |
+
+  - Run 1 did not happen again. This PR does not change the launch success path, so the fault is intermittent and not
+    caused by the switch or the logging. The same launch options (`VKD3D_CONFIG=descriptor_heap PROTON_VKD3D_HEAP=1`)
+    were also on in the 0.9.98 run that worked. If it comes back: test 0.9.98 final in the same setup.
