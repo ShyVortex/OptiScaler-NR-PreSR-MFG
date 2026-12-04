@@ -30,6 +30,7 @@
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
 #include <framegen/xefg/XeMfgLoader.h>
+#include <framegen/nvngx/NvngxFgConfigPolicy.h>
 
 #include <hooks/Dxgi_Hooks.h>
 #include <hooks/D3D11_Hooks.h>
@@ -2172,6 +2173,15 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         // Ensure valid FG configuration
         if (State::Instance().activeFgInput != FGInput::NvngxFG && State::Instance().activeFgOutput != FGOutput::DLSSG)
             State::Instance().activeFgNvngx = FGNvngxReplacement::None;
+
+        if (NvngxFgConfigPolicy::OutputIgnored(State::Instance().activeFgInput == FGInput::NvngxFG,
+                                               State::Instance().activeFgOutput != FGOutput::NoFG))
+        {
+            LOG_WARN("FGInput=nvngxfg: FGOutput={} is ignored; the game's own DLSS-G runs with the FG Nvngx "
+                     "replacement. Set FGOutput=auto, or use FGInput=dlssg / upscaler for OptiScaler's FG output",
+                     magic_enum::enum_name(State::Instance().activeFgOutput));
+            ImGui::InsertNotification({ ImGuiToastType::Warning, 20000, NvngxFgConfigPolicy::kOutputIgnoredMessage });
+        }
 
         if (State::Instance().activeFgInput == FGInput::NvngxFG)
             State::Instance().activeFgOutput = FGOutput::NoFG;
