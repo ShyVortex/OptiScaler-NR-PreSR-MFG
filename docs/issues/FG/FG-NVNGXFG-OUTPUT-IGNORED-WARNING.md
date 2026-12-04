@@ -108,7 +108,23 @@ The maintainer asked for a warning that Nukem's requires `FGInput=dlssg`.
   sources it fails 7 checks. Every other test that reads `dllmain.cpp` or `menu_common.cpp` still passes.
   clang-format clean, BOMs present.
 
-## In-Game Check (pending)
+## pre5 Crashed on the Overlay's Third Frame (Fixed in pre6)
+- **Reported:** pre5 (`9baa26f`), same INI: the game crashed right after launch, three runs in a row. Every log ends
+  inside `RenderImGui_DX12` on `LocalPresent 2`.
+- **Cause (the pre5 fix itself):** `BeginMenuFrameIfNeeded` calls `ImGui::NewFrame()` only when something must be
+  drawn, and pending notifications are one of the reasons (`ImGui::notifications.size() > 0`). pre5 flushed the queue
+  inside `RenderNotifications`, after that decision. On the frame the toast was inserted, `ImGui::RenderNotifications`
+  opened the toast window with no ImGui frame started. Release ImGui has no assert there; its state was corrupted and
+  the next frame crashed. pre4 did not crash only because its toast had already expired, so nothing was drawn.
+- **Fix:** the flush moved to `UpdateVersionAndStartupNotifications`, where the update toast is already inserted.
+  `RenderMenu` runs it before `BeginMenuFrameIfNeeded`, so a pending toast now starts the frame like any other.
+  `RenderNotifications` no longer touches the queue.
+- **Test:** `tests/startup_toast_queue_unit.cpp` test 5 now checks: the flush is in
+  `UpdateVersionAndStartupNotifications`; `RenderMenu` calls that before `BeginMenuFrameIfNeeded`, and that before
+  `RenderNotifications`; the frame decision checks pending notifications; nothing in `RenderNotifications` touches the
+  queue. Against the pre5 sources it fails 2 checks.
+
+## In-Game Check (pending, pre6)
 - Any game, INI with `FGInput=nvngxfg` and `FGOutput=xefg` (or `dlssg`):
   - the log shows `FGInput=nvngxfg: FGOutput=xefg is ignored` (seen on pre4);
   - the overlay shows the warning toast for about 20 s from its first frame, however late that frame comes.

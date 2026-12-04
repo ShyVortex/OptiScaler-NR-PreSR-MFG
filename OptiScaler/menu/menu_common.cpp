@@ -1636,6 +1636,11 @@ void MenuCommon::UpdateVersionAndStartupNotifications(RenderMenuContext& ctx)
 
     ctx.currentVersionText = VersionCheck::CurrentVersionString();
 
+    // Toasts raised before the overlay existed are built (and their dismiss clock starts) now. This must run before
+    // BeginMenuFrameIfNeeded: it only starts an ImGui frame when notifications are pending, and a toast inserted after
+    // that decision is drawn outside a frame (pre5 crash, FG-NVNGXFG-OUTPUT-IGNORED-WARNING.md).
+    StartupToasts::Instance().Flush();
+
     if (versionStatus.completed && versionStatus.updateAvailable && !versionStatus.latestTag.empty())
     {
         if (updateNoticeTag != versionStatus.latestTag)
@@ -1830,9 +1835,6 @@ void MenuCommon::RenderNotifications(RenderMenuContext& ctx)
         ImGui::PushFontSize(std::round(notificationScale * fontSize));
 
     // No fallback font, SetWindowFontScale needs to be called after Begin()
-
-    // Toasts raised before the overlay existed start their dismiss clock now.
-    StartupToasts::Instance().Flush();
 
     ImGui::RenderNotifications(ImGuiToastPos::TopCenter, notificationScale, tonemapRequired);
 

@@ -10,8 +10,9 @@
 // Toasts raised before the overlay exists (DllMain, config load). ImGuiNotify starts a toast's dismiss clock when the
 // toast is constructed, and the overlay's first frame can come long after DllMain (48 s in Lost Soul Aside), so a
 // toast queued there with ImGui::InsertNotification expired unseen. Push an action that builds and inserts the toast
-// instead; the overlay runs the pending actions right before it renders notifications, so each toast is constructed
-// (and its clock starts) when it can be seen. FG-NVNGXFG-OUTPUT-IGNORED-WARNING.md.
+// instead; the overlay runs the pending actions in its startup-notification step, before it decides whether to start
+// an ImGui frame, so each toast is constructed (and its clock starts) when it can be seen. Never flush after that
+// decision: a toast inserted later is drawn outside an ImGui frame. FG-NVNGXFG-OUTPUT-IGNORED-WARNING.md.
 namespace StartupToasts
 {
 class Queue

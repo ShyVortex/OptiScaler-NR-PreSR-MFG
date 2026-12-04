@@ -23,7 +23,9 @@
 // 3. Actions pushed from another thread while the queue is flushed are neither lost nor run twice; an action may
 //    push again (it runs on the next Flush, not inside the current one).
 // 4. DllMain pushes the nvngxfg toast through the queue, never with a direct ImGui::InsertNotification at startup.
-// 5. The overlay flushes the queue in RenderNotifications, right before ImGui::RenderNotifications.
+// 5. The overlay flushes the queue in UpdateVersionAndStartupNotifications, before BeginMenuFrameIfNeeded decides
+//    whether to start an ImGui frame (it does when notifications are pending), and never in RenderNotifications:
+//    a toast inserted there was drawn without ImGui::NewFrame and crashed pre5 on the next frame.
 
 static int g_failures = 0;
 
@@ -120,12 +122,31 @@ static void Test5_Menu()
 {
     const std::string source = ReadSource("OptiScaler/menu/menu_common.cpp");
     CHECK(source.find("#include <menu/StartupToastQueue.h>") != std::string::npos);
-    const size_t fn = source.find("void MenuCommon::RenderNotifications(RenderMenuContext& ctx)");
-    const size_t flush = source.find("StartupToasts::Instance().Flush();", fn);
-    const size_t render = source.find("ImGui::RenderNotifications(ImGuiToastPos::TopCenter", fn);
-    CHECK(fn != std::string::npos && flush != std::string::npos && render != std::string::npos);
-    CHECK(fn < flush && flush < render);
+
+    // Flushed in the startup-notification step, the same place the update toast is inserted.
+    const size_t startup = source.find("void MenuCommon::UpdateVersionAndStartupNotifications(RenderMenuContext& ctx)");
+    const size_t flush = source.find("StartupToasts::Instance().Flush();", startup);
+    const size_t nextFn = source.find("\nvoid MenuCommon::", startup + 1);
+    CHECK(startup != std::string::npos && flush != std::string::npos && nextFn != std::string::npos);
+    CHECK(startup < flush && flush < nextFn);
     CHECK(source.find("StartupToasts::Instance().Flush();", flush + 1) == std::string::npos);
+
+    // That step runs before the frame decision, which starts an ImGui frame only when notifications are pending.
+    const size_t render = source.find("bool MenuCommon::RenderMenu(ImVec2 framebufferSize)");
+    const size_t step = source.find("UpdateVersionAndStartupNotifications(ctx);", render);
+    const size_t begin = source.find("BeginMenuFrameIfNeeded(ctx);", render);
+    const size_t draw = source.find("RenderNotifications(ctx);", render);
+    CHECK(render != std::string::npos && step != std::string::npos && begin != std::string::npos);
+    CHECK(step < begin && begin < draw);
+
+    const size_t decide = source.find("void MenuCommon::BeginMenuFrameIfNeeded(RenderMenuContext& ctx)");
+    CHECK(source.find("ImGui::notifications.size() > 0", decide) < source.find("ImGui::NewFrame();", decide));
+
+    // Never inside RenderNotifications: a toast inserted there is drawn without ImGui::NewFrame (pre5 crash).
+    const size_t fn = source.find("void MenuCommon::RenderNotifications(RenderMenuContext& ctx)");
+    const size_t fnEnd = source.find("\nvoid MenuCommon::", fn + 1);
+    const size_t inFn = source.find("StartupToasts::", fn);
+    CHECK(fn != std::string::npos && (inFn == std::string::npos || inFn > fnEnd));
     std::printf("Test 5 done\n");
 }
 
