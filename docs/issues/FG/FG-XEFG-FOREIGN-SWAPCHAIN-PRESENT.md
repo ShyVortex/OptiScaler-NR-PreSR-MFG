@@ -100,11 +100,16 @@ only while an old swapchain still presents.
 - Environment for this section checked 2026-12-04 (`uname -r` `7.3.7-2-cachyos`, CachyOS, `nvidia-smi`: RTX 3080 Ti
   Laptop, 580.196.07). The Windows details come from the game's log.
 
-### In-game check (pending)
+### In-game check
 - Lost Soul Aside, XeMFG `Source=Game`, Windows:
   - FG generates frames again;
   - the log shows the alias line once;
   - no pass-through lines while only one swapchain exists.
+  - **Confirmed (2026-12-04)** by the maintainer, v0.10.4-pre2 (`904c6d4`), `LogLevel=0`:
+    - `Registered XeFG swapchain presents through another interface pointer: 1CEF6458A70 (registered 1CE5FAA8B50)`
+      once;
+    - no pass-through line;
+    - pacing reports at 4X, and 2X when the multiplier was lowered.
 - Metro 2033 Redux, XeMFG, Linux: unchanged (the bridge presents the registered pointer, so no alias line).
   - **Confirmed (2026-12-04)** by the maintainer, v0.10.4-pre2 (`904c6d4`), XeMFG `Source=OptiScaler`.
   - Pacing reports went 4X → 5X → 6X as the multiplier was changed live; no alias line, as expected.

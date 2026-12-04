@@ -55,6 +55,11 @@ description: Architecture, frame generation, and safety rules for OptiScaler
           - It is attached right after the original loader loads `sl.interposer.dll` (`NtdllHooks` → `LibraryLoadHooks::OnOriginalLoad`). The External-mode skip of `sl.*` loads in `LoadLibraryCheckW` stays.
           - `State::streamlineVersion` and `slInterposerModule` are not set early in External mode.
         - Documentation: `docs/issues/FG/FG-LSA-EXTERNAL-MFG-NO-FEATURE-CREATE.md`. Associated tests: `tests/game_xefg_block_unit.cpp`, `tests/xefg_external_preload_unit.cpp`, `tests/streamline_external_log_capture_unit.cpp`.
+      - **`[NvApi] DisableOTA` (verified in-game, Lost Soul Aside on Windows, v0.10.4-pre1; upstream wilsjo2 `ec200669` / `a8a7a950`)**:
+        - Opt-in, default off (`auto`). It clears `eAllowOTA` and `eLoadDownloadedPlugins` from the game's `sl::Preferences` (`OptiScaler/hooks/StreamlineOtaPrefs.h`), so Streamline loads only the game's own plugins, not NVIDIA's downloaded copies.
+        - Applied only in the full `hkslInit` hook. Never apply it in the External-mode log-only hooks (`hkslInit_logOnly` / `hkslInit_sl1_logOnly`): they touch only logging. SL1 has no OTA flags.
+        - With it on, the RTX 40 unlocker patches the game's own `nvngx_dlssg` instead of an OTA copy (noted in the INI).
+        - Documentation: `docs/issues/FG/FG-STREAMLINE-DISABLE-OTA.md`. Associated test: `tests/streamline_disable_ota_unit.cpp`.
       - **Dual Runtime Architecture & Turing Router Safety (`AmpereMfgLoader.h`, `AmpereMfgLoader.cpp`)**:
         - Prioritize `310.1` runtime folder (`dlssg_sm86/310.1/dlssg_sm86.dll`) on Turing cards for native SM75 kernels (`DLSSG_SM75_SLOTS`).
         - When running on 310.9 runtime, `ResolveRouter` must output `Router=Auto` on Turing (never `Router=SM75`) to avoid runtime backend abort.
@@ -396,9 +401,10 @@ description: Architecture, frame generation, and safety rules for OptiScaler
        - A fence that reads `UINT64_MAX` means the device was removed (`FenceReportsDeviceRemoved`). Check it before any "GPU finished" test, so a command allocator is never reused after device removal (`_WaitForCopyAllocator`, `IFeature_Dx11wDx12`).
        - Not yet seen in a game: the bridge without an active FG feature (FG configured but XeFG failed to create its swapchain). Only the unit test covers it.
        - Documentation: `docs/issues/FG/FG-DX11WDX12-PRESENT-QUEUE-DEVICE-REMOVED.md`. Associated test: `tests/dx11_bridge_present_queue_unit.cpp`.
-     - **Foreign Swapchain Presents Pass Through `FGPresent` (verified in-game, Metro 2033 Redux on Linux with XeMFG, three swapchain recreations, v0.10.4-pre1; upstream wilsjo2 `f590c707`)**:
+     - **Foreign Swapchain Presents Pass Through `FGPresent` (verified in-game: Metro 2033 Redux on Linux with XeMFG, three swapchain recreations, v0.10.4-pre1; Lost Soul Aside on Windows with XeMFG `Source=Game`, v0.10.4-pre2; upstream wilsjo2 `f590c707`)**:
        - FGHooks hooks the FG swapchain's present through its vtable, so an old XeFG swapchain the game did not release reaches `FGHooks::FGPresent` too.
-       - With XeFG output, a present from any swapchain other than `State::currentFGSwapchain` goes straight to `o_FGSCPresent` / `o_FGSCPresent1` with the caller's interval and flags (`FgForeignPresentPolicy::PassThrough`, `OptiScaler/hooks/FgForeignPresentPolicy.h`). The same check covers shutdown.
+       - With XeFG output, a present from any swapchain **object** other than `State::currentFGSwapchain` goes straight to `o_FGSCPresent` / `o_FGSCPresent1` with the caller's interval and flags (`FgForeignPresentPolicy::PassThrough`, `OptiScaler/hooks/FgForeignPresentPolicy.h`). The same check covers shutdown.
+       - Decide by COM identity, never by raw pointer (`FgForeignPresentPolicy::SameObject`: equal pointers, or the same `IUnknown`; the alias is cached and logged once as "Registered XeFG swapchain presents through another interface pointer"). Lost Soul Aside presents the registered XeFG swapchain through another interface pointer: the pointer comparison of the first port (`a6d850b8`) passed every present through and XeMFG generated no frames.
        - The check comes before `fgLastFrame++`, the FG mutex, `fg->Present()`, the V-Sync override and the FPS limiter sleep. Never move FG work above it: a second dispatch and a second limiter sleep in a frame break the pacing above. `_lastPresentFlags` is recorded only after it.
        - Documentation: `docs/issues/FG/FG-XEFG-FOREIGN-SWAPCHAIN-PRESENT.md`. Associated test: `tests/xefg_foreign_present_unit.cpp`.
      - **FrameRenderTime Sanity Floor Fallback (`XeFG_Dx12.cpp`)**:
