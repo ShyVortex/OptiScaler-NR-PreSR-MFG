@@ -87,5 +87,7 @@ A D3D12 game with OptiScaler's DLSS-G output (`FGOutput=dlssg`, with or without 
       mode, so the game's XeSS-FG can use it, see FG-LSA-EXTERNAL-MFG-NO-FEATURE-CREATE.md);
     - `WrappedIDXGISwapChain4::ResizeBuffers1` (3 buffers) returned `887A0001` (`DXGI_ERROR_INVALID_CALL`);
     - the log ends there.
-  - Not yet known whether this happens without the port: the next check is the same INI on v0.10.0 (`main`, the
-    port's base).
+  - **Pre-existing:** v0.10.0 (`0ed52354`, `main`, the port's base) crashes the same way with the same INI. It
+    shows the same binding, swapchain, preserved release and `887A0001` resize, then ends. So the crash is not caused
+    by the port. This change's own part (session start, bind, swapchain creation) worked. Its shutdown line could not
+    be seen, because the game crashed first.
