@@ -69,8 +69,27 @@ The maintainer asked for a warning that Nukem's requires `FGInput=dlssg`.
 - clang-format 23.1.5 clean; UTF-8 BOM present on the touched C++ files and project files.
 - Not verifiable here: the MSVC build (CI).
 
+## The First Version Never Warned (v0.10.4-pre3)
+- **Reported:** the maintainer ran pre3 with `FGInput=nvngxfg` and `FGOutput=dlssg`, then `FGOutput=xefg`. The log
+  showed `FGInput: nvngxfg` and `FGOutput: xefg`, but no warning, and the overlay showed none either.
+- **Cause:** `Config.cpp` reads `FGOutput` only when `FGInput` is not nvngxfg. In that mode `FGOutput` stays unset
+  (NoFG), so DllMain's `activeFgOutput != NoFG` was always false. The unit test checked the order of the DllMain code,
+  not where the value came from.
+- **Fix:**
+  - `NvngxFgConfigPolicy::NamesFgOutput(text)`: true for `fsrfg`, `xefg` and `dlssg`, case ignored (the values Config
+    maps to an FG output).
+  - `Config.h`: `std::string FGOutputIgnoredByNvngx`. It is never saved.
+  - `Config.cpp` clears it on every load. With nvngxfg, it keeps the INI text when that names an FG output. `FGOutput`
+    itself is still not parsed in that mode, and parsing for the other inputs is unchanged.
+  - DllMain warns when `!FGOutputIgnoredByNvngx.empty()` and logs that text.
+  - The `FGOutput` INI comment now says the warning shows in the log and the overlay.
+- **Test:** `tests/nvngxfg_output_ignored_unit.cpp` now has 6 tests: `NamesFgOutput` cases and the Config wiring
+  (cleared before the branch, kept only in the nvngxfg branch, only for an FG output, written nowhere else). Against the
+  pre3 sources it fails 8 checks. `ada_mfg_ceiling_unit`, `dlssg_preset_drs_unit`, `linux_fallback_xefg_default_unit`
+  and `mfg_unlocker_select_unit` still pass. clang-format clean, BOMs kept.
+
 ## In-Game Check (pending)
-- Any game, INI with `FGInput=nvngxfg` and `FGOutput=dlssg`:
-  - the log shows `FGInput=nvngxfg: FGOutput=DLSSG is ignored`;
+- Any game, INI with `FGInput=nvngxfg` and `FGOutput=xefg` (or `dlssg`):
+  - the log shows `FGInput=nvngxfg: FGOutput=xefg is ignored`;
   - the overlay shows the warning notification once the menu is up.
-- With `FGOutput=auto`: no warning.
+- With `FGOutput=auto` or `nofg`: no warning.

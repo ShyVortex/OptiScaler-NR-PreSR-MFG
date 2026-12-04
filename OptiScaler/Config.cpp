@@ -9,6 +9,7 @@
 #include <misc/IdentifyGpu.h>
 #include <misc/EarlyGpuArch.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
+#include <framegen/nvngx/NvngxFgConfigPolicy.h>
 
 #include <SimpleIni.h>
 
@@ -292,8 +293,15 @@ bool Config::Reload(std::filesystem::path iniPath)
                 }
             }
 
+            FGOutputIgnoredByNvngx.clear();
+
             if (auto FGOutputString = readString("FrameGen", "FGOutput");
-                FGInput.value_or_default() != FGInput::NvngxFG && FGOutputString.has_value())
+                FGInput.value_or_default() == FGInput::NvngxFG && FGOutputString.has_value())
+            {
+                if (NvngxFgConfigPolicy::NamesFgOutput(FGOutputString.value().c_str()))
+                    FGOutputIgnoredByNvngx = FGOutputString.value();
+            }
+            else if (FGOutputString.has_value())
             {
                 if (lstrcmpiA(FGOutputString.value().c_str(), "nofg") == 0)
                     FGOutput.set_from_config(FGOutput::NoFG);

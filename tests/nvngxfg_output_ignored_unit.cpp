@@ -19,6 +19,10 @@
 // 3. DllMain wiring: the policy is checked with the active input and output, logs a warning and queues a warning
 //    notification, all before the line that forces the output to NoFG. The forcing line is unchanged.
 // 4. The INI says FGOutput is ignored with nvngxfg and lists the Nukem's combinations.
+// 5. NamesFgOutput: the three FG outputs in any case; never nofg, auto, empty, prefixes or longer words.
+// 6. Config wiring: FGOutput is still unparsed with nvngxfg, but its text is kept in FGOutputIgnoredByNvngx (cleared
+//    on every load, set only in the nvngxfg branch, only when it names an FG output). DllMain reads that field, not
+//    the active output (which Config leaves at NoFG in that mode, so the first version never warned).
 
 static int g_failures = 0;
 
@@ -72,13 +76,14 @@ static void Test3_Wiring()
 
     const size_t check = source.find("NvngxFgConfigPolicy::OutputIgnored(State::Instance().activeFgInput == "
                                      "FGInput::NvngxFG,");
-    const size_t output = source.find("State::Instance().activeFgOutput != FGOutput::NoFG))", check);
+    const size_t output = source.find("!Config::Instance()->FGOutputIgnoredByNvngx.empty()))", check);
     const size_t warn = source.find("LOG_WARN(\"FGInput=nvngxfg: FGOutput={} is ignored;", check);
     const size_t toast =
         source.find("ImGuiToastType::Warning, 20000, NvngxFgConfigPolicy::kOutputIgnoredMessage", check);
     const size_t force = source.find("if (State::Instance().activeFgInput == FGInput::NvngxFG)\n"
                                      "            State::Instance().activeFgOutput = FGOutput::NoFG;");
-    CHECK(check != std::string::npos && output != std::string::npos);
+    CHECK(check != std::string::npos && output != std::string::npos && output < warn);
+    CHECK(source.find("Config::Instance()->FGOutputIgnoredByNvngx);", warn) < toast);
     CHECK(warn != std::string::npos && toast != std::string::npos && force != std::string::npos);
     CHECK(check < warn && warn < toast && toast < force);
 
@@ -94,12 +99,45 @@ static void Test4_Ini()
     const std::string ini = ReadSource("OptiScaler.ini");
     CHECK(ini.find("Replaces the game's own DLSS-G with FGNvngxReplacement; FGOutput is ignored (leave it at auto)") !=
           std::string::npos);
-    CHECK(
-        ini.find("; Ignored with FGInput=nvngxfg: that mode uses the game's own DLSS-G (OptiScaler logs a warning)") !=
-        std::string::npos);
+    CHECK(ini.find(
+              "; Ignored with FGInput=nvngxfg: that mode uses the game's own DLSS-G (OptiScaler warns in the log and "
+              "overlay)") != std::string::npos);
     CHECK(ini.find("; Nukems works the same ways: FGInput=nvngxfg with FGOutput=auto, or FGInput=dlssg / upscaler with "
                    "FGOutput=dlssg") != std::string::npos);
     std::printf("Test 4 done\n");
+}
+
+static void Test5_NamesFgOutput()
+{
+    using NvngxFgConfigPolicy::NamesFgOutput;
+    CHECK(NamesFgOutput("fsrfg") && NamesFgOutput("xefg") && NamesFgOutput("dlssg"));
+    CHECK(NamesFgOutput("XeFG") && NamesFgOutput("DLSSG") && NamesFgOutput("FsrFg"));
+    CHECK(!NamesFgOutput("nofg") && !NamesFgOutput("auto") && !NamesFgOutput("") && !NamesFgOutput(nullptr));
+    CHECK(!NamesFgOutput("xe") && !NamesFgOutput("dlssgx") && !NamesFgOutput("fsr fg"));
+    static_assert(NamesFgOutput("XEFG"));
+    std::printf("Test 5 done\n");
+}
+
+static void Test6_ConfigWiring()
+{
+    const std::string config = ReadSource("OptiScaler/Config.cpp");
+    const std::string header = ReadSource("OptiScaler/Config.h");
+    CHECK(header.find("std::string FGOutputIgnoredByNvngx;") != std::string::npos);
+    CHECK(config.find("#include <framegen/nvngx/NvngxFgConfigPolicy.h>") != std::string::npos);
+
+    const size_t clear = config.find("FGOutputIgnoredByNvngx.clear();");
+    const size_t branch = config.find("FGInput.value_or_default() == FGInput::NvngxFG && FGOutputString.has_value())");
+    const size_t names = config.find("if (NvngxFgConfigPolicy::NamesFgOutput(FGOutputString.value().c_str()))", branch);
+    const size_t keep = config.find("FGOutputIgnoredByNvngx = FGOutputString.value();", branch);
+    const size_t other = config.find("else if (FGOutputString.has_value())", branch);
+    const size_t parse = config.find("FGOutput.set_from_config(FGOutput::DLSSG);", branch);
+    CHECK(clear != std::string::npos && branch != std::string::npos && clear < branch);
+    CHECK(names != std::string::npos && keep != std::string::npos && other != std::string::npos);
+    CHECK(branch < names && names < keep && keep < other && other < parse);
+
+    // Set nowhere else: only Config.cpp's nvngxfg branch writes it.
+    CHECK(config.find("FGOutputIgnoredByNvngx =", keep + 1) == std::string::npos);
+    std::printf("Test 6 done\n");
 }
 
 int main()
@@ -108,6 +146,8 @@ int main()
     Test2_Message();
     Test3_Wiring();
     Test4_Ini();
+    Test5_NamesFgOutput();
+    Test6_ConfigWiring();
 
     if (g_failures != 0)
     {
@@ -115,6 +155,6 @@ int main()
         return 1;
     }
 
-    std::printf("All 4 tests passed\n");
+    std::printf("All 6 tests passed\n");
     return 0;
 }

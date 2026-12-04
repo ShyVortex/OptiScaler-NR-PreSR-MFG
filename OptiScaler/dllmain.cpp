@@ -2174,12 +2174,13 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         if (State::Instance().activeFgInput != FGInput::NvngxFG && State::Instance().activeFgOutput != FGOutput::DLSSG)
             State::Instance().activeFgNvngx = FGNvngxReplacement::None;
 
+        // Config leaves FGOutput unparsed with nvngxfg and keeps its text instead.
         if (NvngxFgConfigPolicy::OutputIgnored(State::Instance().activeFgInput == FGInput::NvngxFG,
-                                               State::Instance().activeFgOutput != FGOutput::NoFG))
+                                               !Config::Instance()->FGOutputIgnoredByNvngx.empty()))
         {
             LOG_WARN("FGInput=nvngxfg: FGOutput={} is ignored; the game's own DLSS-G runs with the FG Nvngx "
                      "replacement. Set FGOutput=auto, or use FGInput=dlssg / upscaler for OptiScaler's FG output",
-                     magic_enum::enum_name(State::Instance().activeFgOutput));
+                     Config::Instance()->FGOutputIgnoredByNvngx);
             ImGui::InsertNotification({ ImGuiToastType::Warning, 20000, NvngxFgConfigPolicy::kOutputIgnoredMessage });
         }
 
