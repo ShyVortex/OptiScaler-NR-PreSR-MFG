@@ -14,12 +14,17 @@
 //   /tmp/xefg_foreign_present_unit
 //
 // Validates:
-// 1. PassThrough: shutdown always; with XeFG output any swapchain other than the registered one (also when none is
-//    registered); never the registered swapchain; never for other FG outputs.
+// 1. PassThrough: shutdown always; with XeFG output any swapchain other than the registered one; never the registered
+//    swapchain; never for other FG outputs.
 // 2. FGPresent decides through the policy before any FG work: before fgLastFrame++, the FG mutex, fg->Present(),
 //    the V-Sync override and the FPS limiter sleep; the pass-through presents with the caller's interval and flags.
 // 3. _lastPresentFlags is only recorded for presents that reach the FG path.
 // 4. XeFG's internal presents are still skipped earlier, in hkFGPresent / hkFGPresent1 (_skipPresent flags).
+// 5. SameObject compares COM identity: another interface pointer of the registered swapchain is the registered
+//    swapchain (Lost Soul Aside, where a pointer comparison passed every present through); another object is not;
+//    a failed identity query never matches; no swapchain registered never matches; a found alias is cached.
+// 6. FGPresent resolves the identity only with XeFG output and outside shutdown, through IUnknown, and logs a new
+//    alias once with both pointers.
 
 static int g_failures = 0;
 
@@ -53,18 +58,77 @@ static std::string Slice(const std::string& text, size_t from, size_t to)
 static void Test1_Policy()
 {
     using FgForeignPresentPolicy::PassThrough;
-    int registered = 0;
-    int old = 0;
 
-    CHECK(!PassThrough(false, true, &registered, &registered));
-    CHECK(PassThrough(false, true, &old, &registered));
-    CHECK(PassThrough(false, true, &old, nullptr));
-    CHECK(!PassThrough(false, false, &old, &registered));
-    CHECK(!PassThrough(false, false, &old, nullptr));
-    CHECK(PassThrough(true, false, &registered, &registered));
-    CHECK(PassThrough(true, true, &registered, &registered));
-    static_assert(!PassThrough(false, true, nullptr, nullptr));
+    CHECK(!PassThrough(false, true, true));
+    CHECK(PassThrough(false, true, false));
+    CHECK(!PassThrough(false, false, false));
+    CHECK(!PassThrough(false, false, true));
+    CHECK(PassThrough(true, false, true));
+    CHECK(PassThrough(true, true, true));
+    static_assert(PassThrough(false, true, false));
     std::printf("Test 1 done\n");
+}
+
+// Fake COM objects: an object with two interface pointers sharing one identity, and another object.
+struct FakeObject
+{
+    int identity = 0;
+    int secondInterface = 0;
+};
+
+static void Test5_Identity()
+{
+    using FgForeignPresentPolicy::AliasCache;
+    using FgForeignPresentPolicy::SameObject;
+
+    FakeObject registered;
+    FakeObject old;
+    int queries = 0;
+    bool failQueries = false;
+    auto query = [&](const void* p) -> const void*
+    {
+        ++queries;
+        if (failQueries)
+            return nullptr;
+        if (p == &registered.identity || p == &registered.secondInterface)
+            return &registered.identity;
+        if (p == &old.identity || p == &old.secondInterface)
+            return &old.identity;
+        return nullptr;
+    };
+
+    AliasCache cache;
+    bool newAlias = true;
+
+    // Same pointer: no query.
+    CHECK(SameObject(&registered.identity, &registered.identity, cache, query, &newAlias));
+    CHECK(!newAlias && queries == 0);
+
+    // The registered swapchain through another interface pointer (the Lost Soul Aside case).
+    CHECK(SameObject(&registered.secondInterface, &registered.identity, cache, query, &newAlias));
+    CHECK(newAlias && queries == 2);
+
+    // Cached: no further queries, not reported again.
+    CHECK(SameObject(&registered.secondInterface, &registered.identity, cache, query, &newAlias));
+    CHECK(!newAlias && queries == 2);
+
+    // Another object, through either of its pointers.
+    CHECK(!SameObject(&old.identity, &registered.identity, cache, query, &newAlias));
+    CHECK(!SameObject(&old.secondInterface, &registered.identity, cache, query, &newAlias));
+    CHECK(!newAlias);
+
+    // A newly registered swapchain does not inherit the old alias.
+    FakeObject next;
+    queries = 0;
+    CHECK(!SameObject(&registered.secondInterface, &next.identity, cache, query));
+    CHECK(queries == 2);
+
+    // Nothing registered, or a failed query: never the registered swapchain.
+    CHECK(!SameObject(&old.identity, nullptr, cache, query));
+    AliasCache fresh;
+    failQueries = true;
+    CHECK(!SameObject(&registered.secondInterface, &registered.identity, fresh, query));
+    std::printf("Test 5 done\n");
 }
 
 static void Test2to4_Wiring()
@@ -79,10 +143,9 @@ static void Test2to4_Wiring()
     CHECK(!body.empty());
 
     // 2
-    const size_t check = body.find("FgForeignPresentPolicy::PassThrough(state.isShuttingDown, state.activeFgOutput == "
-                                   "FGOutput::XeFG, This,");
+    const size_t check =
+        body.find("FgForeignPresentPolicy::PassThrough(state.isShuttingDown, xefgOutput, registeredSwapchain))");
     CHECK(check != std::string::npos);
-    CHECK(body.find("state.currentFGSwapchain))", check) != std::string::npos);
     CHECK(body.find("return o_FGSCPresent(This, SyncInterval, Flags);", check) != std::string::npos);
     CHECK(body.find("return o_FGSCPresent1((IDXGISwapChain1*) This, SyncInterval, Flags, pPresentParameters);",
                     check) != std::string::npos);
@@ -109,12 +172,27 @@ static void Test2to4_Wiring()
     CHECK(Slice(source, hk, hk1).find("if (_skipPresent)") != std::string::npos);
     CHECK(Slice(source, hk1, start).find("if (_skipPresent1)") != std::string::npos);
     std::printf("Test 4 done\n");
+
+    // 6
+    const size_t xefg = body.find("const bool xefgOutput = state.activeFgOutput == FGOutput::XeFG;");
+    const size_t gate = body.find("if (xefgOutput && !state.isShuttingDown)");
+    const size_t same =
+        body.find("FgForeignPresentPolicy::SameObject(\n            This, state.currentFGSwapchain, aliasCache,");
+    const size_t qi = body.find("QueryInterface(IID_PPV_ARGS(&identity))");
+    const size_t release = body.find("identity->Release();");
+    const size_t log = body.find("if (newAlias)\n            LOG_INFO(");
+    CHECK(xefg != std::string::npos && gate != std::string::npos && same != std::string::npos);
+    CHECK(qi != std::string::npos && release != std::string::npos && log != std::string::npos);
+    CHECK(xefg < gate && gate < same && same < qi && qi < release && release < log && log < check);
+    CHECK(body.find("IUnknown* identity = nullptr;") != std::string::npos);
+    std::printf("Test 6 done\n");
 }
 
 int main()
 {
     Test1_Policy();
     Test2to4_Wiring();
+    Test5_Identity();
 
     if (g_failures != 0)
     {
@@ -122,6 +200,6 @@ int main()
         return 1;
     }
 
-    std::printf("All 4 tests passed\n");
+    std::printf("All 6 tests passed\n");
     return 0;
 }

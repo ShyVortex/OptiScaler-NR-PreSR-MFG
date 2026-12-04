@@ -26,9 +26,10 @@ Genuine in the fork.
   - applied the V-Sync override;
   - ran `FrameLimit::sleep` a second time.
   That works against the XeMFG pacing and the FPS limiter of rule §8.
-- The identity test is safe. `currentFGSwapchain` is the object `SetFGSwapchain` hooks, and `hkFGRelease` already
-  compares identities the same way. Only the subobject that carries the hooked vtable can reach the hook. The
-  D3D11 bridge presents `_fgSwapChain`, the registered pointer.
+- ~~The identity test is safe.~~ **Wrong, see "Regression in Lost Soul Aside" below.** The pointer comparison
+  assumed that only the registered pointer can reach the hook. The detour patches the present function itself, so any
+  interface pointer of the same object whose vtable leads there reaches it too. The D3D11 bridge presents
+  `_fgSwapChain`, the registered pointer, which is why Metro passed.
 - XeFG's own internal presents are caught earlier by `_skipPresent` / `_skipPresent1` in `hkFGPresent` /
   `hkFGPresent1`, so they never reach the check.
 
@@ -63,3 +64,45 @@ only while an old swapchain still presents.
   - The game recreated its swapchain three times. Each old XeFG context was destroyed before the new swapchain came up.
   - Pacing returned to 4X each time (`XeFGPacing::ReportStats`, 0 refused).
   - The log was at `LogLevel=2`, which hides the pass-through line (debug level). No old swapchain was seen presenting.
+
+## Regression in Lost Soul Aside (2026-12-04)
+- **Run:** Windows 11, driver 621.47, the same RTX 3080 Ti Laptop. v0.10.4-pre1 (`fdb43b0`), Lost Soul Aside
+  (UE 4.27, Streamline 2.7.32), XeMFG `Source=Game`, `MfgUnlock=false`, `LogLevel=0`. Two runs (`DisableOTA=true` and
+  `auto`), same result.
+- **Symptom:** XeMFG generated no frames.
+- **Log:**
+  - one XeFG swapchain is created and hooked (`XeFG_Dx12::CreateSwapchain1`, `HookFGSwapchain`);
+  - nothing clears `currentFGSwapchain`;
+  - from the first present on, every game present logs `Present of a swapchain other than the registered XeFG one;
+    passing it through`;
+  - `IFGFeature::StartNewFrame` then warns `Frame count jumped too much` on every frame.
+- **Cause:** the game presents the registered XeFG swapchain through a pointer that differs from the stored one.
+  `currentFGSwapchain` is the `IDXGISwapChain1` from `xefgSwapChainD3D12GetSwapChainPtr`; the game and Streamline's
+  swapchain proxy present through the interface they queried.
+
+### Fix
+- `FgForeignPresentPolicy::SameObject(presenting, registered, cache, queryIdentity)` compares COM identity: two
+  pointers are the same swapchain when `QueryInterface(IID_IUnknown)` gives the same pointer (the COM identity rule).
+  - Equal pointers match without a query.
+  - A failed query never matches, and nothing registered never matches.
+  - The last alias found is cached for the registered pointer, so the query runs once. A newly registered swapchain
+    does not inherit it.
+- `PassThrough(shuttingDown, xefgOutput, registeredSwapchain)` takes the result.
+- `FGHooks::FGPresent` resolves the identity only with XeFG output and outside shutdown.
+  - It logs `Registered XeFG swapchain presents through another interface pointer: <this> (registered <ptr>)` once
+    at info level.
+  - The pass-through debug line now carries both pointers.
+- The `Release` after the identity query goes through `hkFGRelease`. It is balanced, and the query's extra reference
+  keeps the count above the teardown threshold there.
+- `tests/xefg_foreign_present_unit.cpp`: 6/6. Added the identity cases (alias, other object, failed query, cache,
+  new registration) and the wiring order. Against the previous `FG_Hooks.cpp` it fails 13 checks.
+- Still passing: `fg_gputime_source_unit`, `vsync_external_mode_unit`, `fps_limit_external_mode_unit`.
+- Environment for this section checked 2026-12-04 (`uname -r` `7.3.7-2-cachyos`, CachyOS, `nvidia-smi`: RTX 3080 Ti
+  Laptop, 580.196.07). The Windows details come from the game's log.
+
+### In-game check (pending)
+- Lost Soul Aside, XeMFG `Source=Game`, Windows:
+  - FG generates frames again;
+  - the log shows the alias line once;
+  - no pass-through lines while only one swapchain exists.
+- Metro 2033 Redux, XeMFG, Linux: unchanged (the bridge presents the registered pointer, so no alias line).
