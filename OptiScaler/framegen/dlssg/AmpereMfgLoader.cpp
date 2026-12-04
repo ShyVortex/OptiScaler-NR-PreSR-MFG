@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 
 #include "AmpereMfgLoader.h"
+#include "AmpereMfgSdli043.h"
 #include "AmpereMfgStatusText.h"
 #include "DlssgRuntimeGeneration.h"
 
@@ -366,6 +367,40 @@ std::string GenerateIniContent(bool hasSm75Support, bool is3101Runtime, bool has
                                static_cast<uint32_t>(gpu.nvidiaArchInfo.architecture_id));
 }
 
+// sdli1995 0.4.3+ keys (AmpereMfgSdli043.h). Older builds would refuse the new values, so they get the INI unchanged.
+// SR / RR modes need their files: 0.4.3 refuses the game's DLSS load when SR is on and dlssg_sm86\sr\ is missing.
+static std::string WithSdli043Keys(const std::string& ini, const Status& status)
+{
+    if (!AmpereMfgStatusText::IsSdli1995AtLeast043(status) || status.LoadedDllPath.empty())
+        return ini;
+
+    auto* cfg = Config::Instance();
+    AmpereMfgSdli043::Options wanted;
+    wanted.FgKernelMode = cfg->FGDLSSGAmpereMfgFgKernelMode.value_or("Quality");
+    wanted.SrMode = cfg->FGDLSSGAmpereMfgSrMode.value_or("Off");
+    wanted.RrMode = cfg->FGDLSSGAmpereMfgRrMode.value_or("Off");
+    wanted.DebugHud = cfg->FGDLSSGAmpereMfgDebugHud.value_or_default();
+    wanted.ToggleOfficialKey = cfg->FGDLSSGAmpereMfgToggleOfficialKey.value_or("");
+
+    const auto files = AmpereMfgSdli043::FindRouteFiles(std::filesystem::path(status.LoadedDllPath).parent_path());
+    const auto options = AmpereMfgSdli043::Effective(wanted, files);
+
+    if (AmpereMfgSdli043::NormalizeSrMode(wanted.SrMode) != options.SrMode)
+        LOG_WARN("AmpereMfgLoader: SR mode {} needs dlssg_sm86\\sr\\ (SR/RR add-on); writing Off", wanted.SrMode);
+    if (AmpereMfgSdli043::NormalizeRrMode(wanted.RrMode) != options.RrMode)
+        LOG_WARN("AmpereMfgLoader: RR mode {} needs dlssg_sm86\\rr\\ (SR/RR add-on); writing Off", wanted.RrMode);
+    if ((options.SrMode != "Off" || options.RrMode != "Off") && State::Instance().isRunningOnLinux)
+        LOG_WARN("AmpereMfgLoader: the mod's SR / RR acceleration is untested on Linux; it turns itself off when its "
+                 "CUDA check fails");
+
+    LOG_INFO("AmpereMfgLoader: 0.4.3 keys: FG kernels: {}, SR: {}, RR: {}, DebugHud: {}, ToggleOfficialKey: {} "
+             "(sr files: {}, rr files: {})",
+             options.FgKernelMode, options.SrMode, options.RrMode, options.DebugHud,
+             options.ToggleOfficialKey.empty() ? "none" : options.ToggleOfficialKey, files.Sr, files.Rr);
+
+    return AmpereMfgSdli043::AppendSections(ini, options);
+}
+
 std::string GenerateIniContent(bool hasSm75Support, bool is3101Runtime)
 {
     bool hasDynamicMfgSupport = false;
@@ -390,8 +425,10 @@ bool WriteCompanionIni()
     bool hasSm75 = false;
     bool is3101 = false;
     bool hasDynamic = false;
+    Status statusCopy;
     {
         std::lock_guard lock(s_mutex);
+        statusCopy = s_status;
         dllPathStr = s_status.LoadedDllPath;
         hasSm75 = s_status.HasSm75Support;
         is3101 = s_status.Is3101Runtime;
@@ -421,7 +458,7 @@ bool WriteCompanionIni()
                      wstring_to_string(iniPath.wstring()));
             return false;
         }
-        iniFile << GenerateIniContent(hasSm75, is3101, hasDynamic);
+        iniFile << WithSdli043Keys(GenerateIniContent(hasSm75, is3101, hasDynamic), statusCopy);
         iniFile.close();
         if (!iniFile)
             throw std::runtime_error("Could not finish writing dlssg_sm86.ini");
@@ -730,8 +767,9 @@ void TrySetup()
         }
         else
         {
-            iniFile << GenerateIniContent(s_status.HasSm75Support, s_status.Is3101Runtime,
-                                          s_status.HasDynamicMfgSupport);
+            iniFile << WithSdli043Keys(
+                GenerateIniContent(s_status.HasSm75Support, s_status.Is3101Runtime, s_status.HasDynamicMfgSupport),
+                s_status);
             iniFile.close();
             if (!iniFile)
                 throw std::runtime_error("Could not finish writing dlssg_sm86.ini");

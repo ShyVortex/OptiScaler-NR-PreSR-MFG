@@ -117,6 +117,14 @@ inline bool IsSdli1995AtLeast041(const AmpereMfgLoader::Status& status)
            CompareModVersion(status.ModVersion, "0.4.1") >= 0;
 }
 
+// sdli1995 0.4.3 added [DLSSG] Mode, the SR / RR acceleration modes and [Debug] DebugHud / ToggleOfficialKey
+// (AmpereMfgSdli043.h). Older builds reject the new values, so only a build that states 0.4.3+ is given them.
+inline bool IsSdli1995AtLeast043(const AmpereMfgLoader::Status& status)
+{
+    return status.Variant == AmpereMfgLoader::ModVariant::Sdli1995 && !status.ModVersion.empty() &&
+           CompareModVersion(status.ModVersion, "0.4.3") >= 0;
+}
+
 inline bool HardwareBilinearHonoured(const AmpereMfgLoader::Status& status) { return !IsSdli1995AtLeast041(status); }
 
 // 0.4.1 removed [DLSSG] Preset=Auto and runs it as A; the stored value stays "Auto" for builds that still honour it.

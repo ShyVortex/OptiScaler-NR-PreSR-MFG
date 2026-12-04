@@ -1,0 +1,138 @@
+﻿// sdli1995 dlssg_for_sm86 0.4.3 INI keys (FG-AMPERE-MFG-SDLI1995-043-UPDATE.md).
+// Build: g++ -std=c++20 -IOptiScaler tests/sdli1995_043_ini_unit.cpp -o sdli1995_043_ini_unit
+//
+// 1. Values are written only in the mod's canonical spelling; anything else falls back to the safe default.
+// 2. ToggleOfficialKey accepts only the key syntax the mod reads; anything else is not written.
+// 3. [DLSSG] Mode lands inside the existing [DLSSG] section of a real FormatIniContent030 INI, never a second header.
+// 4. SR / RR modes are forced Off when their files are missing (0.4.3 refuses DLSS when sr\ is missing).
+// 5. [Debug] is written only when the HUD or a key is set.
+// 6. Only a binary that states 0.4.3 or newer gets the new keys.
+#include "framegen/dlssg/AmpereMfgLoader.h"
+#include "framegen/dlssg/AmpereMfgSdli043.h"
+#include "framegen/dlssg/AmpereMfgStatusText.h"
+
+#include <cassert>
+#include <cstdio>
+#include <fstream>
+
+using namespace AmpereMfgSdli043;
+
+static size_t Count(const std::string& text, const std::string& needle)
+{
+    size_t n = 0;
+    for (size_t pos = text.find(needle); pos != std::string::npos; pos = text.find(needle, pos + 1))
+        ++n;
+    return n;
+}
+
+int main()
+{
+    // Test 1
+    assert(NormalizeFgKernelMode("performance") == "Performance");
+    assert(NormalizeFgKernelMode("auto") == "Quality");
+    assert(NormalizeFgKernelMode("") == "Quality");
+    assert(NormalizeSrMode("auto-perf") == "Auto-PERF");
+    assert(NormalizeSrMode("m-int8") == "M-INT8");
+    assert(NormalizeSrMode("L-FP16") == "L-FP16");
+    assert(NormalizeSrMode("On") == "Off");
+    assert(NormalizeSrMode("auto") == "Off");
+    assert(NormalizeRrMode("mixed") == "Mixed");
+    assert(NormalizeRrMode("PERFORMANCE") == "Performance");
+    assert(NormalizeRrMode("Quality") == "Off");
+    std::puts("Test 1 PASS: canonical values, unknown text falls back to the default");
+
+    // Test 2
+    assert(NormalizeToggleKey("f9") == "F9");
+    assert(NormalizeToggleKey("F24") == "F24");
+    assert(NormalizeToggleKey("F25").empty());
+    assert(NormalizeToggleKey("F0").empty());
+    assert(NormalizeToggleKey("F01").empty());
+    assert(NormalizeToggleKey("pagedown") == "PageDown");
+    assert(NormalizeToggleKey("scrolllock") == "ScrollLock");
+    assert(NormalizeToggleKey("k") == "K");
+    assert(NormalizeToggleKey("7") == "7");
+    assert(NormalizeToggleKey("120") == "120");
+    assert(NormalizeToggleKey("0x78") == "120");
+    assert(NormalizeToggleKey("0x100").empty());
+    assert(NormalizeToggleKey("0") == "0");
+    assert(NormalizeToggleKey("00").empty());
+    assert(NormalizeToggleKey("0x0").empty());
+    assert(NormalizeToggleKey("Ctrl+F9").empty());
+    assert(NormalizeToggleKey("").empty());
+    std::puts("Test 2 PASS: toggle key syntax matches the mod's");
+
+    // Test 3
+    const std::string base = AmpereMfgLoader::FormatIniContent030(3, 1, "A");
+    assert(Count(base, "[DLSSG]\n") == 1);
+    Options options;
+    options.FgKernelMode = "performance";
+    const std::string ini = AppendSections(base, options);
+    assert(Count(ini, "[DLSSG]\n") == 1);
+    assert(ini.find("[DLSSG]\nMode=Performance\nOptimized=1\nPreset=A\n") != std::string::npos);
+    assert(ini.find("[SuperResolution]\nMode=Off\n") != std::string::npos);
+    assert(ini.find("[RayReconstruction]\nMode=Off\n") != std::string::npos);
+    assert(ini.find("[Debug]") == std::string::npos);
+    assert(ini.rfind(base.substr(base.find("[Logging]")), std::string::npos) != std::string::npos);
+    std::puts("Test 3 PASS: [DLSSG] Mode joins the existing section, SR / RR appended");
+
+    // Test 4
+    Options wanted;
+    wanted.SrMode = "Auto-PERF";
+    wanted.RrMode = "Mixed";
+    auto none = Effective(wanted, RouteFiles {});
+    assert(none.SrMode == "Off" && none.RrMode == "Off");
+    auto srOnly = Effective(wanted, RouteFiles { true, false });
+    assert(srOnly.SrMode == "Auto-PERF" && srOnly.RrMode == "Off");
+    auto both = Effective(wanted, RouteFiles { true, true });
+    assert(both.SrMode == "Auto-PERF" && both.RrMode == "Mixed");
+
+    const auto root = std::filesystem::temp_directory_path() / "sdli1995_043_ini_unit";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "dlssg_sm86" / "sr");
+    std::filesystem::create_directories(root / "dlssg_sm86" / "rr");
+    std::ofstream(root / "dlssg_sm86" / "sr" / "nvngx_dlss.dll") << "x";
+    assert(!FindRouteFiles(root).Sr && "a snippet without its kernel pack is not enough");
+    std::ofstream(root / "dlssg_sm86" / "sr" / "sr_kernels.dll") << "x";
+    std::ofstream(root / "dlssg_sm86" / "rr" / "rr_kernels.dll") << "x";
+    auto files = FindRouteFiles(root);
+    assert(files.Sr && !files.Rr);
+    std::ofstream(root / "dlssg_sm86" / "rr" / "nvngx_dlssd.dll") << "x";
+    files = FindRouteFiles(root);
+    assert(files.Sr && files.Rr);
+    std::filesystem::remove_all(root);
+    assert(!FindRouteFiles(root).Sr && !FindRouteFiles(root).Rr);
+    std::puts("Test 4 PASS: SR / RR forced Off without their snippet and kernel pack");
+
+    // Test 5
+    Options hud;
+    hud.DebugHud = true;
+    assert(AppendSections(base, hud).find("[Debug]\nDebugHud=1\n") != std::string::npos);
+    Options key;
+    key.ToggleOfficialKey = "f9";
+    const std::string keyIni = AppendSections(base, key);
+    assert(keyIni.find("[Debug]\nToggleOfficialKey=F9\n") != std::string::npos);
+    assert(keyIni.find("DebugHud") == std::string::npos);
+    Options badKey;
+    badKey.ToggleOfficialKey = "Ctrl+F9";
+    assert(AppendSections(base, badKey).find("[Debug]") == std::string::npos);
+    std::puts("Test 5 PASS: [Debug] only with the HUD or a valid key");
+
+    // Test 6
+    AmpereMfgLoader::Status status;
+    status.Variant = AmpereMfgLoader::ModVariant::Sdli1995;
+    status.ModVersion = "0.4.2";
+    assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    status.ModVersion = "0.4.3";
+    assert(AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    status.ModVersion = "0.5.0";
+    assert(AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    status.ModVersion.clear();
+    assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    status.Variant = AmpereMfgLoader::ModVariant::SilyNoMeta;
+    status.ModVersion = "0.4.3";
+    assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    std::puts("Test 6 PASS: only sdli1995 0.4.3+ gets the new keys");
+
+    std::puts("All sdli1995 0.4.3 INI tests passed (6/6).");
+    return 0;
+}
