@@ -63,7 +63,7 @@ Upstream had two problems with its Streamline session:
 - clang-format 23.1.5 clean; UTF-8 BOM present on all touched C++ files.
 - Not verifiable here: the MSVC build (CI).
 
-## In-Game Check (pending)
+## In-Game Check (session part verified; shutdown line not yet seen)
 A D3D12 game with OptiScaler's DLSS-G output (`FGOutput=dlssg`, with or without Nukem's replacement):
 - DLSS-G works as before;
 - the game exits cleanly, and the log shows `Shutting down OptiScaler's Streamline D3D12 session`;
@@ -91,3 +91,6 @@ A D3D12 game with OptiScaler's DLSS-G output (`FGOutput=dlssg`, with or without 
     shows the same binding, swapchain, preserved release and `887A0001` resize, then ends. So the crash is not caused
     by the port. This change's own part (session start, bind, swapchain creation) worked. Its shutdown line could not
     be seen, because the game crashed first.
+  - The crash is tracked on its own in FG-LSA-DLSSG-OUTPUT-RESIZE-CRASH.md.
+  - 2026-12-04: the maintainer accepted the session part as verified; rule §4 has the note. The shutdown line still
+    needs a game that exits cleanly with `FGOutput=dlssg`.

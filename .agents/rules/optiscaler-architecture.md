@@ -60,6 +60,13 @@ description: Architecture, frame generation, and safety rules for OptiScaler
         - Applied only in the full `hkslInit` hook. Never apply it in the External-mode log-only hooks (`hkslInit_logOnly` / `hkslInit_sl1_logOnly`): they touch only logging. SL1 has no OTA flags.
         - With it on, the RTX 40 unlocker patches the game's own `nvngx_dlssg` instead of an OTA copy (noted in the INI).
         - Documentation: `docs/issues/FG/FG-STREAMLINE-DISABLE-OTA.md`. Associated test: `tests/streamline_disable_ota_unit.cpp`.
+      - **OptiScaler's own Streamline D3D12 session (`FGOutput=dlssg`; session start, bind and swapchain verified in-game, Lost Soul Aside on Windows, v0.10.4-pre2; shutdown line not yet seen; upstream wilsjo2 `44b6e5e5` / `8de756cf`)**:
+        - `StreamlineProxy::InitWithD3D12` owns the session only after `slInit` succeeds (`_ownsD3D12Session`). A failed device bind or Reflex options call releases it through `ShutdownD3D12()`, so the next try never calls `slInit` on an initialized interposer. Rules in `OptiScaler/proxies/StreamlineSessionPolicy.h`.
+        - `ShutdownD3D12()` is the only shutdown path: `slShutdown` only for an owned session with a resolved export. Never bring back the raw `Shutdown()` accessor.
+        - Both `DLSSG_Dx12::CreateSwapchain` variants return false unless the session is ready or was just made with a device; `EvaluateState` needs `IsD3D12Inited()`. Never call `UpgradeInterface` / `SetFeatureLoaded` / `DLSSGGetState` on an interposer `slInit` never ran on.
+        - Never end the game on a failed session (upstream's `MessageBox` + `std::exit(1)` was never in the fork).
+        - Not caused by this: Lost Soul Aside crashes after `ResizeBuffers1` returns `887A0001` with OptiScaler's DLSS-G output, also on v0.10.0 (`docs/issues/FG/FG-LSA-DLSSG-OUTPUT-RESIZE-CRASH.md`).
+        - Documentation: `docs/issues/FG/FG-STREAMLINE-FAILED-SESSION-RELEASE.md`. Associated test: `tests/streamline_d3d12_session_unit.cpp`.
       - **Dual Runtime Architecture & Turing Router Safety (`AmpereMfgLoader.h`, `AmpereMfgLoader.cpp`)**:
         - Prioritize `310.1` runtime folder (`dlssg_sm86/310.1/dlssg_sm86.dll`) on Turing cards for native SM75 kernels (`DLSSG_SM75_SLOTS`).
         - When running on 310.9 runtime, `ResolveRouter` must output `Router=Auto` on Turing (never `Router=SM75`) to avoid runtime backend abort.
