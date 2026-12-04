@@ -68,3 +68,24 @@ A D3D12 game with OptiScaler's DLSS-G output (`FGOutput=dlssg`, with or without 
 - DLSS-G works as before;
 - the game exits cleanly, and the log shows `Shutting down OptiScaler's Streamline D3D12 session`;
 - if the session fails, the log names the failing step and the game keeps running without DLSS-G.
+
+### Lost Soul Aside runs (Windows, 2026-12-04, v0.10.4-pre2 `904c6d4`)
+- **Run with `FGInput=nvngxfg`:** not a check of this change. With `nvngxfg`, OptiScaler sets its own FG output to
+  `NoFG` at startup (`dllmain.cpp`), so its Streamline session never starts.
+  - The game's DLSS-G went `eOn`, but no feature 11 was created, and Nukem's DLL only logged its init.
+  - That mode is upstream OptiScaler code, not touched by the port.
+- **Two runs with `FGInput=dlssg`, `FGOutput=dlssg`, `FGNvngxReplacement=Nukems`:** the game crashed both times, at
+  the same point.
+  - The session part of this change worked:
+    - `sl.interposer.dll` loaded from `OptiScaler/streamline`;
+    - `SetD3DDeviceAndBind` reported `Active Streamline feature binding: true`;
+    - OptiScaler's Streamline created its DLSS-G swapchain (2 buffers, 3 requested);
+    - `DLSSG_Dx12::CreateSwapchain1` ran and FGHooks hooked it.
+  - Then:
+    - `hkFGRelease` preserved the FG swapchain from a release;
+    - `libxess_fg.dll` queried the wrapped swapchain (OptiScaler preloads its cross-vendor copy outside External
+      mode, so the game's XeSS-FG can use it, see FG-LSA-EXTERNAL-MFG-NO-FEATURE-CREATE.md);
+    - `WrappedIDXGISwapChain4::ResizeBuffers1` (3 buffers) returned `887A0001` (`DXGI_ERROR_INVALID_CALL`);
+    - the log ends there.
+  - Not yet known whether this happens without the port: the next check is the same INI on v0.10.0 (`main`, the
+    port's base).
