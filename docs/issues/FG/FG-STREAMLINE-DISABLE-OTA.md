@@ -66,9 +66,23 @@ one launch in three (optiscaler/OptiScaler issue 1180).
 - clang-format 23.1.5 reports no changes, and the UTF-8 BOM is present on every touched C++ file.
 - Not verifiable here: the MSVC build (CI).
 
-## In-Game Check (pending)
+## In-Game Check
 - In a Streamline game, with OptiScaler not in External FG mode, set `[NvApi] DisableOTA=true`.
 - With `LogLevel=0`, the log should show the `DisableOTA:` line, and Streamline should load its plugins from the game
   folder only, with no `ProgramData\NVIDIA\NGX\models` paths.
 - With `DisableOTA=auto`, behaviour should be the same as before.
 - Cyberpunk 2077 is the reported case.
+
+- **Confirmed on Windows (2026-12-04)** by the maintainer, from two `LogLevel=0` logs. Setup: Lost Soul Aside
+  (Streamline 2.7.32), Windows 11, driver 621.47, RTX 3080 Ti Laptop, v0.10.4-pre1 (`fdb43b0`), XeMFG
+  `Source=Game`, `MfgUnlock=false` (not External FG mode).
+  - `DisableOTA=true`:
+    - the log shows `hkslInit DisableOTA: Streamline loads only the game's own plugins`;
+    - Streamline logs `eLoadDownloadedPlugins flag not passed to preferences, OTA'd plugins will not be loaded` and
+      skips `Requesting optional updates`;
+    - it loads `sl.common`, `sl.pcl` and `sl.reflex` 2.7.32 from the game folder.
+  - `DisableOTA=auto`:
+    - Streamline requests updates and searches for OTA plugins;
+    - it loads `sl.common`, `sl.pcl` and `sl.reflex` 2.14.16 from `C:\ProgramData\NVIDIA\NGX\models\sl_*_0\...`.
+  - Both runs lost XeMFG, for an unrelated reason: the Task 3 foreign-present check
+    (FG-XEFG-FOREIGN-SWAPCHAIN-PRESENT.md, "Regression in Lost Soul Aside").
