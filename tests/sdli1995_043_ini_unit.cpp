@@ -7,6 +7,7 @@
 // 4. SR / RR modes are forced Off when their files are missing (0.4.3 refuses DLSS when sr\ is missing).
 // 5. [Debug] is written only when the HUD or a key is set.
 // 6. Only a binary that states 0.4.3 or newer gets the new keys.
+// 7. The menu learns why a 0.4.3 control is unavailable: no mod, an older mod, or missing SR / RR files.
 #include "framegen/dlssg/AmpereMfgLoader.h"
 #include "framegen/dlssg/AmpereMfgSdli043.h"
 #include "framegen/dlssg/AmpereMfgStatusText.h"
@@ -133,6 +134,32 @@ int main()
     assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
     std::puts("Test 6 PASS: only sdli1995 0.4.3+ gets the new keys");
 
-    std::puts("All sdli1995 0.4.3 INI tests passed (6/6).");
+    // Test 7
+    {
+        using namespace AmpereMfgStatusText;
+        AmpereMfgLoader::Status s;
+        assert(Sdli043ControlsUnavailableReason(s) != nullptr);
+        assert(AccelerationUnavailableReason(s, false) != nullptr);
+        s.DllFound = true;
+        s.Variant = AmpereMfgLoader::ModVariant::Sdli1995;
+        s.ModVersion = "0.4.2";
+        const char* older = Sdli043ControlsUnavailableReason(s);
+        assert(older != nullptr && std::string(older).find("0.4.3") != std::string::npos);
+        assert(AccelerationUnavailableReason(s, true) == older);
+        s.ModVersion = "0.4.3";
+        assert(Sdli043ControlsUnavailableReason(s) == nullptr);
+        const char* noSr = AccelerationUnavailableReason(s, false);
+        const char* noRr = AccelerationUnavailableReason(s, true);
+        assert(noSr != nullptr && std::string(noSr).find("\\sr\\") != std::string::npos);
+        assert(noRr != nullptr && std::string(noRr).find("\\rr\\") != std::string::npos);
+        s.SrFilesFound = true;
+        assert(AccelerationUnavailableReason(s, false) == nullptr);
+        assert(AccelerationUnavailableReason(s, true) == noRr);
+        s.RrFilesFound = true;
+        assert(AccelerationUnavailableReason(s, true) == nullptr);
+    }
+    std::puts("Test 7 PASS: the menu gets the reason a 0.4.3 control is unavailable");
+
+    std::puts("All sdli1995 0.4.3 INI tests passed (7/7).");
     return 0;
 }

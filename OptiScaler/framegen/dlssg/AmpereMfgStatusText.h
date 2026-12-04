@@ -125,6 +125,29 @@ inline bool IsSdli1995AtLeast043(const AmpereMfgLoader::Status& status)
            CompareModVersion(status.ModVersion, "0.4.3") >= 0;
 }
 
+// Why the 0.4.3-only controls (FG kernel mode, debug HUD, toggle key) cannot be used, or nullptr when they can.
+inline const char* Sdli043ControlsUnavailableReason(const AmpereMfgLoader::Status& status)
+{
+    if (!status.DllFound)
+        return "The RTX 20/30 unlocker (dlssg_sm86) was not found.";
+    if (!IsSdli1995AtLeast043(status))
+        return "Needs sdli1995 dlssg_for_sm86 0.4.3 or newer.";
+    return nullptr;
+}
+
+// Why the SR (rr = false) or RR (rr = true) acceleration control cannot be used, or nullptr when it can. The mod's
+// own GPU check (RTX 20/30, driver 580+ for RR) runs in the game and is not known here.
+inline const char* AccelerationUnavailableReason(const AmpereMfgLoader::Status& status, bool rr)
+{
+    if (const char* reason = Sdli043ControlsUnavailableReason(status))
+        return reason;
+    if (rr && !status.RrFilesFound)
+        return "Needs the SR/RR add-on: OptiScaler\\dlssg_sm86\\dlssg_sm86\\rr\\ is missing.";
+    if (!rr && !status.SrFilesFound)
+        return "Needs the SR/RR add-on: OptiScaler\\dlssg_sm86\\dlssg_sm86\\sr\\ is missing.";
+    return nullptr;
+}
+
 inline bool HardwareBilinearHonoured(const AmpereMfgLoader::Status& status) { return !IsSdli1995AtLeast041(status); }
 
 // 0.4.1 removed [DLSSG] Preset=Auto and runs it as A; the stored value stays "Auto" for builds that still honour it.

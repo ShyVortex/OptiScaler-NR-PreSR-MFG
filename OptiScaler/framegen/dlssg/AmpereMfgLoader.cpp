@@ -29,6 +29,14 @@ HMODULE s_hModule = nullptr;
 PFN_DLSSG_RequestControl s_pfnRequestControl = nullptr;
 PFN_DLSSG_SetDisplayTarget s_pfnSetDisplayTarget = nullptr;
 PFN_DLSSG_RequestUI s_pfnRequestUI = nullptr;
+
+// sdli1995 0.4.3 SR / RR route files beside the mod (AmpereMfgSdli043::FindRouteFiles).
+void NoteRouteFiles(Status& status)
+{
+    const auto files = AmpereMfgSdli043::FindRouteFiles(std::filesystem::path(status.LoadedDllPath).parent_path());
+    status.SrFilesFound = files.Sr;
+    status.RrFilesFound = files.Rr;
+}
 } // namespace
 
 Status ProbeCandidate(bool forceRefresh)
@@ -153,10 +161,13 @@ Status ProbeCandidate(bool forceRefresh)
         s_status.Variant = DetectModVariant(dllPath, &s_status.ModName, &s_status.ModVersion);
         s_status.HasDynamicMfgSupport = (s_status.Variant == ModVariant::SilyNoMeta) && HasDynamicMfgSupport(dllPath);
         s_status.LiveControlSupported = (s_status.Variant == ModVariant::SilyNoMeta);
+        NoteRouteFiles(s_status);
     }
     else
     {
         s_status.DllFound = false;
+        s_status.SrFilesFound = false;
+        s_status.RrFilesFound = false;
         s_status.LoadedDllPath.clear();
         s_status.Variant = ModVariant::Unknown;
         s_status.ModName = "Not found";
@@ -737,6 +748,7 @@ void TrySetup()
     s_status.Variant = DetectModVariant(dllPath, &s_status.ModName, &s_status.ModVersion);
     s_status.HasDynamicMfgSupport = (s_status.Variant == ModVariant::SilyNoMeta) && HasDynamicMfgSupport(dllPath);
     s_status.LiveControlSupported = (s_status.Variant == ModVariant::SilyNoMeta);
+    NoteRouteFiles(s_status);
 
     LOG_INFO("AmpereMfgLoader: Located binary at {}, Mod: {} (Variant: {}), HasSm75Support: {}, Is3101Runtime: {}, "
              "HasDynamicMfgSupport: {}",
