@@ -88,8 +88,28 @@ The maintainer asked for a warning that Nukem's requires `FGInput=dlssg`.
   pre3 sources it fails 8 checks. `ada_mfg_ceiling_unit`, `dlssg_preset_drs_unit`, `linux_fallback_xefg_default_unit`
   and `mfg_unlocker_select_unit` still pass. clang-format clean, BOMs kept.
 
+## The Toast Expired Before the Menu Existed (v0.10.4-pre4)
+- **Reported:** on pre4 (`c8a52f2`), Lost Soul Aside with `FGInput=nvngxfg` and `FGOutput=xefg`. The log warning is
+  there (`DllMain FGInput=nvngxfg: FGOutput=xefg is ignored; …`, 10:51:44.9), so the Config fix works. The overlay
+  toast never showed.
+- **Cause:** ImGuiNotify starts a toast's dismiss clock when the toast is constructed (`creationTime = now()`).
+  DllMain built it at 10:51:44.9. The overlay drew its first frame at 10:52:32.7 (`MenuOverlayDx::Present`), 48 s
+  later, so the 20 s toast had already faded out. Any toast raised from DllMain had the same problem.
+- **Fix:**
+  - `OptiScaler/menu/StartupToastQueue.h`: `StartupToasts::Queue`, a thread-safe list of actions that build and
+    insert a toast. `Flush` runs them once, in order, outside the lock; an atomic flag keeps the per-frame call cheap.
+    The vendored ImGuiNotify is not changed (`creationTime` is private there).
+  - DllMain pushes the nvngxfg toast to `StartupToasts::Instance()` instead of calling `ImGui::InsertNotification`.
+  - `MenuCommon::RenderNotifications` flushes the queue right before `ImGui::RenderNotifications`. It runs on every
+    overlay frame, with the menu open or closed, so the toast is built, and its 20 s start, on the first one.
+  - The header is registered in `OptiScaler.vcxproj` and `.filters`.
+- **Test:** `tests/startup_toast_queue_unit.cpp`, 5 tests: push order and single run, the toast built at flush time,
+  pushes from another thread during flushes (none lost or run twice), DllMain wiring, menu wiring. Against the pre4
+  sources it fails 7 checks. Every other test that reads `dllmain.cpp` or `menu_common.cpp` still passes.
+  clang-format clean, BOMs present.
+
 ## In-Game Check (pending)
 - Any game, INI with `FGInput=nvngxfg` and `FGOutput=xefg` (or `dlssg`):
-  - the log shows `FGInput=nvngxfg: FGOutput=xefg is ignored`;
-  - the overlay shows the warning notification once the menu is up.
+  - the log shows `FGInput=nvngxfg: FGOutput=xefg is ignored` (seen on pre4);
+  - the overlay shows the warning toast for about 20 s from its first frame, however late that frame comes.
 - With `FGOutput=auto` or `nofg`: no warning.

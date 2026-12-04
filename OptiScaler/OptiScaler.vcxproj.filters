@@ -335,6 +335,9 @@
     <ClInclude Include="menu\MenuWindowOwnerPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="menu\StartupToastQueue.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="OwnedMutex.h">
       <Filter>Header Files</Filter>
     </ClInclude>

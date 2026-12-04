@@ -42,6 +42,7 @@
 #include <imgui/imgui_internal.h>
 #include <menu/MenuLayout.h>
 #include <menu/MenuWidthProbe.h>
+#include <menu/StartupToastQueue.h>
 #include <imgui/ImGuiNotify.hpp>
 #include <imgui/imgui_impl_win32.h>
 #include <imgui/imgui_impl_uwp.h>
@@ -1829,6 +1830,9 @@ void MenuCommon::RenderNotifications(RenderMenuContext& ctx)
         ImGui::PushFontSize(std::round(notificationScale * fontSize));
 
     // No fallback font, SetWindowFontScale needs to be called after Begin()
+
+    // Toasts raised before the overlay existed start their dismiss clock now.
+    StartupToasts::Instance().Flush();
 
     ImGui::RenderNotifications(ImGuiToastPos::TopCenter, notificationScale, tonemapRequired);
 
