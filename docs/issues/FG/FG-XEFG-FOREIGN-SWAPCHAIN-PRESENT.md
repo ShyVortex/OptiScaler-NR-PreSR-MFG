@@ -106,3 +106,7 @@ only while an old swapchain still presents.
   - the log shows the alias line once;
   - no pass-through lines while only one swapchain exists.
 - Metro 2033 Redux, XeMFG, Linux: unchanged (the bridge presents the registered pointer, so no alias line).
+  - **Confirmed (2026-12-04)** by the maintainer, v0.10.4-pre2 (`904c6d4`), XeMFG `Source=OptiScaler`.
+  - Pacing reports went 4X → 5X → 6X as the multiplier was changed live; no alias line, as expected.
+  - A first run showed `0X` throughout, because the game created no DLSS feature after loading the save, so the
+    upscaler input never ran. It worked once DLSS was active. That is game behaviour, not this check.
