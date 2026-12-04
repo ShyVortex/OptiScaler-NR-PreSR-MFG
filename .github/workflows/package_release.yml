@@ -18,6 +18,11 @@ on:
         required: false
         default: false
         type: boolean
+      build_sm86_srrr_addon:
+        description: 'Also build the RTX 20/30 SR/RR add-on zip (sdli1995 sr/ + rr/, needs Accept RTX 20/30 Licenses)'
+        required: false
+        default: false
+        type: boolean
       include_dlss_fg:
         description: 'Include DLSS Frame Generation runtime'
         required: false
@@ -195,6 +200,25 @@ jobs:
         $params.GetEnumerator() | ForEach-Object { Write-Host "  $($_.Key): $($_.Value)" }
 
         & .\package_release.ps1 @params
+        if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
+            exit $LASTEXITCODE
+        }
+
+    # Separate zip: sdli1995's sr/ + rr/ (release asset only, about 186 MB), verified against the release's
+    # .sha256 and manifest.json. The main package above never contains them.
+    - name: Package RTX 20/30 SR/RR add-on
+      if: ${{ inputs.build_sm86_srrr_addon }}
+      shell: powershell
+      env:
+        PACKAGE_VERSION: ${{ inputs.version }}
+      run: |
+        $params = @{
+            Version = $env:PACKAGE_VERSION
+        }
+        if ("${{ inputs.accept_ampere_mfg_licenses }}" -eq "true") {
+            $params["AcceptAmpereMfgLicenses"] = $true
+        }
+        & .\package_sm86_srrr_addon.ps1 @params
         if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
             exit $LASTEXITCODE
         }
