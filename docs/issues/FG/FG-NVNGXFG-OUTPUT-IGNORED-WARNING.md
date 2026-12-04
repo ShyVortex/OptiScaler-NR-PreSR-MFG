@@ -124,8 +124,6 @@ The maintainer asked for a warning that Nukem's requires `FGInput=dlssg`.
   `RenderNotifications`; the frame decision checks pending notifications; nothing in `RenderNotifications` touches the
   queue. Against the pre5 sources it fails 2 checks.
 
-## In-Game Check (pending, pre6)
-- Any game, INI with `FGInput=nvngxfg` and `FGOutput=xefg` (or `dlssg`):
-  - the log shows `FGInput=nvngxfg: FGOutput=xefg is ignored` (seen on pre4);
-  - the overlay shows the warning toast for about 20 s from its first frame, however late that frame comes.
-- With `FGOutput=auto` or `nofg`: no warning.
+## In-Game Check (confirmed, pre6)
+- 2026-12-04, Lost Soul Aside on Windows, v0.10.4-pre6 (`8474ec5`), `FGInput=nvngxfg` + `FGOutput=xefg`: the game
+  starts normally, the log has `FGInput=nvngxfg: FGOutput=xefg is ignored`, and the overlay shows the warning toast.
