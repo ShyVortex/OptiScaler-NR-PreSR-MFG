@@ -61,6 +61,12 @@
 #include <hooks/GameXeFG_Hooks.h>
 #include <low_latency/input/input_common.h>
 
+namespace
+{
+// Defined with ScopedStatusWrap, before RenderFrameGenerationSelection.
+void StatusTextWrapped(float menuScale, const char* fmt, ...);
+} // namespace
+
 enum class UiTargetMode
 {
     SDR,
@@ -3115,6 +3121,15 @@ void MenuCommon::RenderActiveUpscalerSettings(RenderMenuContext& ctx)
                                "Override to potentially improve image quality\n"
                                "Press apply after enable/disable");
 
+                if (AmpereMfgStatusText::ModPinsDlssPreset(AmpereMfgLoader::LastStatus(),
+                                                           config->FGDLSSGAmpereMfgRrMode.value_or("Off"), true))
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, toneMapColor(ImVec4(1.f, 0.75f, 0.2f, 1.f)));
+                    StatusTextWrapped(menuResScale, "The RTX 20/30 unlocker's RR acceleration runs preset F; this "
+                                                    "override has no effect while it is on.");
+                    ImGui::PopStyleColor();
+                }
+
                 /*
                 auto currentPresetIndex = GetPresetIndex(currentFeature, true);
 
@@ -3141,6 +3156,15 @@ void MenuCommon::RenderActiveUpscalerSettings(RenderMenuContext& ctx)
                 ShowHelpMarker("Each render preset has it strengths and weaknesses\n"
                                "Override to potentially improve image quality\n"
                                "Press Apply after enable/disable");
+
+                if (AmpereMfgStatusText::ModPinsDlssPreset(AmpereMfgLoader::LastStatus(),
+                                                           config->FGDLSSGAmpereMfgSrMode.value_or("Off"), false))
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, toneMapColor(ImVec4(1.f, 0.75f, 0.2f, 1.f)));
+                    StatusTextWrapped(menuResScale, "The RTX 20/30 unlocker's SR acceleration sets preset M / L "
+                                                    "on the modes it speeds up; this override has no effect there.");
+                    ImGui::PopStyleColor();
+                }
 
                 /*
                 auto currentPresetIndex = GetPresetIndex(currentFeature, false);
@@ -3832,6 +3856,143 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                            "game provides HUD-less plane).\n"
                            "C: FG Lite: 30-50% faster kernel execution with lighter candidate blending.\n"
                            "Save Settings and restart to apply.");
+
+            // sdli1995 0.4.3+: FG kernel mode, SR / RR acceleration, debug HUD and INT8/FP16 key (AmpereMfgSdli043.h).
+            // Written to dlssg_sm86.ini only for 0.4.3+; SR / RR only when the add-on files are there.
+            {
+                const auto amber = toneMapColor(ImVec4(1.f, 0.75f, 0.2f, 1.f));
+                const char* sdliReason = AmpereMfgStatusText::Sdli043ControlsUnavailableReason(status);
+
+                ImGui::BeginDisabled(sdliReason != nullptr);
+                const char* fgKernelModes[] = { "Quality (bit-exact, default)", "Performance (INT8 sparse, faster)" };
+                int fgKernelIdx = AmpereMfgSdli043::NormalizeFgKernelMode(
+                                      config->FGDLSSGAmpereMfgFgKernelMode.value_or("Quality")) == "Performance"
+                                      ? 1
+                                      : 0;
+                if (ImGui::Combo("FG Kernel Mode##sm86", &fgKernelIdx, fgKernelModes, 2))
+                    config->FGDLSSGAmpereMfgFgKernelMode = std::string(AmpereMfgSdli043::FgKernelModes[fgKernelIdx]);
+                ShowHelpMarker("Kernels for generated frames (sdli1995 0.4.3+):\n"
+                               "Quality: the default, same image as NVIDIA's runtime.\n"
+                               "Performance: INT8 2:4 sparse kernels, faster and less video memory, slightly "
+                               "different image.\n"
+                               "Save Settings and restart to apply.");
+                ImGui::EndDisabled();
+                if (sdliReason != nullptr)
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, amber);
+                    StatusTextWrapped(menuScale, "SR / RR acceleration, FG kernel mode, debug HUD: %s", sdliReason);
+                    ImGui::PopStyleColor();
+                }
+
+                // DLSS Super Resolution acceleration. A mode that is set stays changeable so it can be turned off.
+                const char* srReason = AmpereMfgStatusText::AccelerationUnavailableReason(status, false);
+                const std::string srMode =
+                    AmpereMfgSdli043::NormalizeSrMode(config->FGDLSSGAmpereMfgSrMode.value_or("Off"));
+                int srIdx = 0;
+                for (int i = 0; i < IM_ARRAYSIZE(AmpereMfgSdli043::SrModes); ++i)
+                {
+                    if (srMode == AmpereMfgSdli043::SrModes[i])
+                        srIdx = i;
+                }
+                const char* srLabels[] = { "Off (default)",
+                                           "Auto-INT8 (Perf. / Ultra Perf. modes, near-lossless)",
+                                           "Auto-PERF (Perf. / Ultra Perf. modes, fastest)",
+                                           "M-INT8 (preset M on every mode)",
+                                           "L-INT8 (preset L on every mode)",
+                                           "M-PERF (preset M on every mode, fastest)",
+                                           "L-PERF (preset L on every mode, fastest)",
+                                           "M-FP16 (preset M, NVIDIA kernels)",
+                                           "L-FP16 (preset L, NVIDIA kernels)" };
+                static_assert(IM_ARRAYSIZE(srLabels) == IM_ARRAYSIZE(AmpereMfgSdli043::SrModes));
+                ImGui::BeginDisabled(srReason != nullptr && srIdx == 0);
+                if (ImGui::Combo("DLSS SR Acceleration##sm86", &srIdx, srLabels, IM_ARRAYSIZE(srLabels)))
+                    config->FGDLSSGAmpereMfgSrMode = std::string(AmpereMfgSdli043::SrModes[srIdx]);
+                ImGui::EndDisabled();
+                ShowHelpMarker("DLSS Super Resolution on RTX 20 / RTX 30 with the mod's own 310.9.16 DLSS and INT8 "
+                               "kernels (sdli1995 0.4.3+, SR/RR add-on).\n"
+                               "Auto-*: speeds up the Performance and Ultra Performance modes (presets M / L); "
+                               "DLAA, Quality and Balanced stay on the game's own model.\n"
+                               "M-* / L-*: preset M or L on every quality mode (slower than preset K on Quality).\n"
+                               "PERF is the fastest; INT8 is closest to NVIDIA's image; FP16 is NVIDIA's own kernels "
+                               "(for comparison).\n"
+                               "While it runs, the mod's preset wins over OptiScaler's DLSS preset override.\n"
+                               "Not used while the game runs Ray Reconstruction. Save Settings and restart to apply.");
+
+                // DLSS Ray Reconstruction acceleration.
+                const char* rrReason = AmpereMfgStatusText::AccelerationUnavailableReason(status, true);
+                const std::string rrMode =
+                    AmpereMfgSdli043::NormalizeRrMode(config->FGDLSSGAmpereMfgRrMode.value_or("Off"));
+                int rrIdx = rrMode == "Mixed" ? 1 : rrMode == "Performance" ? 2 : 0;
+                const char* rrLabels[] = { "Off (default)", "Mixed (closest to NVIDIA's image)",
+                                           "Performance (fastest)" };
+                static_assert(IM_ARRAYSIZE(rrLabels) == IM_ARRAYSIZE(AmpereMfgSdli043::RrModes));
+                ImGui::BeginDisabled(rrReason != nullptr && rrIdx == 0);
+                if (ImGui::Combo("DLSS RR Acceleration##sm86", &rrIdx, rrLabels, IM_ARRAYSIZE(rrLabels)))
+                    config->FGDLSSGAmpereMfgRrMode = std::string(AmpereMfgSdli043::RrModes[rrIdx]);
+                ImGui::EndDisabled();
+                ShowHelpMarker("DLSS Ray Reconstruction on RTX 20 / RTX 30 with the mod's own 310.9.0 DLSS-D "
+                               "(preset F) and INT8 kernels (sdli1995 0.4.3+, SR/RR add-on, driver 580+).\n"
+                               "Mixed: closest to NVIDIA's image. Performance: fastest.\n"
+                               "While it runs, the mod's preset F wins over OptiScaler's DLSS-D preset override.\n"
+                               "Save Settings and restart to apply.");
+
+                const bool srSet = srIdx != 0;
+                const bool rrSet = rrIdx != 0;
+                if (sdliReason == nullptr && ((srSet && srReason != nullptr) || (rrSet && rrReason != nullptr)))
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, amber);
+                    StatusTextWrapped(menuScale, "%s", srSet && srReason != nullptr ? srReason : rrReason);
+                    StatusTextWrapped(menuScale, "That route stays off until the files are there.");
+                    ImGui::PopStyleColor();
+                }
+                if (onLinux && (srSet || rrSet))
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, amber);
+                    StatusTextWrapped(menuScale, "SR / RR acceleration is untested on Linux.");
+                    ImGui::PopStyleColor();
+                }
+
+                // Debug HUD and the INT8 <-> FP16 key.
+                ImGui::BeginDisabled(sdliReason != nullptr);
+                bool debugHud = config->FGDLSSGAmpereMfgDebugHud.value_or_default();
+                if (ImGui::Checkbox("Mod Debug HUD##sm86", &debugHud))
+                    config->FGDLSSGAmpereMfgDebugHud = debugHud;
+                ShowHelpMarker("The mod's own corner HUD: SR / RR mode and GPU time, FG time and markers for real "
+                               "and generated frames. Save Settings and restart to apply.");
+
+                const int optiScalerKeys[] = { config->ShortcutKey.value_or_default(),
+                                               config->FpsShortcutKey.value_or_default(),
+                                               config->FpsCycleShortcutKey.value_or_default(),
+                                               config->FGShortcutKey.value_or_default(),
+                                               config->DlssNrToggleKey.value_or_default() };
+                const std::string toggleKey =
+                    AmpereMfgSdli043::NormalizeToggleKey(config->FGDLSSGAmpereMfgToggleOfficialKey.value_or(""));
+                const std::string toggleKeyPreview = toggleKey.empty() ? "None" : toggleKey;
+                if (ImGui::BeginCombo("INT8 / FP16 Key##sm86", toggleKeyPreview.c_str()))
+                {
+                    if (ImGui::Selectable("None", toggleKey.empty()))
+                        config->FGDLSSGAmpereMfgToggleOfficialKey.reset();
+                    for (const auto& choice : AmpereMfgSdli043::ToggleKeyChoices)
+                    {
+                        if (AmpereMfgSdli043::ToggleKeyTaken(choice.Name, optiScalerKeys))
+                            continue;
+                        if (ImGui::Selectable(choice.Name, toggleKey == choice.Name))
+                            config->FGDLSSGAmpereMfgToggleOfficialKey = std::string(choice.Name);
+                    }
+                    ImGui::EndCombo();
+                }
+                ShowHelpMarker("Flips the mod's SR / RR between its INT8 kernels and NVIDIA's FP16 ones while "
+                               "playing, to compare them. Keys OptiScaler already uses are not offered.\n"
+                               "Save Settings and restart to apply.");
+                ImGui::EndDisabled();
+                if (AmpereMfgSdli043::ToggleKeyTaken(toggleKey, optiScalerKeys))
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, amber);
+                    StatusTextWrapped(menuScale, "%s is also an OptiScaler hotkey: pick another key.",
+                                      toggleKey.c_str());
+                    ImGui::PopStyleColor();
+                }
+            }
 
             // KernelImage combo
             std::string resolvedAuto = AmpereMfgLoader::ResolveAutoKernelImage();

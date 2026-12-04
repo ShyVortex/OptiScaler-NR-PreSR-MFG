@@ -8,6 +8,8 @@
 // 5. [Debug] is written only when the HUD or a key is set.
 // 6. Only a binary that states 0.4.3 or newer gets the new keys.
 // 7. The menu learns why a 0.4.3 control is unavailable: no mod, an older mod, or missing SR / RR files.
+// 8. Toggle-key choices map to the right virtual keys and OptiScaler's own hotkeys are reported as taken.
+// 9. OptiScaler's DLSS / DLSS-D preset override is reported as overridden only while the mod's route will run.
 #include "framegen/dlssg/AmpereMfgLoader.h"
 #include "framegen/dlssg/AmpereMfgSdli043.h"
 #include "framegen/dlssg/AmpereMfgStatusText.h"
@@ -160,6 +162,53 @@ int main()
     }
     std::puts("Test 7 PASS: the menu gets the reason a 0.4.3 control is unavailable");
 
-    std::puts("All sdli1995 0.4.3 INI tests passed (7/7).");
+    // Test 8
+    assert(ToggleKeyVk("F1") == 0x70);
+    assert(ToggleKeyVk("f12") == 0x7B);
+    assert(ToggleKeyVk("F24") == 0x87);
+    assert(ToggleKeyVk("Insert") == 0x2D);
+    assert(ToggleKeyVk("PageUp") == 0x21);
+    assert(ToggleKeyVk("PageDown") == 0x22);
+    assert(ToggleKeyVk("End") == 0x23);
+    assert(ToggleKeyVk("Pause") == 0x13);
+    assert(ToggleKeyVk("ScrollLock") == 0x91);
+    assert(ToggleKeyVk("k") == 'K');
+    assert(ToggleKeyVk("7") == '7');
+    assert(ToggleKeyVk("0x78") == 0x78);
+    assert(ToggleKeyVk("") == 0);
+    assert(ToggleKeyVk("Ctrl+F9") == 0);
+    for (const auto& choice : ToggleKeyChoices)
+        assert(ToggleKeyVk(choice.Name) == choice.Vk && NormalizeToggleKey(choice.Name) == choice.Name);
+    const int optiKeys[] = { 0x2D, 0x21, 0x22, 0x23, -1 }; // Insert, PageUp, PageDown, End, unbound NR key
+    assert(ToggleKeyTaken("Insert", optiKeys));
+    assert(ToggleKeyTaken("0x22", optiKeys));
+    assert(!ToggleKeyTaken("F9", optiKeys));
+    assert(!ToggleKeyTaken("", optiKeys));
+    std::puts("Test 8 PASS: toggle keys map to virtual keys, OptiScaler hotkeys are taken");
+
+    // Test 9
+    {
+        using namespace AmpereMfgStatusText;
+        AmpereMfgLoader::Status s;
+        s.DllFound = true;
+        s.Variant = AmpereMfgLoader::ModVariant::Sdli1995;
+        s.ModVersion = "0.4.3";
+        s.SrFilesFound = true;
+        s.RrFilesFound = true;
+        assert(!ModPinsDlssPreset(s, "Auto-PERF", false) && "not loaded: nothing runs");
+        s.DllLoaded = true;
+        assert(ModPinsDlssPreset(s, "Auto-PERF", false));
+        assert(!ModPinsDlssPreset(s, "Off", false));
+        assert(!ModPinsDlssPreset(s, "bogus", false));
+        assert(ModPinsDlssPreset(s, "Mixed", true));
+        assert(!ModPinsDlssPreset(s, "Off", true));
+        s.RrFilesFound = false;
+        assert(!ModPinsDlssPreset(s, "Mixed", true));
+        s.ModVersion = "0.4.2";
+        assert(!ModPinsDlssPreset(s, "Auto-PERF", false));
+    }
+    std::puts("Test 9 PASS: the DLSS preset override is reported as overridden only while the route runs");
+
+    std::puts("All sdli1995 0.4.3 INI tests passed (9/9).");
     return 0;
 }

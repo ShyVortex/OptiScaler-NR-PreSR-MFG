@@ -97,6 +97,52 @@ inline std::string NormalizeToggleKey(const std::string& text)
     return std::to_string(vk);
 }
 
+// Keys the menu offers for ToggleOfficialKey (a key set in the INI by hand may be any NormalizeToggleKey accepts).
+struct ToggleKeyChoice
+{
+    const char* Name;
+    int Vk;
+};
+
+inline constexpr ToggleKeyChoice ToggleKeyChoices[] = {
+    { "F1", 0x70 },  { "F2", 0x71 },     { "F3", 0x72 },       { "F4", 0x73 },     { "F5", 0x74 },
+    { "F6", 0x75 },  { "F7", 0x76 },     { "F8", 0x77 },       { "F9", 0x78 },     { "F10", 0x79 },
+    { "F11", 0x7A }, { "F12", 0x7B },    { "Insert", 0x2D },   { "Delete", 0x2E }, { "Home", 0x24 },
+    { "End", 0x23 }, { "PageUp", 0x21 }, { "PageDown", 0x22 }, { "Pause", 0x13 },  { "ScrollLock", 0x91 },
+};
+
+// The virtual-key code the mod reads for `key`, or 0 when it is not a key the mod accepts.
+inline int ToggleKeyVk(const std::string& key)
+{
+    const std::string canonical = NormalizeToggleKey(key);
+    if (canonical.empty())
+        return 0;
+    for (const auto& choice : ToggleKeyChoices)
+    {
+        if (canonical == choice.Name)
+            return choice.Vk;
+    }
+    if (canonical[0] == 'F' && canonical.size() > 1)
+        return 0x70 + std::atoi(canonical.c_str() + 1) - 1; // F13..F24
+    if (canonical.size() == 1)
+        return canonical[0];             // one letter or digit: its virtual key is its upper-case ASCII code
+    return std::atoi(canonical.c_str()); // a virtual-key code, already decimal
+}
+
+// True when `key` is one of OptiScaler's own hotkeys (menu, FPS overlay, FG, NR toggle); unbound entries are < 1.
+template <size_t N> inline bool ToggleKeyTaken(const std::string& key, const int (&optiScalerKeys)[N])
+{
+    const int vk = ToggleKeyVk(key);
+    if (vk == 0)
+        return false;
+    for (int taken : optiScalerKeys)
+    {
+        if (taken > 0 && taken == vk)
+            return true;
+    }
+    return false;
+}
+
 struct RouteFiles
 {
     bool Sr = false;

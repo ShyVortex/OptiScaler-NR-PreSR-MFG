@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "AmpereMfgLoader.h"
+#include "AmpereMfgSdli043.h"
 
 #include <string>
 
@@ -146,6 +147,17 @@ inline const char* AccelerationUnavailableReason(const AmpereMfgLoader::Status& 
     if (!rr && !status.SrFilesFound)
         return "Needs the SR/RR add-on: OptiScaler\\dlssg_sm86\\dlssg_sm86\\sr\\ is missing.";
     return nullptr;
+}
+
+// True while the loaded mod will run its SR (rr = false) or RR (rr = true) route: it then pins its own preset (M / L
+// for SR on the modes it accelerates, F for RR), so OptiScaler's DLSS / DLSS-D preset override has no effect there.
+inline bool ModPinsDlssPreset(const AmpereMfgLoader::Status& status, const std::string& configuredMode, bool rr)
+{
+    if (!status.DllLoaded || AccelerationUnavailableReason(status, rr) != nullptr)
+        return false;
+    const std::string mode =
+        rr ? AmpereMfgSdli043::NormalizeRrMode(configuredMode) : AmpereMfgSdli043::NormalizeSrMode(configuredMode);
+    return mode != "Off";
 }
 
 inline bool HardwareBilinearHonoured(const AmpereMfgLoader::Status& status) { return !IsSdli1995AtLeast041(status); }
