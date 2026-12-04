@@ -42,6 +42,7 @@
 #include <imgui/imgui_internal.h>
 #include <menu/MenuLayout.h>
 #include <menu/MenuWidthProbe.h>
+#include <menu/StartupToastQueue.h>
 #include <imgui/ImGuiNotify.hpp>
 #include <imgui/imgui_impl_win32.h>
 #include <imgui/imgui_impl_uwp.h>
@@ -1635,6 +1636,11 @@ void MenuCommon::UpdateVersionAndStartupNotifications(RenderMenuContext& ctx)
 
     ctx.currentVersionText = VersionCheck::CurrentVersionString();
 
+    // Toasts raised before the overlay existed are built (and their dismiss clock starts) now. This must run before
+    // BeginMenuFrameIfNeeded: it only starts an ImGui frame when notifications are pending, and a toast inserted after
+    // that decision is drawn outside a frame (pre5 crash, FG-NVNGXFG-OUTPUT-IGNORED-WARNING.md).
+    StartupToasts::Instance().Flush();
+
     if (versionStatus.completed && versionStatus.updateAvailable && !versionStatus.latestTag.empty())
     {
         if (updateNoticeTag != versionStatus.latestTag)
@@ -2466,8 +2472,12 @@ void MenuCommon::RenderMainMenuHeaderMessages(RenderMenuContext& ctx)
 
             std::string joinedUpscalers(joined.begin(), joined.end());
 
-            ImGui::Text("Please select %s as upscaler from game\noptions and load a save game "
-                        "to enable Opti settings.\nUpscalers don't always work in menus.",
+            // Upstream wilsjo2 57eca4d7 wording, broken so that the widest line (with "FSR or DLSS or XeSS") is no
+            // wider than the old message: this text is drawn at 2.5x inside the auto-resizing menu (rule 10).
+            ImGui::Text("Waiting for a compatible upscaler input.\n"
+                        "If the game options offer it, select\n"
+                        "%s, then load a save to activate it.\n"
+                        "Some games need an upscaler mod.",
                         joinedUpscalers.c_str());
 
             if (config->UseHQFont.value_or_default())
@@ -2475,6 +2485,9 @@ void MenuCommon::RenderMainMenuHeaderMessages(RenderMenuContext& ctx)
             else
                 ImGui::SetWindowFontScale(menuResScale);
 
+            ImGui::Spacing();
+            ImGui::TextLinkOpenURL("Check game compatibility and setup",
+                                   "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List");
             ImGui::Spacing();
 
             if (primaryGpu.dlssCapable)

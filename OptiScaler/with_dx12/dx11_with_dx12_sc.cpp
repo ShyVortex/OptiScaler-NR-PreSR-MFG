@@ -2,6 +2,7 @@
 #include "dx11_with_dx12_sc.h"
 
 #include <with_dx12/with_dx12.h>
+#include <with_dx12/Dx11wDx12Policy.h>
 #include <dlssnr/DlssNrFeature_Dx12.h>
 
 #include <hooks/FG_Hooks.h>
@@ -319,15 +320,17 @@ HRESULT STDMETHODCALLTYPE Dx11wDx12SC::Present(UINT SyncInterval, UINT Flags)
     if (!_CopyDx11SharedToDx12FGBackBuffer(dx11Index))
         return DXGI_ERROR_DEVICE_REMOVED;
 
-    if (!_WaitForInteropCopyOnPresentQueue())
+    const bool fgHookedPresenter =
+        State::Instance().currentFGSwapchain == _fgSwapChain && !FGHooks::IsDx12InteropPresentSC(_fgSwapChain);
+    auto* presentQueue = Dx11wDx12Policy::PresentQueue(
+        fgHookedPresenter, _fg != nullptr ? _fg->GetCommandQueue() : (ID3D12CommandQueue*) nullptr, _dx12CommandQueue);
+
+    if (!_WaitForInteropCopyOnPresentQueue(presentQueue))
         return DXGI_ERROR_DEVICE_REMOVED;
 
     // The bridge has already copied the final DX11 image to this DX12 backbuffer.
     // Run on the presenting queue after its copy wait, including when FG is paused.
-    DlssNr::ApplyToFinishedPicture(_fgSwapChain, _fg->GetCommandQueue());
-
-    const bool fgHookedPresenter =
-        State::Instance().currentFGSwapchain == _fgSwapChain && !FGHooks::IsDx12InteropPresentSC(_fgSwapChain);
+    DlssNr::ApplyToFinishedPicture(_fgSwapChain, presentQueue);
 
     // The game-facing DX11 swapchain is never presented in this wrapper.
     // For a plain external DX12 presenter, draw Opti's overlay here.
@@ -986,12 +989,14 @@ bool Dx11wDx12SC::_WaitForCopyAllocator(UINT slot)
     }
 
     const auto fenceValue = _copyAllocatorFenceValues[slot];
-
-    if (fenceValue == 0)
-        return true;
-
     const auto completedValue = _copyFence->GetCompletedValue();
-    if (completedValue >= fenceValue)
+    if (Dx11wDx12Policy::FenceReportsDeviceRemoved(completedValue))
+    {
+        LOG_ERROR("D3D12 device removed before reusing copy allocator {}", slot);
+        return false;
+    }
+
+    if (fenceValue == 0 || completedValue >= fenceValue)
         return true;
 
     auto result = _copyFence->SetEventOnCompletion(fenceValue, _copyFenceEvent);
@@ -1003,10 +1008,17 @@ bool Dx11wDx12SC::_WaitForCopyAllocator(UINT slot)
     }
 
     const auto waitResult = WaitForSingleObject(_copyFenceEvent, 5000);
+    const auto completedAfter = _copyFence->GetCompletedValue();
+    if (Dx11wDx12Policy::FenceReportsDeviceRemoved(completedAfter))
+    {
+        LOG_ERROR("D3D12 device removed while waiting for copy allocator {}", slot);
+        return false;
+    }
+
     if (waitResult != WAIT_OBJECT_0)
     {
         LOG_ERROR("copy allocator fence wait failed. slot {}, fence {}, completed {}, waitResult {:X}", slot,
-                  fenceValue, _copyFence->GetCompletedValue(), waitResult);
+                  fenceValue, completedAfter, waitResult);
         return false;
     }
 
@@ -1100,15 +1112,15 @@ bool Dx11wDx12SC::_CopyDx11SharedToDx12FGBackBuffer(UINT dx11Index)
     return true;
 }
 
-bool Dx11wDx12SC::_WaitForInteropCopyOnPresentQueue()
+bool Dx11wDx12SC::_WaitForInteropCopyOnPresentQueue(ID3D12CommandQueue* presentQueue)
 {
-    if (_fg == nullptr || _copyFence == nullptr)
+    if (presentQueue == nullptr || _copyFence == nullptr)
         return false;
 
     if (_lastInteropCopyFenceValue == 0)
         return true;
 
-    auto result = _fg->GetCommandQueue()->Wait(_copyFence, _lastInteropCopyFenceValue);
+    auto result = presentQueue->Wait(_copyFence, _lastInteropCopyFenceValue);
     if (FAILED(result))
     {
         LOG_ERROR("present queue Wait on interop copy fence failed: {:X}", (UINT) result);

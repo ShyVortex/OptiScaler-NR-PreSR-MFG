@@ -7,6 +7,7 @@
 
 #include <proxies/Ntdll_Proxy.h>
 #include <proxies/KernelBase_Proxy.h>
+#include <proxies/StreamlineSessionPolicy.h>
 #include <hooks/Streamline_Hooks.h>
 
 #include <sl.h>
@@ -417,29 +418,55 @@ class StreamlineProxy
 
         State::EnableChecks(owner);
 
-        if (initResult == sl::Result::eOk)
+        if (initResult != sl::Result::eOk)
         {
-            if (State::Instance().gameQuirks & GameQuirk::CreateSLOnThe2ndDevice)
-            {
-                // slSetD3DDevice moved to hkD3D12CreateDevice
-                _isD3D12Inited = true;
-            }
-            else
-            {
-                auto result = SetD3DDeviceAndBind(device);
-                if (result == sl::Result::eOk)
-                {
-                    auto reflexConst = sl::ReflexOptions {};
-                    reflexConst.mode = sl::ReflexMode::eOff;
-                    reflexConst.useMarkersToOptimize = false;
-
-                    result = _slReflexSetOptions(reflexConst);
-                    _isD3D12Inited = result == sl::Result::eOk;
-                }
-            }
+            _isD3D12Requested = false;
+            LOG_ERROR("Streamline D3D12 initialization failed: {}", (int) initResult);
+            return false;
         }
 
+        _ownsD3D12Session = true;
+
+        if (State::Instance().gameQuirks & GameQuirk::CreateSLOnThe2ndDevice)
+        {
+            // slSetD3DDevice moved to hkD3D12CreateDevice
+            _isD3D12Inited = true;
+        }
+        else
+        {
+            auto result = SetD3DDeviceAndBind(device);
+            if (result == sl::Result::eOk)
+            {
+                auto reflexConst = sl::ReflexOptions {};
+                reflexConst.mode = sl::ReflexMode::eOff;
+                reflexConst.useMarkersToOptimize = false;
+
+                result = _slReflexSetOptions(reflexConst);
+                _isD3D12Inited = result == sl::Result::eOk;
+            }
+
+            if (!_isD3D12Inited)
+                LOG_ERROR("Streamline D3D12 device bind or Reflex options failed: {}", (int) result);
+        }
+
+        // A half-made session is released, so a later attempt starts from a clean interposer
+        if (StreamlineSessionPolicy::ReleaseAfterInit(true, _isD3D12Inited))
+            ShutdownD3D12();
+
         return _isD3D12Inited;
+    }
+
+    // Shuts down only the D3D12 session this proxy created (never one it did not make, never a null export)
+    static void ShutdownD3D12()
+    {
+        if (!StreamlineSessionPolicy::MayShutdown(_ownsD3D12Session, _slShutdown != nullptr))
+            return;
+
+        LOG_INFO("Shutting down OptiScaler's Streamline D3D12 session");
+        _ownsD3D12Session = false;
+        _isD3D12Inited = false;
+        _isD3D12Requested = false;
+        _slShutdown();
     }
 
     static bool InitWithD3D11(ID3D11Device* device)
@@ -486,7 +513,6 @@ class StreamlineProxy
     static bool IsD3D12Inited() { return _isD3D12Inited; }
 
     static PFN_slInit Init() { return _slInit; }
-    static PFN_slShutdown Shutdown() { return _slShutdown; }
     static PFN_slIsFeatureSupported IsFeatureSupported() { return _slIsFeatureSupported; }
     static PFN_slIsFeatureLoaded IsFeatureLoaded() { return _slIsFeatureLoaded; }
     static PFN_slSetFeatureLoaded SetFeatureLoaded() { return _slSetFeatureLoaded; }
@@ -527,6 +553,7 @@ class StreamlineProxy
     inline static bool _isD3D11Inited = false;
     inline static bool _isD3D12Inited = false;
     inline static bool _isD3D12Requested = false;
+    inline static bool _ownsD3D12Session = false;
 
     // Interposer
     inline static PFN_slInit _slInit = nullptr;

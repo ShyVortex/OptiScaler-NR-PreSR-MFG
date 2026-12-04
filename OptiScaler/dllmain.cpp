@@ -30,6 +30,8 @@
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
 #include <framegen/xefg/XeMfgLoader.h>
+#include <framegen/nvngx/NvngxFgConfigPolicy.h>
+#include <menu/StartupToastQueue.h>
 
 #include <hooks/Dxgi_Hooks.h>
 #include <hooks/D3D11_Hooks.h>
@@ -2172,6 +2174,22 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         // Ensure valid FG configuration
         if (State::Instance().activeFgInput != FGInput::NvngxFG && State::Instance().activeFgOutput != FGOutput::DLSSG)
             State::Instance().activeFgNvngx = FGNvngxReplacement::None;
+
+        // Config leaves FGOutput unparsed with nvngxfg and keeps its text instead.
+        if (NvngxFgConfigPolicy::OutputIgnored(State::Instance().activeFgInput == FGInput::NvngxFG,
+                                               !Config::Instance()->FGOutputIgnoredByNvngx.empty()))
+        {
+            LOG_WARN("FGInput=nvngxfg: FGOutput={} is ignored; the game's own DLSS-G runs with the FG Nvngx "
+                     "replacement. Set FGOutput=auto, or use FGInput=dlssg / upscaler for OptiScaler's FG output",
+                     Config::Instance()->FGOutputIgnoredByNvngx);
+            // The overlay is not up yet: the toast is built on its first frame, so its 20 s start there.
+            StartupToasts::Instance().Push(
+                []
+                {
+                    ImGui::InsertNotification(
+                        { ImGuiToastType::Warning, 20000, NvngxFgConfigPolicy::kOutputIgnoredMessage });
+                });
+        }
 
         if (State::Instance().activeFgInput == FGInput::NvngxFG)
             State::Instance().activeFgOutput = FGOutput::NoFG;

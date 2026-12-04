@@ -9,6 +9,7 @@
 #include <misc/IdentifyGpu.h>
 
 #include <with_dx12/with_dx12.h>
+#include <with_dx12/Dx11wDx12Policy.h>
 
 using Microsoft::WRL::ComPtr;
 
@@ -157,6 +158,12 @@ bool IFeature_Dx11wDx12::ProcessDx11Textures(const NVSDK_NGX_Parameter* InParame
     }
 
     const auto allocatorFenceValue = Dx12CommandAllocatorFenceValue[frame];
+    if (Dx11wDx12Policy::FenceReportsDeviceRemoved(Dx12Fence->GetCompletedValue()))
+    {
+        LOG_ERROR("D3D12 device removed before reusing upscaler allocator {}", frame);
+        return false;
+    }
+
     if (allocatorFenceValue != 0 && Dx12Fence->GetCompletedValue() < allocatorFenceValue)
     {
         result = Dx12Fence->SetEventOnCompletion(allocatorFenceValue, Dx12FenceEvent);
@@ -168,6 +175,12 @@ bool IFeature_Dx11wDx12::ProcessDx11Textures(const NVSDK_NGX_Parameter* InParame
         }
 
         const auto waitResult = WaitForSingleObject(Dx12FenceEvent, INFINITE);
+        if (Dx11wDx12Policy::FenceReportsDeviceRemoved(Dx12Fence->GetCompletedValue()))
+        {
+            LOG_ERROR("D3D12 device removed while waiting for upscaler allocator {}", frame);
+            return false;
+        }
+
         if (waitResult != WAIT_OBJECT_0)
         {
             LOG_ERROR("WaitForSingleObject failed for allocator {} fence {}: {:X}", frame, allocatorFenceValue,

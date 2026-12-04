@@ -117,13 +117,15 @@ bool DLSSG_Dx12::CreateSwapchain(IDXGIFactory* factory, ID3D12CommandQueue* cmdQ
         return false;
     }
 
-    if (!StreamlineProxy::IsD3D12Inited())
+    // Never go on with an uninitialized Streamline: without a device the session cannot be made
+    auto* device = State::Instance().currentD3D12Device;
+    const bool sessionReady = StreamlineProxy::IsD3D12Inited();
+    if (!StreamlineSessionPolicy::SwapchainMayUseStreamline(sessionReady, device != nullptr,
+                                                            !sessionReady && device != nullptr &&
+                                                                StreamlineProxy::InitWithD3D12(device)))
     {
-        if (State::Instance().currentD3D12Device != nullptr &&
-            !StreamlineProxy::InitWithD3D12(State::Instance().currentD3D12Device))
-        {
-            return false;
-        }
+        LOG_ERROR("Streamline D3D12 session is not available{}", device == nullptr ? " (no D3D12 device)" : "");
+        return false;
     }
 
     _width = desc->BufferDesc.Width;
@@ -232,13 +234,15 @@ bool DLSSG_Dx12::CreateSwapchain1(IDXGIFactory* factory, ID3D12CommandQueue* cmd
         return false;
     }
 
-    if (!StreamlineProxy::IsD3D12Inited())
+    // Never go on with an uninitialized Streamline: without a device the session cannot be made
+    auto* device = State::Instance().currentD3D12Device;
+    const bool sessionReady = StreamlineProxy::IsD3D12Inited();
+    if (!StreamlineSessionPolicy::SwapchainMayUseStreamline(sessionReady, device != nullptr,
+                                                            !sessionReady && device != nullptr &&
+                                                                StreamlineProxy::InitWithD3D12(device)))
     {
-        if (State::Instance().currentD3D12Device != nullptr &&
-            !StreamlineProxy::InitWithD3D12(State::Instance().currentD3D12Device))
-        {
-            return false;
-        }
+        LOG_ERROR("Streamline D3D12 session is not available{}", device == nullptr ? " (no D3D12 device)" : "");
+        return false;
     }
 
     _width = desc->Width;
@@ -369,7 +373,7 @@ bool DLSSG_Dx12::Shutdown()
     DestroyFGContext();
 
     if (State::Instance().isShuttingDown)
-        StreamlineProxy::Shutdown()();
+        StreamlineProxy::ShutdownD3D12();
 
     return true;
 }
@@ -641,8 +645,8 @@ void DLSSG_Dx12::EvaluateState(ID3D12Device* device, FG_Constants& fgConstants)
 
     auto& state = State::Instance();
 
-    // If needed hooks are missing or XeFG proxy is not inited or FG swapchain is not created
-    if (!StreamlineProxy::LoadStreamline() || state.currentFGSwapchain == nullptr)
+    // Streamline session not ready (or released) or FG swapchain not created
+    if (!StreamlineProxy::IsD3D12Inited() || state.currentFGSwapchain == nullptr)
         return;
 
     if (state.isShuttingDown)

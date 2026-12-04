@@ -364,6 +364,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="framegen\IFGFeature.h" />
     <ClInclude Include="framegen\IFGFeature_Dx12.h" />
     <ClInclude Include="framegen\nvngx\Nvngx_FG.h" />
+    <ClInclude Include="framegen\nvngx\NvngxFgConfigPolicy.h" />
     <ClInclude Include="fsr4\FSR4ModelSelection.h" />
     <ClInclude Include="hooks\D3D12_Hooks.h" />
     <ClInclude Include="hooks\DxgiFactory_Hooks.h" />
@@ -372,8 +373,10 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="hooks\Dxgi_Hooks.h" />
     <ClInclude Include="hooks\FG_Hooks.h" />
     <ClInclude Include="hooks\FgGpuTimeSource.h" />
+    <ClInclude Include="hooks\FgForeignPresentPolicy.h" />
     <ClInclude Include="hooks\Hook_Utils.h" />
     <ClInclude Include="hooks\StreamlineLogPrefs.h" />
+    <ClInclude Include="hooks\StreamlineOtaPrefs.h" />
     <ClInclude Include="hooks\GameXeFGBlockPolicy.h" />
     <ClInclude Include="hooks\FpsLimitSync.h" />
     <ClInclude Include="hooks\GameXeFG_Hooks.h" />
@@ -494,6 +497,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="dlssnr\DlssNr_FinishedPictureBridge_Dx11.h" />
     <ClInclude Include="with_dx12\with_dx12.h" />
     <ClInclude Include="with_dx12\dx11_with_dx12_sc.h" />
+    <ClInclude Include="with_dx12\Dx11wDx12Policy.h" />
     <ClInclude Include="misc\HiddenWindow.h" />
     <ClInclude Include="wrapped\wrapped_factory.h" />
     <ClInclude Include="include\spdlog_sink\debug_sink.h" />
@@ -543,6 +547,8 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="proxies\Kernel32_Proxy.h" />
     <ClInclude Include="proxies\KernelBase_Proxy.h" />
     <ClInclude Include="proxies\XeFG_Proxy.h" />
+    <ClInclude Include="proxies\NgxDriverShutdown.h" />
+    <ClInclude Include="proxies\StreamlineSessionPolicy.h" />
     <ClInclude Include="proxies\XeFGPreloadPolicy.h" />
     <ClInclude Include="proxies\XeLL_Proxy.h" />
     <ClInclude Include="proxies\Ntdll_Proxy.h" />
@@ -635,6 +641,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="menu\menu_overlay_vk.h" />
     <ClInclude Include="menu\MenuOverlayVkPolicy.h" />
     <ClInclude Include="menu\MenuWindowOwnerPolicy.h" />
+    <ClInclude Include="menu\StartupToastQueue.h" />
     <ClInclude Include="wrapped\wrapped_swapchain.h" />
     <ClInclude Include="Logger.h" />
     <ClInclude Include="proxies\NVNGX_Proxy.h" />

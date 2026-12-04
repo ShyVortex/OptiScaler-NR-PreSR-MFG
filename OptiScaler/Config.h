@@ -640,6 +640,7 @@ class Config
 
     // NVAPI Override
     CustomOptional<bool> DisableFlipMetering { false };
+    CustomOptional<bool> DisableOTA { false };
 
     // Spoofing
     CustomOptional<bool, SoftDefault> DxgiSpoofing { true };
@@ -727,6 +728,9 @@ class Config
         true
     }; // Sideload nvsmooth30.dll from OptiScaler directory on RTX 30 (SM86) cards
     CustomOptional<FGOutput> FGOutput { FGOutput::NoFG };
+    // The INI's FGOutput text when FGInput=nvngxfg skipped it and it names an FG output (empty otherwise). Not saved;
+    // DllMain warns from it (FG-NVNGXFG-OUTPUT-IGNORED-WARNING.md).
+    std::string FGOutputIgnoredByNvngx;
     CustomOptional<FGNvngxReplacement> FGNvngxReplacement { FGNvngxReplacement::None };
     CustomOptional<bool> FGDrawUIOverFG { false };
     CustomOptional<bool> FGUIPremultipliedAlpha { true };
