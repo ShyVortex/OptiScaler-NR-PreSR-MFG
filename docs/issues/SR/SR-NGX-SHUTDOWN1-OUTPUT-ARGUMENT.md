@@ -60,7 +60,8 @@ shows `NGX D3D12 shutdown: NR drained; stopping the NVIDIA runtime` and no crash
   - The log shows the full sequence: `retiring NR GPU owners` → `NR compatibility: Shutdown1 result=0x00000001` →
     `NR drained; stopping the NVIDIA runtime` → `NGX D3D12 shutdown complete`.
   - The game exited cleanly.
-- **Windows: pending.** Lost Soul Aside (2026-12-03, v0.10.4-pre1, driver 621.47, RTX 3080 Ti Laptop) ran without
-  issues: OptiScaler's DLSS SR, External FG with the RTX 20/30 unlocker. It does not count as the check: the game never
-  calls NGX shutdown at exit (the log ends after the DLSS feature release and `NVFree`), so the changed call never ran.
-  A Windows game that logs `NGX D3D12 shutdown complete` is still needed.
+- **Windows: skipped by the maintainer (2026-12-04).** The fix rests on the driver binary check and the Linux run.
+  - Lost Soul Aside (2026-12-03, v0.10.4-pre1, driver 621.47, RTX 3080 Ti Laptop) ran without issues: OptiScaler's
+    DLSS SR, External FG with the RTX 20/30 unlocker.
+  - It did not exercise the change: the game never calls NGX shutdown at exit (the log ends after the DLSS feature
+    release and `NVFree`).
