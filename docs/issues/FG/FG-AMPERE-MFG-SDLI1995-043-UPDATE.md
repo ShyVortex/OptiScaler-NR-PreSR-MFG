@@ -136,3 +136,32 @@ binaries' strings and export tables:
 6. "Mod Debug HUD" and the "INT8 / FP16 Key" together with OptiScaler's overlay: no clash.
 7. Linux / Proton: whether the mod's CUDA gate passes at all (expected: SR / RR stay off, FG unaffected).
 8. The Package Release workflow with `build_sm86_srrr_addon`: the add-on zip builds and extracts over the main package.
+
+### 7.1 First in-game results (maintainer, Windows, RTX 3080 Ti Laptop, driver 621.47, v0.10.5-pre1, 2026-12-04)
+Settings in both games: `FgKernelMode=Performance`, `SrMode=Auto-INT8`, `RrMode=Mixed`, `ToggleOfficialKey=F3`, with
+the SR/RR add-on installed. DLSS FG works in both games.
+
+- **Check 2 (FG kernel mode):** OptiScaler logged `0.4.3 keys: FG kernels: Performance, SR: Auto-INT8, RR: Mixed, ...
+  (sr files: true, rr files: true)` and wrote `[DLSSG] Mode=Performance` into the existing `[DLSSG]` section. The mod
+  read the file without a configuration warning for the new keys. FG ran in both games.
+- **Check 3 (SR), partly:** Lost Soul Aside (OptiScaler's DLSS upscaler, `DLSSFeatureDx12::InitDLSS`): `sr_gate
+  {allowed:true}`, `sr_runtime_redirect` (the game's UE plugin `nvngx_dlss.dll` replaced by the bundled 310.9.16),
+  `sr_create`. The game ran DLSS **Balanced** (1506 for 2560 px), which `Auto-INT8` leaves native (`kernels:
+  "native"`, `tier_native`), so no INT8 kernel ran there. This is the mod's documented behaviour, not a fault.
+  TLOU2 ran DLSS **Performance** (1280x720 to 2560x1440), the tier `Auto-INT8` accelerates, but its mod log is at
+  level 1 (errors only), so the INT8 route is not confirmed by the log yet.
+- **Check 4 (RR), partly:** the RR route installs (`rr_gate{allowed:true}`, `rr_configure` preset F, mixed set), and
+  `rr_exit` reports 0 creations: neither game uses Ray Reconstruction. Still needs a path-traced game.
+- **Open from TLOU2:** at the first DLSS-G feature create (`20:09:11`), the mod logged one `launch_failed {optimized:
+  "plain", source_rva: 0x693270, status: -1}`. OptiScaler logged `DLSSG evaluation rejected submitted interpolation
+  count 3, result: BAD00002`, then Streamline logged "dlss_g command buffer - cannot close command list" /
+  "Command list not closed" about 1,180 times over 20 s. It ended when the swapchain was recreated
+  (`SetFullscreenState 0`); the second feature (`HandleId 2`) ran for 30 minutes with no error. Lost Soul Aside, with
+  the same settings and three DLSS-G creates, has neither. Not known yet: whether `FG Kernel Mode=Performance` causes
+  it (a Quality retest decides), and whether it also happened with 0.4.2.
+- **Side note:** OptiScaler's own DLSS file search now finds `dlssg_sm86\dlssg_sm86\sr\nvngx_dlss.dll` and
+  `rr\nvngx_dlssd.dll`, so `UpdateInitPaths` passes `sr\` and `rr\` to NGX as feature paths, after the game's own
+  paths, as it already did for `runtime\`. NGX reported "Module not found" there and loaded the game's snippet, which
+  the mod then replaced. No effect seen.
+- The mod's `foreign_fg_mod` record (OptiScaler's `dxgi.dll` seen as a second FG engine, "logged only") is not new:
+  it is in this game's 0.4.1 logs too.
