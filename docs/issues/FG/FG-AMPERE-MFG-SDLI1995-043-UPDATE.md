@@ -170,3 +170,29 @@ the SR/RR add-on installed. DLSS FG works in both games.
   the mod then replaced. No effect seen.
 - The mod's `foreign_fg_mod` record (OptiScaler's `dxgi.dll` seen as a second FG engine, "logged only") is not new:
   it is in this game's 0.4.1 logs too.
+
+### 7.2 TLOU2 retest (maintainer, Windows, 2026-12-05)
+The standalone `dlssg_for_sm86` install (`version.dll` in the game folder), loaded alongside OptiScaler's copy during the
+2026-12-04 test, was removed first. Five fresh launches, DLSS on Performance (1280x720 to 2560x1440), mod log level 3:
+
+| Run | FG start | FG Kernel Mode | SR | First DLSS-G create |
+|---|---|---|---|---|
+| 1 | DLSS FG | Quality (defaults, regression) | Off | clean |
+| 2 | DLSS FG | Performance | Auto-INT8 | `launch_failed` + `BAD00002`, 2,395 "Command list not closed", one 35.4 s frame (09:30:02 to 09:30:37), recovered on its own |
+| 3 | DLSS FG | Quality | Auto-INT8 | clean |
+| 4 | FSR FG, then DLSS FG | Performance | Auto-INT8 | `launch_failed` + `BAD00002`, 1,535 "Command list not closed", black screen; a 20.0 s frame ended when the maintainer switched FG again. Later DLSS-G creates (variants rebound) clean |
+| 5 | FSR FG, then DLSS FG | Quality | Auto-INT8 | clean, every switch |
+
+- **The stall comes from `FG Kernel Mode = Performance`**, on the first DLSS-G feature create of each game session,
+  and the start route doesn't matter. In run 2 it fell inside the loading phase, which the maintainer saw as "the game took
+  slightly longer to launch". Every time it is the same record: `launch_failed {optimized: "plain", source_rva:
+  0x693270, status: -1}`, the first DLSS-G evaluation rejected with `BAD00002`, and Streamline's command list left
+  open until the stall ends. Later creates in the same session rebind the already-built variants and never fail.
+  Quality never fails. Lost Soul Aside (Performance, three creates) did not show it.
+- **Check 3 (SR) passes in TLOU2:** `sr_create {tier: performance, kernels: int8, set: int8_mvlo_hdr_res_hdr_sm_86}`.
+  14 INT8 cubins were built (`sr_kernel_replacements`, preset M), and `sr_evaluate` reports the replaced launches
+  climbing (`auxiliary_replaced` 10,812 after 90 s). This was under OptiScaler's DLSS upscaler. The maintainer saw no
+  image problem.
+- **Not yet known:** whether the Performance-kernel stall happens with the mod alone (no OptiScaler). That decides
+  whether it goes to sdli1995 or needs an OptiScaler fix. Until then `Quality` stays the default; it is the mod's
+  default too.
