@@ -711,6 +711,13 @@ class Config
     // External FG + RTX 20/30 unlocker: refuse the game's own XeSS-FG context so it cannot take the swapchain from
     // DLSS-G (FG-LSA-EXTERNAL-MFG-NO-FEATURE-CREATE.md). auto = on.
     CustomOptional<bool> FGDLSSGAmpereMfgBlockGameXeFG { true };
+    // sdli1995 0.4.3+ (AmpereMfgSdli043.h): written to dlssg_sm86.ini only for a build that states 0.4.3 or newer.
+    // SR / RR modes are written only when OptiScaler\dlssg_sm86\dlssg_sm86\sr|rr\ exist. Startup-only.
+    CustomOptional<std::string, NoDefault> FGDLSSGAmpereMfgFgKernelMode; // Quality (default) / Performance
+    CustomOptional<std::string, NoDefault> FGDLSSGAmpereMfgSrMode;       // Off (default) / Auto-INT8 / Auto-PERF / ...
+    CustomOptional<std::string, NoDefault> FGDLSSGAmpereMfgRrMode;       // Off (default) / Mixed / Performance
+    CustomOptional<bool> FGDLSSGAmpereMfgDebugHud { false };             // mod's in-game HUD
+    CustomOptional<std::string, NoDefault> FGDLSSGAmpereMfgToggleOfficialKey; // INT8 <-> FP16 key; unset = none
     // Linux / vkd3d-proton D3D12 CuModule bridge for DLSS-G (FG-LINUX-DLSSG-CUMODULE-BRIDGE.md). auto = on; false
     // turns off both the CuModule functions and the Cubin retarget wrapper. Read when the game queries NVAPI: restart.
     CustomOptional<bool> FGDLSSGLinuxCuModuleBridge { true };

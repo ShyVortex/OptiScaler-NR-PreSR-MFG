@@ -43,6 +43,8 @@ struct Status
     std::wstring GameDlssgPath;        // nvngx_dlssg.dll NGX loads for the game; empty until NGX init
     std::string GameDlssgVersion;      // Its file version (e.g. "3.7.10"); empty when unread
     bool GameDlssgGenerationA = false; // Pre-310 runtime, which sdli1995 0.4.1+ does not take over
+    bool SrFilesFound = false;         // dlssg_sm86\sr\ snippet + kernel pack beside the mod (sdli1995 0.4.3 SR route)
+    bool RrFilesFound = false;         // dlssg_sm86\rr\ snippet + kernel pack beside the mod (sdli1995 0.4.3 RR route)
 };
 
 #pragma pack(push, 1)

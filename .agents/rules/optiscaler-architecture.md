@@ -81,6 +81,13 @@ description: Architecture, frame generation, and safety rules for OptiScaler
           - The mod's version is read from the binary only (`DetectModVariant`, `Status::ModVersion`); never add a version literal. Gates for removed options use `IsSdli1995AtLeast041`.
           - Never ship `dlssg_sm86ini_Configurator.html`: `AmpereMfgLoader` rewrites `dlssg_sm86.ini` on every start.
           - Documentation: `docs/issues/FG/FG-AMPERE-MFG-SDLI1995-041-UPDATE.md`, `docs/issues/FG/FG-AMPERE-MFG-SDLI1995-042-UPDATE.md`.
+        - **sdli1995 0.4.3 keys: FG kernel mode, SR / RR acceleration, debug HUD (verified in-game on Windows, TLOU2 and Lost Soul Aside, v0.10.5-pre1; RR not yet seen in a game that uses it):**
+          - Rules in `OptiScaler/framegen/dlssg/AmpereMfgSdli043.h`; written by `AmpereMfgLoader` `WithSdli043Keys` only when the binary states 0.4.3+ (`IsSdli1995AtLeast043`). Only canonical spellings are written: the mod turns a whole feature off on a value it does not know. `[DLSSG] Mode` goes into the existing `[DLSSG]` section, never a second header.
+          - SR / RR modes are written only when their files exist (`FindRouteFiles`, `Effective`): with SR on and `dlssg_sm86\sr\` missing, 0.4.3 refuses the game's DLSS load. Never write an SR / RR mode without that check.
+          - `sr\` and `rr\` (~186 MB, NVIDIA snippets + INT8 kernel packs) are only in the mod's release zip. They ship as a separate add-on (`package_sm86_srrr_addon.ps1`, workflow input `build_sm86_srrr_addon`), every file checked against the release `.sha256` and `manifest.json`. The main `-with-sm86-mfg` package still prunes `sr\`.
+          - While the mod's SR / RR route runs it pins its own preset, so the menu notes that OptiScaler's DLSS / DLSS-D preset override has no effect there (`ModPinsDlssPreset`). The "INT8 / FP16 Key" picker never offers OptiScaler's own hotkeys (`ToggleKeyTaken`).
+          - `[DLSSG] Mode=Performance` (FG kernels) stalls the first DLSS-G feature of each game session 20–35 s (mod `launch_failed` at source RVA `0x693270`, DLSS-G `0xBAD00002`), then recovers. Reproduced with the standalone mod and no OptiScaler, so it is the mod's bug: OptiScaler only warns (amber menu note, INI comment, `LOG_WARN`; `FgKernelModeStallsFirstStart`). Keep `Quality` the default; never try to work around it in OptiScaler.
+          - Documentation: `docs/issues/FG/FG-AMPERE-MFG-SDLI1995-043-UPDATE.md`. Associated test: `tests/sdli1995_043_ini_unit.cpp`.
       - Associated tests:
         - `tests/dlssg_sm86_ini_smoke.cpp`
         - `tests/kernel_hooks_nvngx_dlssg_unit.cpp`
@@ -94,6 +101,7 @@ description: Architecture, frame generation, and safety rules for OptiScaler
         - `tests/dlssg_sm86_v030_ini_unit.cpp`
         - `tests/sm86_packaging_pin_unit.cpp`
         - `tests/ampere_mfg_status_text_unit.cpp`
+        - `tests/sdli1995_043_ini_unit.cpp`
    - Always preserve **Ada (RTX 40) MFG Unlocker**:
      - `OptiScaler/framegen/dlssg/MfgUnlock.h` and `MfgUnlock.cpp`
      - Build flag `OptiScalerRtx40Mfg` must default to `true` in `OptiScaler.vcxproj` (defines `OPTISCALER_RTX40_MFG`)

@@ -6,7 +6,7 @@ on:
       version:
         description: 'Package Version Tag'
         required: true
-        default: 'v0.10.4-pre6'
+        default: 'v0.10.5-pre1'
         type: string
       include_ampere_mfg:
         description: 'Include RTX 20/30 (SM75/SM86) MFG (dlssg_sm86.dll)'
@@ -15,6 +15,11 @@ on:
         type: boolean
       accept_ampere_mfg_licenses:
         description: 'Accept RTX 20/30 (SM75/SM86) MFG Licenses'
+        required: false
+        default: false
+        type: boolean
+      build_sm86_srrr_addon:
+        description: 'Also build the RTX 20/30 SR/RR add-on zip (sdli1995 sr/ + rr/, needs Accept RTX 20/30 Licenses)'
         required: false
         default: false
         type: boolean
@@ -79,7 +84,7 @@ jobs:
             }
         }
         if ($needsAcquire) {
-            Write-Host "dlssg_for_sm86 0.4.2 modular files not complete in working copy; cloning from sdli1995/dlssg_for_sm86..."
+            Write-Host "dlssg_for_sm86 0.4.3 modular files not complete in working copy; cloning from sdli1995/dlssg_for_sm86..."
             if (-not (Test-Path "dlssg_for_sm86")) {
                 New-Item -ItemType Directory -Force -Path "dlssg_for_sm86" | Out-Null
             }
@@ -89,17 +94,17 @@ jobs:
             } else {
                 git -C dlssg_for_sm86 remote set-url origin https://github.com/sdli1995/dlssg_for_sm86.git
             }
-            git -C dlssg_for_sm86 fetch --depth 1 origin tags/0.4.2
-            if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch pinned SM75/SM86 0.4.2 runtime' }
+            git -C dlssg_for_sm86 fetch --depth 1 origin tags/0.4.3
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch pinned SM75/SM86 0.4.3 runtime' }
             git -C dlssg_for_sm86 checkout --detach FETCH_HEAD
         }
         foreach ($file in $requiredFiles) {
             if (-not (Test-Path $file)) {
-                Write-Error "Failed to acquire required dlssg_for_sm86 0.4.2 file: $file"
+                Write-Error "Failed to acquire required dlssg_for_sm86 0.4.3 file: $file"
                 exit 1
             }
         }
-        Write-Host "dlssg_for_sm86 0.4.2 modular files verified."
+        Write-Host "dlssg_for_sm86 0.4.3 modular files verified."
 
     # With an explicit ref, package_release.ps1 fetches and builds that ref itself.
     - name: Ensure NVSmooth30 files are present
@@ -195,6 +200,25 @@ jobs:
         $params.GetEnumerator() | ForEach-Object { Write-Host "  $($_.Key): $($_.Value)" }
 
         & .\package_release.ps1 @params
+        if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
+            exit $LASTEXITCODE
+        }
+
+    # Separate zip: sdli1995's sr/ + rr/ (release asset only, about 186 MB), verified against the release's
+    # .sha256 and manifest.json. The main package above never contains them.
+    - name: Package RTX 20/30 SR/RR add-on
+      if: ${{ inputs.build_sm86_srrr_addon }}
+      shell: powershell
+      env:
+        PACKAGE_VERSION: ${{ inputs.version }}
+      run: |
+        $params = @{
+            Version = $env:PACKAGE_VERSION
+        }
+        if ("${{ inputs.accept_ampere_mfg_licenses }}" -eq "true") {
+            $params["AcceptAmpereMfgLicenses"] = $true
+        }
+        & .\package_sm86_srrr_addon.ps1 @params
         if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
             exit $LASTEXITCODE
         }

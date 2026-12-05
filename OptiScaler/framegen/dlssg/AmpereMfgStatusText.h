@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "AmpereMfgLoader.h"
+#include "AmpereMfgSdli043.h"
 
 #include <string>
 
@@ -116,6 +117,60 @@ inline bool IsSdli1995AtLeast041(const AmpereMfgLoader::Status& status)
     return status.Variant == AmpereMfgLoader::ModVariant::Sdli1995 && !status.ModVersion.empty() &&
            CompareModVersion(status.ModVersion, "0.4.1") >= 0;
 }
+
+// sdli1995 0.4.3 added [DLSSG] Mode, the SR / RR acceleration modes and [Debug] DebugHud / ToggleOfficialKey
+// (AmpereMfgSdli043.h). Older builds reject the new values, so only a build that states 0.4.3+ is given them.
+inline bool IsSdli1995AtLeast043(const AmpereMfgLoader::Status& status)
+{
+    return status.Variant == AmpereMfgLoader::ModVariant::Sdli1995 && !status.ModVersion.empty() &&
+           CompareModVersion(status.ModVersion, "0.4.3") >= 0;
+}
+
+// Why the 0.4.3-only controls (FG kernel mode, debug HUD, toggle key) cannot be used, or nullptr when they can.
+inline const char* Sdli043ControlsUnavailableReason(const AmpereMfgLoader::Status& status)
+{
+    if (!status.DllFound)
+        return "The RTX 20/30 unlocker (dlssg_sm86) was not found.";
+    if (!IsSdli1995AtLeast043(status))
+        return "Needs sdli1995 dlssg_for_sm86 0.4.3 or newer.";
+    return nullptr;
+}
+
+// Why the SR (rr = false) or RR (rr = true) acceleration control cannot be used, or nullptr when it can. The mod's
+// own GPU check (RTX 20/30, driver 580+ for RR) runs in the game and is not known here.
+inline const char* AccelerationUnavailableReason(const AmpereMfgLoader::Status& status, bool rr)
+{
+    if (const char* reason = Sdli043ControlsUnavailableReason(status))
+        return reason;
+    if (rr && !status.RrFilesFound)
+        return "Needs the SR/RR add-on: OptiScaler\\dlssg_sm86\\dlssg_sm86\\rr\\ is missing.";
+    if (!rr && !status.SrFilesFound)
+        return "Needs the SR/RR add-on: OptiScaler\\dlssg_sm86\\dlssg_sm86\\sr\\ is missing.";
+    return nullptr;
+}
+
+// True while the loaded mod will run its SR (rr = false) or RR (rr = true) route: it then pins its own preset (M / L
+// for SR on the modes it accelerates, F for RR), so OptiScaler's DLSS / DLSS-D preset override has no effect there.
+inline bool ModPinsDlssPreset(const AmpereMfgLoader::Status& status, const std::string& configuredMode, bool rr)
+{
+    if (!status.DllLoaded || AccelerationUnavailableReason(status, rr) != nullptr)
+        return false;
+    const std::string mode =
+        rr ? AmpereMfgSdli043::NormalizeRrMode(configuredMode) : AmpereMfgSdli043::NormalizeSrMode(configuredMode);
+    return mode != "Off";
+}
+
+// sdli1995 0.4.3's Performance FG kernels fail one kernel launch on the first DLSS-G feature of a game session: DLSS-G
+// returns 0xBAD00002 and the game freezes or shows black for 20-35 s, then recovers. Reproduced with the mod alone,
+// without OptiScaler (FG-AMPERE-MFG-SDLI1995-043-UPDATE.md, section 7.3), so OptiScaler can only warn.
+inline bool FgKernelModeStallsFirstStart(const std::string& configuredMode)
+{
+    return AmpereMfgSdli043::NormalizeFgKernelMode(configuredMode) == "Performance";
+}
+
+inline constexpr const char* FgKernelFirstStartStallText =
+    "Performance: the first DLSS FG start of each game session can freeze the game or show black for 20-35 s, then "
+    "it recovers. This is the mod's own behaviour (it also happens without OptiScaler); Quality does not do it.";
 
 inline bool HardwareBilinearHonoured(const AmpereMfgLoader::Status& status) { return !IsSdli1995AtLeast041(status); }
 

@@ -8,6 +8,7 @@
 #include <hooks/Streamline_Hooks.h>
 #include <misc/IdentifyGpu.h>
 #include <misc/EarlyGpuArch.h>
+#include <framegen/dlssg/AmpereMfgSdli043.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
 #include <framegen/nvngx/NvngxFgConfigPolicy.h>
 
@@ -228,6 +229,37 @@ bool Config::Reload(std::filesystem::path iniPath)
                     FGDLSSGAmpereMfgLinuxFallbackType.set_from_config("xefg");
                 else if (lstrcmpiA(fallbackType.value().c_str(), "fsrfg") == 0)
                     FGDLSSGAmpereMfgLinuxFallbackType.set_from_config("fsrfg");
+            }
+
+            // sdli1995 0.4.3+ keys (AmpereMfgSdli043.h): only a canonical value is stored; auto / unknown keep the
+            // default, so the mod never gets a value it would refuse.
+            {
+                const auto storeCanonical = [&](const char* key, CustomOptional<std::string, NoDefault>& target,
+                                                std::string (*normalize)(const std::string&))
+                {
+                    if (auto text = readString("DLSSG", key); text.has_value())
+                    {
+                        const std::string canonical = normalize(text.value());
+                        if (AmpereMfgSdli043::Lower(canonical) == AmpereMfgSdli043::Lower(text.value()))
+                            target.set_from_config(canonical);
+                        else
+                            LOG_WARN("Config: Invalid DLSSG.{} value: {}. Using the default.", key, text.value());
+                    }
+                };
+                storeCanonical("AmpereMfgFgKernelMode", FGDLSSGAmpereMfgFgKernelMode,
+                               AmpereMfgSdli043::NormalizeFgKernelMode);
+                storeCanonical("AmpereMfgSrMode", FGDLSSGAmpereMfgSrMode, AmpereMfgSdli043::NormalizeSrMode);
+                storeCanonical("AmpereMfgRrMode", FGDLSSGAmpereMfgRrMode, AmpereMfgSdli043::NormalizeRrMode);
+                FGDLSSGAmpereMfgDebugHud.set_from_config(readBool("DLSSG", "AmpereMfgDebugHud"));
+                if (auto key = readString("DLSSG", "AmpereMfgToggleOfficialKey"); key.has_value())
+                {
+                    const std::string canonical = AmpereMfgSdli043::NormalizeToggleKey(key.value());
+                    if (!canonical.empty())
+                        FGDLSSGAmpereMfgToggleOfficialKey.set_from_config(canonical);
+                    else
+                        LOG_WARN("Config: Invalid DLSSG.AmpereMfgToggleOfficialKey value: {}. No key is set.",
+                                 key.value());
+                }
             }
 
             if (auto smOptD = readBool("DLSSG", "SmoothMotion"); smOptD.has_value())
@@ -1309,6 +1341,16 @@ bool Config::SaveIni(std::filesystem::path destination)
                      Instance()->FGDLSSGAmpereMfgLinuxFallbackType.value_for_config_or("auto").c_str());
         ini.SetValue("DLSSG", "AmpereMfgBlockGameXeFG",
                      GetBoolValue(Instance()->FGDLSSGAmpereMfgBlockGameXeFG.value_for_config()).c_str());
+        ini.SetValue("DLSSG", "AmpereMfgFgKernelMode",
+                     Instance()->FGDLSSGAmpereMfgFgKernelMode.value_for_config_or("auto").c_str());
+        ini.SetValue("DLSSG", "AmpereMfgSrMode",
+                     Instance()->FGDLSSGAmpereMfgSrMode.value_for_config_or("auto").c_str());
+        ini.SetValue("DLSSG", "AmpereMfgRrMode",
+                     Instance()->FGDLSSGAmpereMfgRrMode.value_for_config_or("auto").c_str());
+        ini.SetValue("DLSSG", "AmpereMfgDebugHud",
+                     GetBoolValue(Instance()->FGDLSSGAmpereMfgDebugHud.value_for_config()).c_str());
+        ini.SetValue("DLSSG", "AmpereMfgToggleOfficialKey",
+                     Instance()->FGDLSSGAmpereMfgToggleOfficialKey.value_for_config_or("auto").c_str());
         ini.SetValue("DLSSG", "LinuxCuModuleBridge",
                      GetBoolValue(Instance()->FGDLSSGLinuxCuModuleBridge.value_for_config()).c_str());
         ini.SetValue("DLSSG", "SmoothMotion", GetBoolValue(Instance()->FGDLSSGSmoothMotion.value_for_config()).c_str());
