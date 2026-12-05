@@ -152,13 +152,18 @@ the SR/RR add-on installed. DLSS FG works in both games.
   level 1 (errors only), so the INT8 route is not confirmed by the log yet.
 - **Check 4 (RR), partly:** the RR route installs (`rr_gate{allowed:true}`, `rr_configure` preset F, mixed set), and
   `rr_exit` reports 0 creations: neither game uses Ray Reconstruction. Still needs a path-traced game.
-- **Open from TLOU2:** at the first DLSS-G feature create (`20:09:11`), the mod logged one `launch_failed {optimized:
-  "plain", source_rva: 0x693270, status: -1}`. OptiScaler logged `DLSSG evaluation rejected submitted interpolation
-  count 3, result: BAD00002`, then Streamline logged "dlss_g command buffer - cannot close command list" /
-  "Command list not closed" about 1,180 times over 20 s. It ended when the swapchain was recreated
-  (`SetFullscreenState 0`); the second feature (`HandleId 2`) ran for 30 minutes with no error. Lost Soul Aside, with
-  the same settings and three DLSS-G creates, has neither. Not known yet: whether `FG Kernel Mode=Performance` causes
-  it (a Quality retest decides), and whether it also happened with 0.4.2.
+- **Open from TLOU2:** the game started with FSR FG; the maintainer then switched to DLSS FG and saw a black screen
+  for about 20 s. At that first DLSS-G feature create of the session (`20:09:11`, right after `ffxDestroyContext`),
+  the mod logged one `launch_failed {optimized: "plain", source_rva: 0x693270, status: -1}`. OptiScaler logged
+  `DLSSG evaluation rejected submitted interpolation count 3, result: BAD00002`, then Streamline logged "dlss_g
+  command buffer - cannot close command list" / "Command list not closed" about 1,180 times. It ended when the
+  maintainer switched back to FSR FG (`20:09:31`, feature 1 released). Switching to DLSS FG again (`20:09:37`,
+  `HandleId 2`) worked, and FG then ran for 30 minutes with no error; the maintainer could not reproduce it that way.
+  So it hit only the first DLSS-G create of the process. The mod builds its kernel variants on that first create
+  (Lost Soul Aside: `variants_created: 41` on the first, `variants_rebound: 34` after), so a cold-start failure there
+  fits, but the TLOU2 mod log was at level 1 and does not show it. Lost Soul Aside, with the same settings and three
+  DLSS-G creates, never had it. Retest: fresh launches, FSR FG first and then DLSS FG, with `FG Kernel Mode`
+  Performance and then Quality, with the mod log level raised; plus one launch straight into DLSS FG.
 - **Side note:** OptiScaler's own DLSS file search now finds `dlssg_sm86\dlssg_sm86\sr\nvngx_dlss.dll` and
   `rr\nvngx_dlssd.dll`, so `UpdateInitPaths` passes `sr\` and `rr\` to NGX as feature paths, after the game's own
   paths, as it already did for `runtime\`. NGX reported "Module not found" there and loaded the game's snippet, which
