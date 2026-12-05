@@ -196,3 +196,22 @@ The standalone `dlssg_for_sm86` install (`version.dll` in the game folder), load
 - **Not yet known:** whether the Performance-kernel stall happens with the mod alone (no OptiScaler). That decides
   whether it goes to sdli1995 or needs an OptiScaler fix. Until then `Quality` stays the default; it is the mod's
   default too.
+
+### 7.3 The Performance-kernel stall is the mod's own (maintainer, 2026-12-05)
+The maintainer ran TLOU2 with the standalone mod only: `VERSION.dll` plus its `dlssg_sm86\` folder in the game
+folder, OptiScaler's `dxgi.dll` renamed away (the mod log has no `foreign_fg_mod` record). The INI had `[DLSSG]
+Mode=Performance`, `[SuperResolution] Mode=Auto-INT8` and `[Logging] Level=3`.
+
+- Start in DLSS FG: `launch_failed {optimized: "plain", source_rva: 0x693270, status: -1}` at the first
+  `feature_create` (10:04:44), the same as with OptiScaler.
+- FSR FG, then DLSS FG: the same record at the first create (10:09:19); the second create (variants rebound) is clean.
+
+So the stall comes from sdli1995 0.4.3's Performance FG kernels, not from OptiScaler. OptiScaler only warns:
+
+- `AmpereMfgStatusText::FgKernelModeStallsFirstStart` / `FgKernelFirstStartStallText`;
+- an amber note under "FG Kernel Mode" while Performance is chosen (`StatusTextWrapped`, rule 10);
+- the `AmpereMfgFgKernelMode` INI comment;
+- a `LOG_WARN` when Performance is written to `dlssg_sm86.ini`.
+
+`Quality` stays the default. The details above (source RVA, status, first create only, recovers) are what an upstream
+report to sdli1995 needs. Test 10 in `tests/sdli1995_043_ini_unit.cpp`.

@@ -160,6 +160,18 @@ inline bool ModPinsDlssPreset(const AmpereMfgLoader::Status& status, const std::
     return mode != "Off";
 }
 
+// sdli1995 0.4.3's Performance FG kernels fail one kernel launch on the first DLSS-G feature of a game session: DLSS-G
+// returns 0xBAD00002 and the game freezes or shows black for 20-35 s, then recovers. Reproduced with the mod alone,
+// without OptiScaler (FG-AMPERE-MFG-SDLI1995-043-UPDATE.md, section 7.3), so OptiScaler can only warn.
+inline bool FgKernelModeStallsFirstStart(const std::string& configuredMode)
+{
+    return AmpereMfgSdli043::NormalizeFgKernelMode(configuredMode) == "Performance";
+}
+
+inline constexpr const char* FgKernelFirstStartStallText =
+    "Performance: the first DLSS FG start of each game session can freeze the game or show black for 20-35 s, then "
+    "it recovers. This is the mod's own behaviour (it also happens without OptiScaler); Quality does not do it.";
+
 inline bool HardwareBilinearHonoured(const AmpereMfgLoader::Status& status) { return !IsSdli1995AtLeast041(status); }
 
 // 0.4.1 removed [DLSSG] Preset=Auto and runs it as A; the stored value stays "Auto" for builds that still honour it.

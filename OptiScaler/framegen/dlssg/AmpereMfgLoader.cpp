@@ -400,6 +400,10 @@ static std::string WithSdli043Keys(const std::string& ini, const Status& status)
         LOG_WARN("AmpereMfgLoader: SR mode {} needs dlssg_sm86\\sr\\ (SR/RR add-on); writing Off", wanted.SrMode);
     if (AmpereMfgSdli043::NormalizeRrMode(wanted.RrMode) != options.RrMode)
         LOG_WARN("AmpereMfgLoader: RR mode {} needs dlssg_sm86\\rr\\ (SR/RR add-on); writing Off", wanted.RrMode);
+    if (AmpereMfgStatusText::FgKernelModeStallsFirstStart(options.FgKernelMode))
+        LOG_WARN(
+            "AmpereMfgLoader: FG kernel mode Performance: the mod's first DLSS-G feature of this session can stall "
+            "the game 20-35 s (failed kernel launch, DLSS-G 0xBAD00002), then it recovers; Quality avoids it");
     if ((options.SrMode != "Off" || options.RrMode != "Off") && State::Instance().isRunningOnLinux)
         LOG_WARN("AmpereMfgLoader: the mod's SR / RR acceleration is untested on Linux; it turns itself off when its "
                  "CUDA check fails");

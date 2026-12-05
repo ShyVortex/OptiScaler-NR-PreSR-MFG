@@ -10,6 +10,7 @@
 // 7. The menu learns why a 0.4.3 control is unavailable: no mod, an older mod, or missing SR / RR files.
 // 8. Toggle-key choices map to the right virtual keys and OptiScaler's own hotkeys are reported as taken.
 // 9. OptiScaler's DLSS / DLSS-D preset override is reported as overridden only while the mod's route will run.
+// 10. The first-start stall warning shows for Performance FG kernels only, in any spelling the config accepts.
 #include "framegen/dlssg/AmpereMfgLoader.h"
 #include "framegen/dlssg/AmpereMfgSdli043.h"
 #include "framegen/dlssg/AmpereMfgStatusText.h"
@@ -209,6 +210,18 @@ int main()
     }
     std::puts("Test 9 PASS: the DLSS preset override is reported as overridden only while the route runs");
 
-    std::puts("All sdli1995 0.4.3 INI tests passed (9/9).");
+    {
+        using namespace AmpereMfgStatusText;
+        assert(FgKernelModeStallsFirstStart("Performance"));
+        assert(FgKernelModeStallsFirstStart("performance"));
+        assert(!FgKernelModeStallsFirstStart("Quality"));
+        assert(!FgKernelModeStallsFirstStart("") && "unset runs Quality");
+        assert(!FgKernelModeStallsFirstStart("auto"));
+        assert(!FgKernelModeStallsFirstStart("bogus") && "unknown values are written as Quality");
+        assert(std::string(FgKernelFirstStartStallText).find("20-35 s") != std::string::npos);
+    }
+    std::puts("Test 10 PASS: the first-start stall warning follows the Performance FG kernel mode only");
+
+    std::puts("All sdli1995 0.4.3 INI tests passed (10/10).");
     return 0;
 }

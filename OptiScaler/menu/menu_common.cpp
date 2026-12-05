@@ -3877,6 +3877,12 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                                "different image.\n"
                                "Save Settings and restart to apply.");
                 ImGui::EndDisabled();
+                if (sdliReason == nullptr && fgKernelIdx == 1)
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, amber);
+                    StatusTextWrapped(menuScale, "%s", AmpereMfgStatusText::FgKernelFirstStartStallText);
+                    ImGui::PopStyleColor();
+                }
                 if (sdliReason != nullptr)
                 {
                     ImGui::PushStyleColor(ImGuiCol_Text, amber);
