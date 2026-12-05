@@ -160,17 +160,26 @@ inline bool ModPinsDlssPreset(const AmpereMfgLoader::Status& status, const std::
     return mode != "Off";
 }
 
-// sdli1995 0.4.3's Performance FG kernels fail one kernel launch on the first DLSS-G feature of a game session: DLSS-G
-// returns 0xBAD00002 and the game freezes or shows black for 20-35 s, then recovers. Reproduced with the mod alone,
-// without OptiScaler (FG-AMPERE-MFG-SDLI1995-043-UPDATE.md, section 7.3), so OptiScaler can only warn.
-inline bool FgKernelModeStallsFirstStart(const std::string& configuredMode)
+// [DLSSG] Mode picks between the mod's accelerated FG kernels, so it only matters while [DLSSG] Optimized is 1-3.
+// Optimized=0 is the mod's "stock" tier: NVIDIA's own kernels, none of the mod's (section 7.4 of the 0.4.3 doc).
+inline bool FgKernelModeApplies(int optimized) { return AmpereMfgLoader::ValidOptimized(optimized) >= 1; }
+
+// sdli1995 0.4.3's Performance FG kernels fail one launch of the mod's accelerated
+// Kernel_DownsampleRGBAndEstimateUIFused on the first DLSS-G feature of a game session: DLSS-G returns 0xBAD00002 and
+// the game freezes or shows black for 20-35 s, then recovers. Reproduced with the mod alone, without OptiScaler
+// (section 7.3), with Optimized 1 and 2; Optimized 0 never runs that kernel (section 7.4). OptiScaler can only warn.
+inline bool FgKernelModeStallsFirstStart(const std::string& configuredMode, int optimized)
 {
-    return AmpereMfgSdli043::NormalizeFgKernelMode(configuredMode) == "Performance";
+    return FgKernelModeApplies(optimized) && AmpereMfgSdli043::NormalizeFgKernelMode(configuredMode) == "Performance";
 }
 
 inline constexpr const char* FgKernelFirstStartStallText =
     "Performance: the first DLSS FG start of each game session can freeze the game or show black for 20-35 s, then "
-    "it recovers. This is the mod's own behaviour (it also happens without OptiScaler); Quality does not do it.";
+    "it recovers. This is the mod's own behaviour (it also happens without OptiScaler). Quality does not do it; "
+    "Optimized Kernels 0 does not either, but turns off all of the mod's acceleration.";
+
+inline constexpr const char* FgKernelModeIgnoredText =
+    "FG Kernel Mode has no effect with Optimized Kernels 0 (stock kernels). Your choice is kept.";
 
 inline bool HardwareBilinearHonoured(const AmpereMfgLoader::Status& status) { return !IsSdli1995AtLeast041(status); }
 
