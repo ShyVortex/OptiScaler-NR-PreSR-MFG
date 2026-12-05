@@ -10,7 +10,8 @@
 // 7. The menu learns why a 0.4.3 control is unavailable: no mod, an older mod, or missing SR / RR files.
 // 8. Toggle-key choices map to the right virtual keys and OptiScaler's own hotkeys are reported as taken.
 // 9. OptiScaler's DLSS / DLSS-D preset override is reported as overridden only while the mod's route will run.
-// 10. The first-start stall warning shows for Performance FG kernels only, in any spelling the config accepts.
+// 10. The first-start stall warning shows for Performance FG kernels with Optimized 1-3 only; at Optimized 0 the
+//     menu greys FG Kernel Mode (the mod ignores it) and the stored value is still written.
 #include "framegen/dlssg/AmpereMfgLoader.h"
 #include "framegen/dlssg/AmpereMfgSdli043.h"
 #include "framegen/dlssg/AmpereMfgStatusText.h"
@@ -212,15 +213,34 @@ int main()
 
     {
         using namespace AmpereMfgStatusText;
-        assert(FgKernelModeStallsFirstStart("Performance"));
-        assert(FgKernelModeStallsFirstStart("performance"));
-        assert(!FgKernelModeStallsFirstStart("Quality"));
-        assert(!FgKernelModeStallsFirstStart("") && "unset runs Quality");
-        assert(!FgKernelModeStallsFirstStart("auto"));
-        assert(!FgKernelModeStallsFirstStart("bogus") && "unknown values are written as Quality");
-        assert(std::string(FgKernelFirstStartStallText).find("20-35 s") != std::string::npos);
+        assert(FgKernelModeStallsFirstStart("Performance", 1) && "the stall was seen with Optimized 1");
+        assert(FgKernelModeStallsFirstStart("performance", 2) && "and with Optimized 2");
+        assert(FgKernelModeStallsFirstStart("Performance", 3));
+        assert(!FgKernelModeStallsFirstStart("Performance", 0) && "Optimized 0 never runs the mod's FG kernels");
+        assert(FgKernelModeStallsFirstStart("Performance", 7) && "an invalid tier is written as 1");
+        assert(FgKernelModeStallsFirstStart("Performance", -1));
+        assert(!FgKernelModeStallsFirstStart("Quality", 2));
+        assert(!FgKernelModeStallsFirstStart("", 2) && "unset runs Quality");
+        assert(!FgKernelModeStallsFirstStart("auto", 2));
+        assert(!FgKernelModeStallsFirstStart("bogus", 2) && "unknown values are written as Quality");
+
+        assert(!FgKernelModeApplies(0) && "stock kernels: the menu greys FG Kernel Mode");
+        assert(FgKernelModeApplies(1) && FgKernelModeApplies(2) && FgKernelModeApplies(3));
+        assert(FgKernelModeApplies(42) && "the same tier the INI writer uses");
+        assert(AmpereMfgLoader::ValidOptimized(42) == 1 && AmpereMfgLoader::ValidOptimized(0) == 0);
+
+        const std::string stall = FgKernelFirstStartStallText;
+        assert(stall.find("20-35 s") != std::string::npos);
+        assert(stall.find("Optimized Kernels 0") != std::string::npos);
+        assert(std::string(FgKernelModeIgnoredText).find("Optimized Kernels 0") != std::string::npos);
+
+        // The value the menu greys out is still written, so the choice survives a later switch back to 1-3.
+        const std::string ini = AmpereMfgLoader::FormatIniContent030(3, 0);
+        Options o;
+        o.FgKernelMode = "Performance";
+        assert(Count(AppendSections(ini, o), "Mode=Performance") == 1);
     }
-    std::puts("Test 10 PASS: the first-start stall warning follows the Performance FG kernel mode only");
+    std::puts("Test 10 PASS: the stall warning needs Performance and Optimized 1-3; Optimized 0 greys the mode");
 
     std::puts("All sdli1995 0.4.3 INI tests passed (10/10).");
     return 0;

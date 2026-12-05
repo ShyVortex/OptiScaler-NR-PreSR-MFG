@@ -215,3 +215,46 @@ So the stall comes from sdli1995 0.4.3's Performance FG kernels, not from OptiSc
 
 `Quality` stays the default. The details above (source RVA, status, first create only, recovers) are what an upstream
 report to sdli1995 needs. Test 10 in `tests/sdli1995_043_ini_unit.cpp`.
+
+### 7.4 The stall needs the mod's accelerated kernels: `Optimized` 1-3 (maintainer and a tester, 2026-12-05)
+A tester found that the stall goes away with `AmpereMfgOptimized=0`. OptiScaler does not run FG kernels of its own:
+`AmpereMfgOptimized` only writes the mod's `[DLSSG] Optimized`, next to `[DLSSG] Mode`. Both are the mod's settings.
+
+The runs in 7.2 used `Optimized=2` (the mod's `fast` tier). The maintainer ran TLOU2 again with FG Kernel Mode
+Performance, SR `Auto-INT8`, RR `Mixed`, mod log level 3:
+
+| Optimized | FG start | First DLSS-G create |
+|---|---|---|
+| 0 | DLSS FG | clean: first evaluation 0.5 s after the create, no `launch_failed`, no `BAD00002` |
+| 0 | FSR FG, then DLSS FG | clean, same timing |
+| 1 | DLSS FG | stall, as in 7.2 (reported by the maintainer) |
+
+What the mod log shows:
+
+- With `Optimized=0` the mod's `configuration` record says `optimized_kernels: false`, `optimized_tier_name: "stock"`,
+  `image_patches: false`, and there are no `optimized_create` records: NVIDIA's own FG kernels run.
+- The kernel at source RVA `0x693270` is `Kernel_DownsampleRGBAndEstimateUIFused`. At `Optimized=0` it is created and
+  launched as NVIDIA's original (`kernel_create` / `cu_chain_launch`, status 0). The failure in 7.2 / 7.3 is the
+  mod's accelerated launch of it (`launch_failed {optimized: "plain"}`).
+- Performance and Quality at `Optimized=2` (runs 2 and 3 of 7.2) created the same set of FG kernel entries, so the
+  log does not show what Performance changes. It is only documented in the mod's INI comment ("INT8 2:4 sparse +
+  zero-cand fast path") and belongs to the accelerated tiers.
+
+So FG Kernel Mode has no effect at `Optimized=0`, and the stall needs Performance with `Optimized` 1-3. `Optimized=0`
+avoids it, but turns off all of the mod's FG acceleration (the mod's README: stock 5.112 ms vs `Optimized=1` 4.106 ms
+per generated frame at 4K 4X on an RTX 3080 Ti).
+
+OptiScaler changes (fadf5610):
+
+- "FG Kernel Mode" is greyed at `Optimized=0`, with the note "has no effect with Optimized Kernels 0". The stored value is
+  kept and still written to `dlssg_sm86.ini`, so it applies again after a switch back to 1-3.
+- The amber stall note, the `LOG_WARN` and the INI comment need Performance and `Optimized` 1-3
+  (`AmpereMfgStatusText::FgKernelModeApplies`, `FgKernelModeStallsFirstStart(mode, optimized)`). The note names
+  Quality, or `Optimized=0` at the cost of the acceleration, as ways to avoid it. At `Optimized=0` the loader logs at
+  info level that the mod ignores the kernel mode.
+- `AmpereMfgLoader::ValidOptimized` is shared by the INI writer and these checks, so an invalid tier counts as 1, as
+  it is written.
+
+For the upstream report to sdli1995: Performance + `Optimized` 1 or 2, first DLSS-G create of a session,
+`Kernel_DownsampleRGBAndEstimateUIFused` (source RVA `0x693270`) accelerated launch returns -1, DLSS-G `0xBAD00002`,
+20-35 s stall, recovers; Quality or `Optimized=0` never fail. Test 10 in `tests/sdli1995_043_ini_unit.cpp`.

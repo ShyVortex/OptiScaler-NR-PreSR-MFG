@@ -3863,7 +3863,10 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 const auto amber = toneMapColor(ImVec4(1.f, 0.75f, 0.2f, 1.f));
                 const char* sdliReason = AmpereMfgStatusText::Sdli043ControlsUnavailableReason(status);
 
-                ImGui::BeginDisabled(sdliReason != nullptr);
+                // The mod reads [DLSSG] Mode only with its accelerated kernels (Optimized 1-3).
+                const bool fgKernelModeApplies =
+                    AmpereMfgStatusText::FgKernelModeApplies(config->FGDLSSGAmpereMfgOptimized.value_or(1));
+                ImGui::BeginDisabled(sdliReason != nullptr || !fgKernelModeApplies);
                 const char* fgKernelModes[] = { "Quality (bit-exact, default)", "Performance (INT8 sparse, faster)" };
                 int fgKernelIdx = AmpereMfgSdli043::NormalizeFgKernelMode(
                                       config->FGDLSSGAmpereMfgFgKernelMode.value_or("Quality")) == "Performance"
@@ -3875,9 +3878,12 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                                "Quality: the default, same image as NVIDIA's runtime.\n"
                                "Performance: INT8 2:4 sparse kernels, faster and less video memory, slightly "
                                "different image.\n"
+                               "Only used with Optimized Kernels 1-3; at 0 the mod runs NVIDIA's stock kernels.\n"
                                "Save Settings and restart to apply.");
                 ImGui::EndDisabled();
-                if (sdliReason == nullptr && fgKernelIdx == 1)
+                if (sdliReason == nullptr && !fgKernelModeApplies)
+                    StatusTextWrapped(menuScale, "%s", AmpereMfgStatusText::FgKernelModeIgnoredText);
+                else if (sdliReason == nullptr && fgKernelIdx == 1)
                 {
                     ImGui::PushStyleColor(ImGuiCol_Text, amber);
                     StatusTextWrapped(menuScale, "%s", AmpereMfgStatusText::FgKernelFirstStartStallText);

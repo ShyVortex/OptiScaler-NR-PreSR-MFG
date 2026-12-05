@@ -250,6 +250,9 @@ inline std::string FormatIniContent(int maxFrames, const std::string& kernelImg,
     return ss.str();
 }
 
+/// The [DLSSG] Optimized tier written to dlssg_sm86.ini: 0..3, anything else is written as 1 (the mod's default).
+inline int ValidOptimized(int optimized) { return (optimized >= 0 && optimized <= 3) ? optimized : 1; }
+
 /// Formats dlssg_sm86.ini content with 0.3.x specification ([General], [FrameGeneration] Optimized 0-3,
 /// MaxGeneratedFrames up to 5, [Compatibility] Preset, SpoofArchToGame, DynamicMFG/DynamicTargetFPS).
 /// In internal mode (internalModeActive) or on Turing hardware (realArch == 0x160), auto/absent
@@ -286,7 +289,7 @@ inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const s
     else if (validPreset == "c")
         validPreset = "C";
 
-    int validOptimized = (optimized >= 0 && optimized <= 3) ? optimized : 1;
+    int validOptimized = ValidOptimized(optimized);
     int validHwBilinear = (hwBilinear == 1) ? 1 : 0;
     int validLogLevel = (logLevel >= 0 && logLevel <= 3) ? logLevel : 1;
 
