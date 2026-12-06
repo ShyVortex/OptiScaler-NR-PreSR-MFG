@@ -375,11 +375,26 @@ void RenderModel(Config* config)
     else
     {
         auto& pass = config->DlssNrPassOverrides[selectedPass - 1];
+        // Re-apply (upstream wilsjo2 4016cd4b): this pass skips the model, so its model settings are ignored.
+        bool reapply = pass.reapply.value_or(false);
+        if (ImGui::Checkbox("Re-apply previous change", &reapply))
+            pass.reapply = reapply;
+        HelpMarker("Skip the model on this pass and repeat the change of the last pass that ran it, in one small "
+                   "dispatch (about 4% of a model pass's GPU time). Measured upstream at 4K against two real "
+                   "passes: 41.5 dB at gain 0.81, 39.2 dB at gain 1; one pass alone is 32.1 dB.");
+        if (reapply)
+        {
+            Slider("Re-apply gain", config->DlssNrReapplyGain, 0.0f, 2.0f, "%.2f", 0.81f);
+            HelpMarker("Shared by every re-applying pass. 1 repeats the change exactly; 0.81 measured best.");
+            ImGui::TextDisabled("This pass runs no model: the settings below are ignored.");
+        }
+        ImGui::BeginDisabled(reapply);
         NrModelCombo(&pass.preset, true);
         int style = pass.style.has_value() ? std::clamp((int) pass.style.value(), 0, 2) + 1 : 0;
         if (ImGui::Combo("Style", &style, inheritedStyles, IM_ARRAYSIZE(inheritedStyles)))
             pass.style = style ? std::optional<uint32_t>(style - 1) : std::nullopt;
         tuning(pass.intensity, pass.structure, pass.tone, pass.skin, pass.autoMask);
+        ImGui::EndDisabled();
     }
     ImGui::PopID();
 }

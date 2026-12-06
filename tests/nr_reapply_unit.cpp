@@ -35,6 +35,9 @@
 // 10. Vulkan: PrepareModels gives a re-applying pass a sentinel built profile (so toggling it goes through the
 //     drained rebuild) and creates no feature for it; Evaluate dispatches a run once into the other ping-pong image,
 //     clamps only before a model pass with the slot chosen by the answer image, and logs the re-applied count.
+// 11. Menu: passes 2+ get a "Re-apply previous change" checkbox writing Pass{N}Reapply, a "Re-apply gain" slider
+//     (0..2, Reset to 0.81) shown only while it is ticked, and the pass's model controls disabled while it re-applies.
+//     Pass 1 has no checkbox. Upstream's borrow controls are not ported.
 
 static int g_failures = 0;
 
@@ -280,6 +283,29 @@ static void Test10_Vulkan()
     std::printf("Test 10 done\n");
 }
 
+static void Test11_Menu()
+{
+    const std::string menu = ReadSource("OptiScaler/dlssnr/DlssNr_MenuControls.cpp");
+    const size_t first = menu.find("if (selectedPass == 0)");
+    const size_t other = menu.find("auto& pass = config->DlssNrPassOverrides[selectedPass - 1];", first);
+    const size_t box = menu.find("if (ImGui::Checkbox(\"Re-apply previous change\", &reapply))", other);
+    const size_t write = menu.find("pass.reapply = reapply;", box);
+    const size_t shown = menu.find("if (reapply)", write);
+    const size_t slider =
+        menu.find("Slider(\"Re-apply gain\", config->DlssNrReapplyGain, 0.0f, 2.0f, \"%.2f\", 0.81f);", shown);
+    const size_t disable = menu.find("ImGui::BeginDisabled(reapply);", slider);
+    const size_t combo = menu.find("NrModelCombo(&pass.preset, true);", disable);
+    const size_t tuning =
+        menu.find("tuning(pass.intensity, pass.structure, pass.tone, pass.skin, pass.autoMask);", combo);
+    const size_t enable = menu.find("ImGui::EndDisabled();", tuning);
+    CHECK(first != std::string::npos && first < other && other < box && box < write && write < shown);
+    CHECK(shown < slider && slider < disable && disable < combo && combo < tuning && tuning < enable);
+    CHECK(enable != std::string::npos);
+    CHECK(menu.find("Re-apply previous change") > other); // never in the pass 1 branch
+    CHECK(menu.find("Borrow") == std::string::npos);
+    std::printf("Test 11 done\n");
+}
+
 int main()
 {
     Test1_PassReapplies();
@@ -292,12 +318,13 @@ int main()
     Test8_Dx12Models();
     Test9_Dx12Run();
     Test10_Vulkan();
+    Test11_Menu();
 
     if (g_failures != 0)
     {
         std::printf("FAILED: %d check(s)\n", g_failures);
         return 1;
     }
-    std::printf("All 10 tests passed\n");
+    std::printf("All 11 tests passed\n");
     return 0;
 }
