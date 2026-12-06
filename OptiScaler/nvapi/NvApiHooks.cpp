@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "NvApiHooks.h"
 #include "NvApiCuModuleBridge.h"
+#include "LinuxFlipConfigPolicy.h"
 #include <NvApiDriverSettings.h>
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
@@ -627,9 +628,23 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
         if (functionPointer)
             return functionPointer;
 
-        LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig unimplemented on Linux; providing stub returning "
-                 "NVAPI_OK");
-        return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
+        // Streamline 2.14+ treats a working SetFlipConfig as driver flip metering and stops pacing the generated
+        // frames itself, which nothing on Linux does (ShyVortex/DLSS-Unlocked#77). Keep the stub only for the
+        // RTX 20/30 mod it was added for, unless [NvApi] LinuxFlipConfigStub says otherwise.
+        const auto* cfg = Config::Instance();
+        if (LinuxFlipConfigPolicy::StubWhenMissing(static_cast<const std::optional<bool>&>(cfg->LinuxFlipConfigStub),
+                                                   cfg->FGDLSSGAmpereMfgUnlock.value_or_default()))
+        {
+            LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig unimplemented on Linux; providing stub "
+                     "returning NVAPI_OK");
+            return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
+        }
+
+        static std::atomic<bool> logged { false };
+        if (!logged.exchange(true))
+            LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig unimplemented on Linux; no stub, so Streamline "
+                     "paces the generated frames itself ([NvApi] LinuxFlipConfigStub)");
+        return nullptr;
     }
 
     if (void* cuFunc = NvApiCuModuleBridge::TryResolveInterface(InterfaceId, o_NvAPI_QueryInterface))
