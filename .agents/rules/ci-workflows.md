@@ -20,3 +20,9 @@ description: GitHub Actions & CI workflow standards for the repository
 4. **PowerShell Script Invocation**:
    - When invoking `.ps1` scripts with named and `[switch]` parameters, use Hashtable splatting with direct native invocation (`& .\script.ps1 @params`).
    - Do not use array splatting (which binds elements positionally and breaks named flags) or nested CLI processes (`powershell.exe -File ... @params`, which converts switch booleans to strings).
+
+5. **Test Builds Use `Build (No Signing)`**:
+   - For any test, diagnostic or pre-release build meant for a reporter or tester, run **only** `Build (No Signing)` (`.github/workflows/just_build_no_signature.yml`) on the branch: `gh workflow run just_build_no_signature.yml --ref <branch>`.
+   - Never run `Package Release` (`package_release.yml`) for a test build. It also fetches and builds the RTX 20/30 mod, the DLSS FG runtime, NVSmooth30 and the add-ons, so it takes much longer, and testers only need `OptiScaler.dll`.
+   - `Package Release` is only for actual releases, or when the user asks for it.
+   - Testers get the Actions run link and are told to extract `OptiScaler.dll` from the archive and rename it to the proxy name the game uses (e.g. `dxgi.dll`).
