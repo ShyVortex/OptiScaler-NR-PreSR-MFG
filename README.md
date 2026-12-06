@@ -133,8 +133,8 @@ Integrates `ItsAdeline`'s `NVSmooth30` driver-level frame generation unlocker fo
 | **GeForce RTX 40 Series** (Ada Lovelace) | ✅ Native FP8 / Quality | ✅ Up to 6X (Built-in Ada MFG Unlock) | ✅ Native | ✅ DLSS / XeSS / FSR |
 | **GeForce RTX 30 Series** (Ampere) | ✅ Native FP8 / Quality | ✅ Up to 6X (SM86 Mod or XeMFG) | ✅ NVSmooth30 | ✅ DLSS / XeSS / FSR |
 | **GeForce RTX 20 Series** (Turing) | ✅ Supported (Quality/FP8) | ✅ Up to 6X (SM75 Mod or XeMFG) | ❌ Not Supported | ✅ DLSS / XeSS / FSR |
-| **GeForce GTX 16 Series** (Turing, no Tensor Cores) | ❌ Requires Tensor Cores | ⚠️ XeMFG only (untested); 2X via OptiFG | ❌ Not Supported | ✅ XeSS / FSR (no DLSS) |
-| **GeForce GTX 10 Series** (Pascal) | ❌ Requires Tensor Cores | ⚠️ XeMFG only (untested); 2X via OptiFG | ❌ Not Supported | ✅ XeSS / FSR (no DLSS) |
+| **GeForce GTX 16 Series** (Turing, no Tensor Cores) | ❌ Requires Tensor Cores | ⚠️ Up to 6X via XeMFG (untested on these cards); OptiFG 2X as fallback | ❌ Not Supported | ✅ XeSS / FSR (no DLSS) |
+| **GeForce GTX 10 Series** (Pascal) | ❌ Requires Tensor Cores | ⚠️ Up to 6X via XeMFG (untested on these cards); OptiFG 2X as fallback | ❌ Not Supported | ✅ XeSS / FSR (no DLSS) |
 | **AMD Radeon RX 5000–7000 / 9000** | ❌ Requires Tensor Cores | ✅ Up to 6X (Universal XeMFG) | ❌ Not Supported | ✅ FSR / XeSS |
 | **Intel Arc A-Series & B-Series** | ❌ Requires Tensor Cores | ✅ Up to 6X (Universal XeMFG) | ❌ Not Supported | ✅ XeSS / FSR |
 
