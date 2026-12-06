@@ -1,7 +1,7 @@
 # Linux / Proton: 3X+ DLSS MFG Unevenly Paced in Streamline 2.14 Games
 
-Status: **under investigation**. Test switches are on branch `test/linux-sl214-pacing` (0.10.7-pre1). Nothing is
-verified in game yet. Report: [DLSS Unlocked #77](https://github.com/ShyVortex/DLSS-Unlocked/issues/77).
+Status: **cause confirmed in game, fix on branch `test/linux-sl214-pacing` (0.10.7-pre2), fix build not yet tested**.
+Report: [DLSS Unlocked #77](https://github.com/ShyVortex/DLSS-Unlocked/issues/77).
 
 ## 1. Overview & Environment
 
@@ -58,43 +58,70 @@ Prior work audit: no earlier document or commit addresses FG pacing on Linux. Th
 log throttle. o-qn's unmerged External-mode Reflex cap and Vulkan swapchain boost touch nearby code and are
 reviewed separately.
 
-## 4. Test Switches (0.10.7-pre1)
+## 4. Test Switches (0.10.7-pre1, removed in pre2)
 
-Both are environment variables, read in `NvApiHooks::hkNvAPI_QueryInterface`, rules in
-`OptiScaler/nvapi/LinuxFgPacingTestPolicy.h`. They apply only outside External FG mode, on Linux or vkd3d-proton,
-and only when the real NVAPI has no function. Unset, nothing changes.
+Two opt-in environment variables, only on Linux / vkd3d-proton outside External FG mode, when the real NVAPI had no
+function. Both were removed once the runs below settled the question (`6f10bfcc`).
 
-| Variable | Effect | Question it answers |
-|---|---|---|
-| `OPTISCALER_TEST_NO_FLIPCONFIG_STUB=1` | No `SetFlipConfig` stub; the query returns null. `[NvApi] DisableFlipMetering=true` still hands out the stub. Logged once. | Does Streamline 2.14 fall back to its own pacing, or does it drop DLSS-G? |
-| `OPTISCALER_TEST_REFLEXSYNC_STUB=1` | `NvAPI_D3D_SetReflexSync` answered by a stub returning `NVAPI_OK`. Each call's parameters are logged (first 5, then the 10th, 100th, ...). | Does the failing call itself change Streamline's behaviour? What multiplier, vblank and queue values does it send? |
+| Variable | Effect |
+|---|---|
+| `OPTISCALER_TEST_NO_FLIPCONFIG_STUB=1` (run A) | No `SetFlipConfig` stub; the query returned null. |
+| `OPTISCALER_TEST_REFLEXSYNC_STUB=1` (run B) | `NvAPI_D3D_SetReflexSync` answered with a logging `NVAPI_OK` stub. |
 
-The switches can be combined. The CuModule bridge's `TryResolveInterface` and the Reflex hook routing are not
-touched (rules §4 and §8).
+## 5. Results (reporter, 2026-12-06)
 
-Expected log lines:
-- A: `OPTISCALER_TEST_NO_FLIPCONFIG_STUB set; NvAPI_D3D12_SetFlipConfig stays unimplemented on Linux (no stub)`
-- B: `OPTISCALER_TEST_REFLEXSYNC_STUB set; providing a logging NvAPI_D3D_SetReflexSync stub returning NVAPI_OK`,
-  then `SetReflexSync stub call N: enable=… vblankIntervalUs=… fgMultiplier=…`
+The Witcher 3, 4X (`numFramesToGenerate=3`), RT off, no frame limit, same spot, MangoHud 30 s per run, test build as
+`dxgi.dll`, clean 0.10.6 INI, `LogLevel=0`. Frametime figures recomputed from the attached MangoHud CSVs; they match
+the reporter's.
 
-## 5. Requested From the Reporter
+| Run | Avg fps | Median | 99th percentile | Frames < 2 ms | Frames > 15 ms |
+|---|---|---|---|---|---|
+| Default (stub) | 130 | 5.51 ms | 21.92 ms | 27 % | 25 % |
+| **A (no stub)** | 125 | 7.86 ms | **12.16 ms** | **0 %** | **0 %** |
+| B (ReflexSync stub) | 146 | 5.95 ms | 19.41 ms | 31 % | 12 % |
+| dashdogy MFG-Unlocker 1.7.3 (`winmm.dll`, DLSS 5 on), for comparison | 113 | 8.86 ms | 13.00 ms | 0 % | 0 % |
 
-1. `OptiScaler.log` at `LogLevel=0` and Streamline's log (`SL_ENABLE_CONSOLE_LOGGING=1 SL_LOG_LEVEL=10`).
-2. MangoHud frametime graph or log at 2X and 3X, per run: default, switch A, switch B.
-3. Whether a base frame-rate cap (MangoHud `fps_limit`) helps 3X.
+- **Run A:** smooth, on par with MFG-Unlocker. DLSS-G stays on and interpolates. Streamline still logs `Driver
+  reports SetFlipConfig V2 support`, but it never reaches the 'good' FC feedback state and makes no SetFlipConfig
+  calls: it paces the frames itself.
+- **Run B:** the RSYNC errors are gone, but pacing stays bad. Streamline called `SetReflexSync` 9 times in the session,
+  always with empty values (`vblankIntervalUs=0 timeInQueueUs=0 fgMultiplier=1`, once `disable=1`, once
+  `fgMultiplier=0`). The Reflex Sync route carries no pacing data here, so it is not a fix.
+- Default and B look like the base frame rate despite the counter: a quarter to a third of the frames arrive under
+  2 ms apart.
+- Also in runs A and B: `Failed to hook NvAPI_QueryInterface: 10DD` at startup. It is a race with the Agility SDK hook
+  on another thread; the retry 120 ms later succeeds. Unrelated to the switches.
 
-## 6. Next Steps
+**Separate problem (not this fix):** with the overlay menu on, the game hung about 7 s after launch, before the main
+menu, on the test build and on 0.10.6. The last OptiScaler line was `MenuOverlayVk::QueuePresent rendering menu`,
+next to Streamline's `flushAll` / `RSYNC: Flush`. `[Menu] OverlayMenu=false` avoids it, so the Vulkan overlay is
+involved (unlike `FG-LINUX-VK-OVERLAY-RESIZE-FREEZE.md` section 4.2, which reproduced without it). A hung-run log and a
+`winedbg` backtrace were requested; it gets its own document.
 
-- If A restores Streamline's own pacing without losing DLSS-G: make withholding the stub the Linux default for
-  Streamline 2.14+ outside External mode, after checking the Ampere / Turing External path that needed it.
-- If neither helps: OptiScaler paces Streamline's generated frames itself on Linux (the RTX 40 unlocker is not in
-  External mode, so the presents pass through OptiScaler's swapchain), using the values logged by B. That needs its
-  own plan.
+## 6. Solution (0.10.7-pre2)
 
-## 7. Test Verification
+- **`[NvApi] LinuxFlipConfigStub`** (`auto` / `true` / `false`), rules in `OptiScaler/nvapi/LinuxFlipConfigPolicy.h`
+  (`StubWhenMissing`), used in the non-External branch of `NvApiHooks::hkNvAPI_QueryInterface`. On Linux or
+  vkd3d-proton, when the real NVAPI has no `SetFlipConfig`:
+  - `auto` (default): the stub only while the RTX 20/30 mod is the unlocker (`FGDLSSGAmpereMfgUnlock`, Internal
+    mode). That mod is what the stub was added for in `3c6fe874`. Otherwise the query returns null, logged once.
+  - `true`: always the stub (0.10.6 behaviour). `false`: never.
+- Unchanged: the External FG mode branch (RTX 20/30 External keeps its stub), `[NvApi] DisableFlipMetering=true`
+  (still hands out the stub first), Windows, and a real driver function, which is always returned.
+- Read when the game queries NVAPI, so a change needs a game restart. No menu control.
 
-- `g++ -std=c++20 tests/linux_fg_pacing_test_policy_unit.cpp -o /tmp/fg_pacing_test && /tmp/fg_pacing_test` from the
-  repository root: 7/7 PASS (switch parsing, both gates, log throttle, parameter decoding against Streamline's
-  struct layout, interface IDs, wiring order in `NvApiHooks.cpp`).
-- `tests/nvapi_cumodule_bridge_unit.cpp` and `tests/dlssg_preset_drs_unit.cpp` still pass.
-- In game: pending.
+## 7. Open Checks
+
+- **Streamline 2.9 without the stub:** reporter asked to run Hellraiser: Revival at 3X with run A's switch on pre1.
+- **2X without the stub** in The Witcher 3 (requested, optional).
+- **The fix build itself** (pre2, `auto`), on the reporter's setup.
+- **RTX 20/30 unlocker on Streamline 2.14 under Linux** likely has the same pacing problem, since it keeps the stub.
+  Not changed until someone tests it, because 2X interpolation broke there without the stub.
+
+## 8. Test Verification
+
+- `g++ -std=c++20 tests/linux_flipconfig_policy_unit.cpp -o /tmp/linux_flipconfig && /tmp/linux_flipconfig` from
+  the repository root: 3/3 PASS (auto default, explicit values, config / INI / hook wiring).
+- `tests/nvapi_cumodule_bridge_unit.cpp`, `tests/dlssg_preset_drs_unit.cpp`, `tests/dlssg_sm86_ini_smoke.cpp` and
+  `tests/streamline_disable_ota_unit.cpp` still pass.
+- In game: run A confirmed the cause (section 5). The pre2 default is not yet tested.
