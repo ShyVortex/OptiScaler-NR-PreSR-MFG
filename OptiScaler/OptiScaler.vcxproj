@@ -608,7 +608,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="hooks\Vulkan_Hooks.h" />
     <ClInclude Include="nvapi\NvApiCuModuleBridge.h" />
     <ClInclude Include="nvapi\NvApiCuModulePolicy.h" />
-    <ClInclude Include="nvapi\LinuxFgPacingTestPolicy.h" />
+    <ClInclude Include="nvapi\LinuxFlipConfigPolicy.h" />
     <ClInclude Include="nvapi\NvApiHooks.h" />
     <ClInclude Include="nvapi\NvApiTypes.h" />
     <ClInclude Include="nvapi\external\nvapi.h" />

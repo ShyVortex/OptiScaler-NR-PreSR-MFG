@@ -1,7 +1,6 @@
 ﻿#include "pch.h"
 #include "NvApiHooks.h"
 #include "NvApiCuModuleBridge.h"
-#include "LinuxFgPacingTestPolicy.h"
 #include <NvApiDriverSettings.h>
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
@@ -571,32 +570,6 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_D3D12_SetFlipConfig(void* pCommandQue
     return NVAPI_OK;
 }
 
-namespace
-{
-// Test switches are environment variables (ShyVortex/DLSS-Unlocked#77); Proton passes them through.
-bool TestSwitchOn(const char* name)
-{
-    char buf[16] = {};
-    const DWORD len = GetEnvironmentVariableA(name, buf, sizeof(buf));
-    if (len == 0 || len >= sizeof(buf))
-        return false;
-    return LinuxFgPacingTestPolicy::EnvSwitchOn(buf);
-}
-} // namespace
-
-NvAPI_Status __stdcall NvApiHooks::hkNvAPI_D3D_SetReflexSync(void* pDev, void* pParams)
-{
-    static std::atomic<uint64_t> calls { 0 };
-    const uint64_t n = calls.fetch_add(1, std::memory_order_relaxed) + 1;
-    if (LinuxFgPacingTestPolicy::ShouldLogCall(n))
-        LOG_INFO("SetReflexSync stub call {}: {}", n, LinuxFgPacingTestPolicy::DescribeReflexSync(pParams));
-
-    if (pDev == nullptr || pParams == nullptr)
-        return NVAPI_INVALID_ARGUMENT;
-
-    return NVAPI_OK;
-}
-
 void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
 {
     // Native Reflex, flip metering, architecture/capability queries and driver
@@ -654,37 +627,9 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
         if (functionPointer)
             return functionPointer;
 
-        // Test build A (ShyVortex/DLSS-Unlocked#77): leave SetFlipConfig unimplemented, so Streamline does not
-        // believe the driver meters the generated frames.
-        if (LinuxFgPacingTestPolicy::ShouldWithholdFlipConfigStub(
-                TestSwitchOn(LinuxFgPacingTestPolicy::kEnvNoFlipConfigStub), true, false))
-        {
-            static std::atomic<bool> logged { false };
-            if (!logged.exchange(true))
-                LOG_WARN("hkNvAPI_QueryInterface: {} set; NvAPI_D3D12_SetFlipConfig stays unimplemented on Linux "
-                         "(no stub)",
-                         LinuxFgPacingTestPolicy::kEnvNoFlipConfigStub);
-            return nullptr;
-        }
-
         LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig unimplemented on Linux; providing stub returning "
                  "NVAPI_OK");
         return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
-    }
-
-    // Test build B (ShyVortex/DLSS-Unlocked#77): answer Streamline's Reflex Sync with a logging NVAPI_OK stub.
-    if (InterfaceId == LinuxFgPacingTestPolicy::kIdSetReflexSync &&
-        TestSwitchOn(LinuxFgPacingTestPolicy::kEnvReflexSyncStub))
-    {
-        const bool linuxOrVkd3d = primaryGpu.usesVkd3dProton || State::Instance().isRunningOnLinux;
-        const auto functionPointer = o_NvAPI_QueryInterface(InterfaceId);
-        if (LinuxFgPacingTestPolicy::ShouldProvideReflexSyncStub(true, false, linuxOrVkd3d, functionPointer != nullptr))
-        {
-            LOG_WARN("hkNvAPI_QueryInterface: {} set; providing a logging NvAPI_D3D_SetReflexSync stub returning "
-                     "NVAPI_OK",
-                     LinuxFgPacingTestPolicy::kEnvReflexSyncStub);
-            return reinterpret_cast<void*>(&hkNvAPI_D3D_SetReflexSync);
-        }
     }
 
     if (void* cuFunc = NvApiCuModuleBridge::TryResolveInterface(InterfaceId, o_NvAPI_QueryInterface))
