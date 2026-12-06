@@ -32,6 +32,9 @@
 //    model pass's input and answer and writing the other ping-pong texture, with WhitePoint = run * gain; the
 //    between-pass clamp runs only before a model pass and picks its cached slot by the answer texture; the log line
 //    reports the re-applied count.
+// 10. Vulkan: PrepareModels gives a re-applying pass a sentinel built profile (so toggling it goes through the
+//     drained rebuild) and creates no feature for it; Evaluate dispatches a run once into the other ping-pong image,
+//     clamps only before a model pass with the slot chosen by the answer image, and logs the re-applied count.
 
 static int g_failures = 0;
 
@@ -247,6 +250,36 @@ static void Test9_Dx12Run()
     std::printf("Test 9 done\n");
 }
 
+static void Test10_Vulkan()
+{
+    const std::string model = ReadSource("OptiScaler/dlssnr/DlssNrFeature_Vk_Model.cpp");
+    const size_t sentinel =
+        model.find("return Profiles::PassReapplies(cfg, pass) ? ModelSettings { .intensity = -1.0f }");
+    const size_t compare = model.find("profileChanged |= state.builtSettings[pass] != builtProfile(pass);", sentinel);
+    const size_t store = model.find("state.builtSettings[pass] = builtProfile(pass);", compare);
+    const size_t create = model.find("if (state.models[pass].feature || Profiles::PassReapplies(cfg, pass))", store);
+    CHECK(sentinel != std::string::npos && sentinel < compare && compare < store && store < create);
+    CHECK(model.find("state.builtSettings[pass] = Profiles::PassSettings(cfg, pass);") == std::string::npos);
+
+    const std::string vk = ReadSource("OptiScaler/dlssnr/DlssNrFeature_Vk.cpp");
+    const size_t loop = vk.find("for (unsigned int pass = 0; pass < passes;)");
+    const size_t run = vk.find("pass == 0 ? 0 : Profiles::ReapplyRun(cfg, pass, passes)", loop);
+    const size_t target = vk.find("ImageVk* target = answer == &state.output ? &state.scratch : &state.output;", run);
+    const size_t gain = vk.find("reapply.WhitePoint = float(run) * Profiles::ReapplyGain(cfg);", target);
+    const size_t advance = vk.find("pass += run;", gain);
+    const size_t evaluate = vk.find("evaluated = EvaluateModel(cmdBuffer, pass,", advance);
+    const size_t gate = vk.find("if (pass < passes && !Profiles::PassReapplies(cfg, pass))", evaluate);
+    const size_t slot = vk.find("&clampSlots[answer == &state.output ? 0 : 1]", gate);
+    CHECK(loop != std::string::npos && loop < run && run < target && target < gain && gain < advance);
+    CHECK(advance < evaluate && evaluate < gate && gate < slot && slot != std::string::npos);
+    CHECK(vk.find("&clampSlots[pass % 2]") == std::string::npos);
+    CHECK(vk.find("LOG_INFO(\"DLSS-NR Vulkan model passes: configured {}, {} re-applied (gain {:.3f})\"") !=
+          std::string::npos);
+    CHECK(ReadSource("OptiScaler/dlssnr/DlssNrFeature_Vk_Internal.h").find("unsigned int loggedReapplied = 0;") !=
+          std::string::npos);
+    std::printf("Test 10 done\n");
+}
+
 int main()
 {
     Test1_PassReapplies();
@@ -258,12 +291,13 @@ int main()
     Test7_Pipelines();
     Test8_Dx12Models();
     Test9_Dx12Run();
+    Test10_Vulkan();
 
     if (g_failures != 0)
     {
         std::printf("FAILED: %d check(s)\n", g_failures);
         return 1;
     }
-    std::printf("All 9 tests passed\n");
+    std::printf("All 10 tests passed\n");
     return 0;
 }
