@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 using namespace LinuxFgPacingTestPolicy;
@@ -101,6 +103,41 @@ void TestIds()
     std::puts("PASS 6: interface IDs");
 }
 
+// Run from the repository root: reads the real source.
+std::string ReadSource(const char* path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+void TestWiring()
+{
+    const std::string src = ReadSource("OptiScaler/nvapi/NvApiHooks.cpp");
+    assert(!src.empty());
+
+    const size_t qi = src.find("void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(");
+    const size_t externalEnd = src.find("if (!o_NvAPI_QueryInterface)", qi);
+    const size_t linuxStub = src.find("NvAPI_D3D12_SetFlipConfig unimplemented on Linux", qi);
+    const size_t withhold = src.find("ShouldWithholdFlipConfigStub(", qi);
+    const size_t reflexSync = src.find("ShouldProvideReflexSyncStub(", qi);
+    const size_t cuBridge = src.find("NvApiCuModuleBridge::TryResolveInterface", externalEnd);
+    assert(qi != std::string::npos && externalEnd != std::string::npos);
+    assert(linuxStub != std::string::npos && withhold != std::string::npos && reflexSync != std::string::npos);
+
+    // Both switches live only in the non-External path, and before the CuModule bridge (which must keep
+    // resolving only its own IDs, rule 4).
+    assert(withhold > externalEnd && withhold < linuxStub);
+    assert(reflexSync > linuxStub && reflexSync < cuBridge);
+    assert(src.substr(qi, externalEnd - qi).find("LinuxFgPacingTestPolicy") == std::string::npos);
+
+    // The switches are read from the environment only.
+    assert(src.find("TestSwitchOn(LinuxFgPacingTestPolicy::kEnvNoFlipConfigStub)") != std::string::npos);
+    assert(src.find("TestSwitchOn(LinuxFgPacingTestPolicy::kEnvReflexSyncStub)") != std::string::npos);
+    std::puts("PASS 7: NvApiHooks wiring");
+}
+
 } // namespace
 
 int main()
@@ -111,6 +148,7 @@ int main()
     TestLogThrottle();
     TestDescribe();
     TestIds();
+    TestWiring();
     std::puts("All Linux FG pacing test policy tests passed.");
     return 0;
 }

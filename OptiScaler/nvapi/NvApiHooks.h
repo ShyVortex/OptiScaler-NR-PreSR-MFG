@@ -22,6 +22,8 @@ class NvApiHooks
     static NvAPI_Status __stdcall hkNvAPI_DRS_GetSetting(NvDRSSessionHandle hSession, NvDRSProfileHandle hProfile,
                                                          NvU32 settingId, NVDRS_SETTING* pSetting);
     static NvAPI_Status __stdcall hkNvAPI_D3D12_SetFlipConfig(void* pCommandQueue, NvU32 dwFlags, void* pParams);
+    // Test-only Linux stub (OPTISCALER_TEST_REFLEXSYNC_STUB, ShyVortex/DLSS-Unlocked#77): logs and returns NVAPI_OK.
+    static NvAPI_Status __stdcall hkNvAPI_D3D_SetReflexSync(void* pDev, void* pParams);
     static void* __stdcall hkNvAPI_QueryInterface(unsigned int InterfaceId);
 
     // NVIDIA Smooth Motion DRS setting constants
