@@ -26,6 +26,12 @@
 //    DlssNrMode_Reapply is 131. The precompiled headers exist and are in the vcxproj.
 // 7. Pipelines: DX12 DispatchPass picks the re-apply PSO for that mode and releases it; Vulkan Dispatch builds and
 //    binds its own pipeline and destroys it; Vulkan has 48 constant slots per frame.
+// 8. DX12 models: PrepareRunModels retires a re-applying pass's feature (from pass 2 on, never pass 1) and builds
+//    none for it; TuningMatchesFeature skips it, so toggling re-apply never rebuilds the model passes.
+// 9. DX12 Run: a re-applying pass counts as ready; a run of them is one DlssNrMode_Reapply dispatch reading the last
+//    model pass's input and answer and writing the other ping-pong texture, with WhitePoint = run * gain; the
+//    between-pass clamp runs only before a model pass and picks its cached slot by the answer texture; the log line
+//    reports the re-applied count.
 
 static int g_failures = 0;
 
@@ -193,6 +199,54 @@ static void Test7_Pipelines()
     std::printf("Test 7 done\n");
 }
 
+static void Test8_Dx12Models()
+{
+    const std::string models = ReadSource("OptiScaler/shaders/dlssnr/DlssNr_Dx12_Models.cpp");
+    const size_t retire = models.find("for (unsigned int pass = 1; pass < DlssNr::MaxPassCount; ++pass)");
+    const size_t keep =
+        models.find("if (pass < requestedPasses && !DlssNr::Profiles::PassReapplies(cfg, pass))", retire);
+    const size_t retry = models.find("nr.models[pass].RetryAfterFailure();", keep);
+    const size_t build = models.find("for (unsigned int pass = 0; pass < buildPasses; ++pass)", retry);
+    const size_t skip = models.find("if (DlssNr::Profiles::PassReapplies(cfg, pass))\n            continue;", build);
+    const size_t prepare = models.find("nr.models[pass].Prepare(", build);
+    CHECK(retire != std::string::npos && retire < keep && keep < retry && retry < build);
+    CHECK(skip != std::string::npos && build < skip && skip < prepare);
+    const size_t tuning = models.find("TuningMatchesFeature(const Config& cfg");
+    CHECK(models.find("if (!nr.models[pass].HasFeature() || DlssNr::Profiles::PassReapplies(cfg, pass))", tuning) !=
+          std::string::npos);
+    std::printf("Test 8 done\n");
+}
+
+static void Test9_Dx12Run()
+{
+    const std::string run = ReadSource("OptiScaler/shaders/dlssnr/DlssNr_Dx12_Run.cpp");
+    const size_t count = run.find("const bool reapply = DlssNr::Profiles::PassReapplies(cfg, pass);");
+    const size_t ready = run.find("if (!reapply && !nr.models[pass].Ready(frame.SubmissionEpoch))", count);
+    CHECK(count != std::string::npos && ready != std::string::npos);
+    CHECK(run.find("({} re-applied, gain {:.3f})") != std::string::npos);
+    CHECK(ReadSource("OptiScaler/shaders/dlssnr/DlssNr_Dx12_State.h").find("unsigned int loggedReapplied = 0;") !=
+          std::string::npos);
+
+    const size_t loop = run.find("for (unsigned int pass = 0; pass < effectivePasses && result == "
+                                 "NVSDK_NGX_Result_Success;)");
+    const size_t first = run.find("pass == 0 ? 0 : DlssNr::Profiles::ReapplyRun(cfg, pass, effectivePasses)", loop);
+    const size_t target = run.find("auto* reapplied = finalAnswer == nr.output ? nr.passScratch : nr.output;", first);
+    const size_t gain = run.find("reapply.WhitePoint = float(run) * DlssNr::Profiles::ReapplyGain(cfg);", target);
+    const size_t dispatch = run.find(
+        "shader.DispatchPass(cmdList, reapply, passInput, finalAnswer, nullptr, nullptr, nullptr, reapplied,", gain);
+    const size_t advance = run.find("pass += run;", dispatch);
+    const size_t model = run.find("nr.models[pass].Run(cmdList, device, modelFrame, PassSettings(cfg, pass),", advance);
+    const size_t clampGate =
+        run.find("if (pass < effectivePasses && !DlssNr::Profiles::PassReapplies(cfg, pass))", model);
+    const size_t slot = run.find("&clampSlots[finalAnswer == nr.output ? 0 : 1]", clampGate);
+    const size_t next = run.find("passOutput = finalAnswer == nr.output ? nr.passScratch : nr.output;", slot);
+    CHECK(loop != std::string::npos && loop < first && first < target && target < gain && gain < dispatch);
+    CHECK(dispatch < advance && advance < model && model < clampGate && clampGate < slot && slot < next);
+    CHECK(next != std::string::npos);
+    CHECK(run.find("&clampSlots[pass % 2]") == std::string::npos);
+    std::printf("Test 9 done\n");
+}
+
 int main()
 {
     Test1_PassReapplies();
@@ -202,12 +256,14 @@ int main()
     Test5_Ini();
     Test6_Shader();
     Test7_Pipelines();
+    Test8_Dx12Models();
+    Test9_Dx12Run();
 
     if (g_failures != 0)
     {
         std::printf("FAILED: %d check(s)\n", g_failures);
         return 1;
     }
-    std::printf("All 7 tests passed\n");
+    std::printf("All 9 tests passed\n");
     return 0;
 }

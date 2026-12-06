@@ -154,14 +154,19 @@ bool DlssNr_Dx12::State::PrepareRunModels(ID3D12GraphicsCommandList* cmdList, ID
 
     // Prepare at most one missing layer per submission. Repeated CPU calls in the same epoch
     // cannot evaluate creation work or create another layer before the first one is submitted.
-    for (unsigned int pass = requestedPasses; pass < DlssNr::MaxPassCount; ++pass)
+    // A re-applying pass runs no model, so it has no feature (but keeps the ping-pong textures above).
+    for (unsigned int pass = 1; pass < DlssNr::MaxPassCount; ++pass)
     {
+        if (pass < requestedPasses && !DlssNr::Profiles::PassReapplies(cfg, pass))
+            continue;
         nr.models[pass].RetryAfterFailure();
         nr.passCreateFailed[pass] = false;
     }
     const unsigned int buildPasses = nr.passScratch ? requestedPasses : 1;
     for (unsigned int pass = 0; pass < buildPasses; ++pass)
     {
+        if (DlssNr::Profiles::PassReapplies(cfg, pass))
+            continue;
         if (nr.passCreateFailed[pass])
             break;
         bool ready = false;
@@ -270,7 +275,7 @@ auto DlssNr_Dx12::State::TuningMatchesFeature(const Config& cfg, unsigned int re
     {
         // A profile cannot be stale until its feature exists. This lets a user prepare pass 2 or 3
         // while running fewer layers without needlessly rebuilding pass 1.
-        if (!nr.models[pass].HasFeature())
+        if (!nr.models[pass].HasFeature() || DlssNr::Profiles::PassReapplies(cfg, pass))
             continue;
 
         if (nr.builtSettings[pass] != PassSettings(cfg, pass))
