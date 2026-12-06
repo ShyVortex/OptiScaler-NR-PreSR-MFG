@@ -706,6 +706,7 @@ bool Config::Reload(std::filesystem::path iniPath)
             DlssNrHaloSuppression.set_from_config(readFloat("DlssNr", "HaloSuppression"));
             DlssNrHaloBrightSuppression.set_from_config(readFloat("DlssNr", "HaloBrightSuppression"));
             DlssNrHaloRadius.set_from_config(readFloat("DlssNr", "HaloRadius"));
+            DlssNrReapplyGain.set_from_config(readFloat("DlssNr", "ReapplyGain"));
             for (unsigned int i = 0; i < std::size(DlssNrPassOverrides); ++i)
             {
                 auto& pass = DlssNrPassOverrides[i];
@@ -716,6 +717,7 @@ bool Config::Reload(std::filesystem::path iniPath)
                 pass.tone.set_from_config(readFloat("DlssNr", std::format("Pass{}LocalTone", i + 2).c_str()));
                 pass.skin.set_from_config(readFloat("DlssNr", std::format("Pass{}SkinStructure", i + 2).c_str()));
                 pass.autoMask.set_from_config(readBool("DlssNr", std::format("Pass{}AutoMask", i + 2).c_str()));
+                pass.reapply.set_from_config(readBool("DlssNr", std::format("Pass{}Reapply", i + 2).c_str()));
             }
             DlssNrReversibleMode.set_from_config(readUInt("DlssNr", "ReversibleMode"));
             DlssNrApplyModel.set_from_config(readBool("DlssNr", "ApplyModel"));
@@ -1771,6 +1773,7 @@ bool Config::SaveIni(std::filesystem::path destination)
         ini.SetValue("DlssNr", "HaloBrightSuppression",
                      GetFloatValue(Instance()->DlssNrHaloBrightSuppression.value_for_config()).c_str());
         ini.SetValue("DlssNr", "HaloRadius", GetFloatValue(Instance()->DlssNrHaloRadius.value_for_config()).c_str());
+        ini.SetValue("DlssNr", "ReapplyGain", GetFloatValue(Instance()->DlssNrReapplyGain.value_for_config()).c_str());
         for (unsigned int i = 0; i < std::size(Instance()->DlssNrPassOverrides); ++i)
         {
             auto& pass = Instance()->DlssNrPassOverrides[i];
@@ -1789,6 +1792,8 @@ bool Config::SaveIni(std::filesystem::path destination)
                          GetFloatValue(pass.skin.value_for_config()).c_str());
             ini.SetValue("DlssNr", std::format("Pass{}AutoMask", i + 2).c_str(),
                          GetBoolValue(pass.autoMask.value_for_config()).c_str());
+            ini.SetValue("DlssNr", std::format("Pass{}Reapply", i + 2).c_str(),
+                         GetBoolValue(pass.reapply.value_for_config()).c_str());
         }
         ini.SetValue("DlssNr", "ReversibleMode",
                      GetIntValue(Instance()->DlssNrReversibleMode.value_for_config()).c_str());
