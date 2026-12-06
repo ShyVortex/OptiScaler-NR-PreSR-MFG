@@ -170,6 +170,9 @@
     <ClInclude Include="nvapi\NvApiCuModulePolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="nvapi\LinuxFgPacingTestPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="nvapi\NvApiHooks.h">
       <Filter>Header Files</Filter>
     </ClInclude>
