@@ -21,6 +21,11 @@
 // 3. ReapplyRun: counts consecutive re-applying passes and stops at the first model pass or at `end`.
 // 4. Config wiring: ReapplyGain and Pass{N}Reapply are read and saved; Config.h defaults the gain to 0.81.
 // 5. INI: ReapplyGain, Pass2Reapply and Pass3Reapply are documented with their defaults.
+// 6. Shader: dlssnr_reapply.hlsl computes saturate(out_m + gGain * (out_m - in_m)) with alpha from out_m, and its
+//    cbuffer (Mode, Gain, Width, Height) lines up with DlssNrConstants (Mode, WhitePoint, Width, Height).
+//    DlssNrMode_Reapply is 131. The precompiled headers exist and are in the vcxproj.
+// 7. Pipelines: DX12 DispatchPass picks the re-apply PSO for that mode and releases it; Vulkan Dispatch builds and
+//    binds its own pipeline and destroys it; Vulkan has 48 constant slots per frame.
 
 static int g_failures = 0;
 
@@ -124,6 +129,70 @@ static void Test5_Ini()
     std::printf("Test 5 done\n");
 }
 
+static void Test6_Shader()
+{
+    const std::string hlsl = ReadSource("OptiScaler/shaders/dlssnr/precompile/dlssnr_reapply.hlsl");
+    CHECK(hlsl.find("float3 result = answer.rgb + gGain * (answer.rgb - shown);") != std::string::npos);
+    CHECK(hlsl.find("gTarget[id.xy] = float4(saturate(result), answer.a);") != std::string::npos);
+    const size_t mode = hlsl.find("uint gMode;");
+    const size_t gain = hlsl.find("float gGain;");
+    const size_t width = hlsl.find("uint gWidth;");
+    const size_t height = hlsl.find("uint gHeight;");
+    CHECK(mode != std::string::npos && mode < gain && gain < width && width < height);
+
+    const std::string common = ReadSource("OptiScaler/shaders/dlssnr/DlssNr_Common.h");
+    CHECK(common.find("DlssNrMode_Reapply = 131") != std::string::npos);
+    const size_t layout = common.find("struct alignas(256) DlssNrConstants");
+    const size_t cMode = common.find("uint32_t Mode;", layout);
+    const size_t cWhite = common.find("float WhitePoint;", layout);
+    const size_t cWidth = common.find("uint32_t Width;", layout);
+    const size_t cHeight = common.find("uint32_t Height;", layout);
+    const size_t cNext = common.find("float TransferStrength;", layout);
+    CHECK(layout != std::string::npos && layout < cMode && cMode < cWhite && cWhite < cWidth && cWidth < cHeight &&
+          cHeight < cNext);
+
+    CHECK(!ReadSource("OptiScaler/shaders/dlssnr/precompile/dlssnr_reapply_Shader.h").empty());
+    CHECK(!ReadSource("OptiScaler/shaders/dlssnr/precompile/dlssnr_reapply_Shader_Vk.h").empty());
+    const std::string project = ReadSource("OptiScaler/OptiScaler.vcxproj");
+    const std::string filters = ReadSource("OptiScaler/OptiScaler.vcxproj.filters");
+    for (const std::string& file : { std::string("dlssnr_reapply_Shader.h"), std::string("dlssnr_reapply.hlsl") })
+    {
+        CHECK(project.find("shaders\\dlssnr\\precompile\\" + file) != std::string::npos);
+        CHECK(filters.find("shaders\\dlssnr\\precompile\\" + file) != std::string::npos);
+    }
+    std::printf("Test 6 done\n");
+}
+
+static void Test7_Pipelines()
+{
+    const std::string dx12 = ReadSource("OptiScaler/shaders/dlssnr/DlssNr_Dx12.cpp");
+    const std::string dx12h = ReadSource("OptiScaler/shaders/dlssnr/DlssNr_Dx12.h");
+    CHECK(dx12h.find("ID3D12PipelineState* _reapplyPipelineState = nullptr;") != std::string::npos);
+    CHECK(dx12.find("#include \"precompile/dlssnr_reapply_Shader.h\"") != std::string::npos);
+    const size_t pass = dx12.find("bool DlssNr_Dx12::DispatchPass(");
+    const size_t select = dx12.find("if (InConstants.Mode == DlssNrMode_Reapply)", pass);
+    const size_t create = dx12.find("CreateComputePipeline(_device, &_reapplyPipelineState, dlssnr_reapply_cso", pass);
+    const size_t use = dx12.find("pipeline = _reapplyPipelineState;", pass);
+    const size_t dispatch = dx12.find("return DispatchCompute(InCmdList, InConstants, pipeline,", pass);
+    CHECK(pass != std::string::npos && pass < select && select < create && create < use && use < dispatch);
+    CHECK(dx12.find("_reapplyPipelineState->Release();") != std::string::npos);
+
+    const std::string vk = ReadSource("OptiScaler/shaders/dlssnr/DlssNr_Vk.cpp");
+    const std::string vkh = ReadSource("OptiScaler/shaders/dlssnr/DlssNr_Vk.h");
+    CHECK(vkh.find("static constexpr uint32_t kSlotsPerFrame = 48;") != std::string::npos);
+    CHECK(vkh.find("VkPipeline _reapplyPipeline = VK_NULL_HANDLE;") != std::string::npos);
+    CHECK(vk.find("#include \"precompile/dlssnr_reapply_Shader_Vk.h\"") != std::string::npos);
+    const size_t vkDispatch = vk.find("bool DlssNr_Vk::Dispatch(");
+    const size_t vkSelect = vk.find("if (InConstants.Mode == DlssNrMode_Reapply)", vkDispatch);
+    const size_t vkCreate =
+        vk.find("CreateComputePipeline(_device, _pipelineLayout, &_reapplyPipeline, code)", vkDispatch);
+    const size_t vkBind =
+        vk.find("vkCmdBindPipeline(InCmdList, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);", vkDispatch);
+    CHECK(vkDispatch != std::string::npos && vkDispatch < vkSelect && vkSelect < vkCreate && vkCreate < vkBind);
+    CHECK(vk.find("vkDestroyPipeline(_device, _reapplyPipeline, nullptr);") != std::string::npos);
+    std::printf("Test 7 done\n");
+}
+
 int main()
 {
     Test1_PassReapplies();
@@ -131,12 +200,14 @@ int main()
     Test3_ReapplyRun();
     Test4_ConfigWiring();
     Test5_Ini();
+    Test6_Shader();
+    Test7_Pipelines();
 
     if (g_failures != 0)
     {
         std::printf("FAILED: %d check(s)\n", g_failures);
         return 1;
     }
-    std::printf("All 5 tests passed\n");
+    std::printf("All 7 tests passed\n");
     return 0;
 }
