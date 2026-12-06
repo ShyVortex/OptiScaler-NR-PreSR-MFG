@@ -1,7 +1,11 @@
 ﻿#include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <optional>
+#include <sstream>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -16,6 +20,8 @@
 // 1. SubmitQueueFor: same queue -> Overlay; same family -> Present; other or unknown family -> Skip; null -> Skip.
 // 2. WaitSemaphoreCountSupported: 0..8.
 // 3. QueueFamilyTable: record / find, unknown queue, null queue ignored, overwrite, concurrent use.
+// 4. Production wiring: hkvkCreateDevice records the queues; QueuePresent submits only on the chosen queue and fills
+//    a stage for every wait semaphore. Run from the repository root.
 
 using namespace MenuOverlayVkPolicy;
 
@@ -86,11 +92,50 @@ static void TestTable()
     std::puts("PASS 3: QueueFamilyTable");
 }
 
+static std::string ReadFile(const char* path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+    {
+        std::fprintf(stderr, "cannot open %s (run from the repository root)\n", path);
+        std::exit(1);
+    }
+
+    std::stringstream ss;
+    ss << file.rdbuf();
+    return ss.str();
+}
+
+static bool Has(const std::string& text, const char* needle) { return text.find(needle) != std::string::npos; }
+
+static void TestWiring()
+{
+    const auto overlay = ReadFile("OptiScaler/menu/menu_overlay_vk.cpp");
+    const auto hooks = ReadFile("OptiScaler/hooks/Vulkan_Hooks.cpp");
+
+    CHECK(Has(hooks, "MenuOverlayVk::RecordDeviceQueues(_device, &localCreteInfo);"));
+    CHECK(Has(overlay, "_queueFamilies.Record(queue, info.queueFamilyIndex);"));
+    CHECK(Has(overlay, "MenuOverlayVkPolicy::SubmitQueueFor(queue, presentFamily, _ImVulkan_Info.Queue"));
+    CHECK(Has(overlay, "if (submitChoice == MenuOverlayVkPolicy::SubmitQueue::Skip)"));
+    CHECK(Has(overlay, "vkQueueSubmit(submitQueue, 1, &submit_info, fd->Fence)"));
+    CHECK(!Has(overlay, "vkQueueSubmit(_ImVulkan_Info.Queue, 1, &submit_info, fd->Fence)"));
+    CHECK(Has(overlay, "MenuOverlayVkPolicy::WaitSemaphoreCountSupported(pPresentInfo->waitSemaphoreCount)"));
+    CHECK(Has(overlay, "waitStages[i] = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;"));
+    CHECK(!Has(overlay, "waitStages[8] = { VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT }"));
+
+    // The decision comes before any ImGui frame or command buffer work.
+    const auto decide = overlay.find("MenuOverlayVkPolicy::SubmitQueueFor(");
+    const auto newFrame = overlay.find("ImGui_ImplVulkan_NewFrame();");
+    CHECK(decide != std::string::npos && newFrame != std::string::npos && decide < newFrame);
+    std::puts("PASS 4: production wiring");
+}
+
 int main()
 {
     TestSubmitQueueFor();
     TestWaitCount();
     TestTable();
+    TestWiring();
     std::printf("All vk_overlay_present_queue tests passed (%d checks)\n", g_checks);
     return 0;
 }

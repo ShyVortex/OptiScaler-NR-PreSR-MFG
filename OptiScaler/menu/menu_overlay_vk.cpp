@@ -11,6 +11,11 @@
 
 #include "MenuOverlayVkPolicy.h"
 
+#include <atomic>
+#include <optional>
+#include <set>
+#include <string>
+
 // Vulkan overlay code adopted from here:
 // https://gist.github.com/mem99/0ec31ca302927457f86b1d6756aaa8c4
 // Need to check resize & recreate fixes
@@ -34,6 +39,9 @@ static ULONG64 _frameCount;
 static VkSwapchainKHR _vkSwapchain = VK_NULL_HANDLE;
 static VkExtent2D _vkExtent {};
 static uint32_t _allocatedImageCount = 0;
+
+// VkQueue -> family of every queue a device was created with (FG-LINUX-VK-OVERLAY-PRESENT-QUEUE.md).
+static MenuOverlayVkPolicy::QueueFamilyTable<VkQueue> _queueFamilies;
 
 static void SetVkObjectName(VkDevice device, VkInstance instance, VkObjectType objectType, uint64_t objectHandle,
                             const char* name)
@@ -531,6 +539,62 @@ void MenuOverlayVk::DestroyVulkanObjects(bool shutdown)
     _vkCleanMutex.unlock();
 }
 
+static const char* SubmitQueueName(MenuOverlayVkPolicy::SubmitQueue choice)
+{
+    switch (choice)
+    {
+    case MenuOverlayVkPolicy::SubmitQueue::Overlay:
+        return "overlay queue";
+    case MenuOverlayVkPolicy::SubmitQueue::Present:
+        return "present queue";
+    default:
+        return "skip (menu not drawn)";
+    }
+}
+
+// Logged once per present queue / overlay queue pair, so a capture shows which queue the menu used.
+static void LogSubmitQueueOnce(VkQueue presentQueue, std::optional<uint32_t> presentFamily,
+                               MenuOverlayVkPolicy::SubmitQueue choice)
+{
+    static std::mutex mutex;
+    static std::set<std::pair<uint64_t, uint64_t>> logged;
+
+    const auto key = std::make_pair((uint64_t) presentQueue, (uint64_t) _ImVulkan_Info.Queue);
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (logged.size() >= 16 || !logged.insert(key).second)
+            return;
+    }
+
+    LOG_INFO("Menu overlay: present queue {:X} (family {}), overlay queue {:X} (family {}) -> {}", key.first,
+             presentFamily.has_value() ? std::to_string(*presentFamily) : std::string("unknown"), key.second,
+             _ImVulkan_Info.QueueFamily, SubmitQueueName(choice));
+}
+
+void MenuOverlayVk::RecordDeviceQueues(VkDevice device, const VkDeviceCreateInfo* pCreateInfo)
+{
+    if (device == VK_NULL_HANDLE || pCreateInfo == nullptr || pCreateInfo->pQueueCreateInfos == nullptr)
+        return;
+
+    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++)
+    {
+        const auto& info = pCreateInfo->pQueueCreateInfos[i];
+
+        // Queues created with flags can only be fetched through vkGetDeviceQueue2; they stay unknown (menu skipped).
+        if (info.flags != 0)
+            continue;
+
+        for (uint32_t q = 0; q < info.queueCount; q++)
+        {
+            VkQueue queue = VK_NULL_HANDLE;
+            vkGetDeviceQueue(device, info.queueFamilyIndex, q, &queue);
+            _queueFamilies.Record(queue, info.queueFamilyIndex);
+            LOG_DEBUG("Device {:X} queue {:X}: family {}, index {}", (uint64_t) device, (uint64_t) queue,
+                      info.queueFamilyIndex, q);
+        }
+    }
+}
+
 bool MenuOverlayVk::QueuePresent(VkQueue queue, VkPresentInfoKHR* pPresentInfo)
 {
     LOG_FUNC();
@@ -552,6 +616,28 @@ bool MenuOverlayVk::QueuePresent(VkQueue queue, VkPresentInfoKHR* pPresentInfo)
                   (UINT64) pPresentInfo->pSwapchains[0], (UINT64) _vkSwapchain, imageIndex);
         return true;
     }
+
+    // Submit only on the queue vkd3d-proton / DXVK is presenting on (they hold its lock during the present), or on our
+    // own queue when they are the same. Another queue of theirs is driven by their own threads.
+    const auto presentFamily = _queueFamilies.Find(queue);
+    const auto submitChoice =
+        MenuOverlayVkPolicy::SubmitQueueFor(queue, presentFamily, _ImVulkan_Info.Queue, _ImVulkan_Info.QueueFamily);
+    LogSubmitQueueOnce(queue, presentFamily, submitChoice);
+
+    if (submitChoice == MenuOverlayVkPolicy::SubmitQueue::Skip)
+        return true;
+
+    if (!MenuOverlayVkPolicy::WaitSemaphoreCountSupported(pPresentInfo->waitSemaphoreCount))
+    {
+        static std::atomic<bool> warned { false };
+        if (!warned.exchange(true))
+            LOG_WARN("Present waits on {} semaphores, more than {}; menu not drawn", pPresentInfo->waitSemaphoreCount,
+                     MenuOverlayVkPolicy::MaxWaitSemaphores);
+        return true;
+    }
+
+    const VkQueue submitQueue =
+        submitChoice == MenuOverlayVkPolicy::SubmitQueue::Present ? queue : _ImVulkan_Info.Queue;
 
     // std::lock_guard<std::mutex> lock(_vkPresentMutex);
     LOG_DEBUG("rendering menu, swapchain count: {0}", pPresentInfo->swapchainCount);
@@ -615,7 +701,9 @@ bool MenuOverlayVk::QueuePresent(VkQueue queue, VkPresentInfoKHR* pPresentInfo)
 
                 // Submit queue and semaphores
                 LOG_DEBUG("waitSemaphoreCount: {0}", pPresentInfo->waitSemaphoreCount);
-                VkPipelineStageFlags waitStages[8] = { VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT };
+                VkPipelineStageFlags waitStages[MenuOverlayVkPolicy::MaxWaitSemaphores] {};
+                for (uint32_t i = 0; i < pPresentInfo->waitSemaphoreCount; i++)
+                    waitStages[i] = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
 
                 VkSubmitInfo submit_info = {};
                 submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -627,7 +715,7 @@ bool MenuOverlayVk::QueuePresent(VkQueue queue, VkPresentInfoKHR* pPresentInfo)
                 submit_info.signalSemaphoreCount = 1;
                 submit_info.pSignalSemaphores = &_ImVulkan_Semaphores[semaphoreIndex];
 
-                auto qResult = vkQueueSubmit(_ImVulkan_Info.Queue, 1, &submit_info, fd->Fence);
+                auto qResult = vkQueueSubmit(submitQueue, 1, &submit_info, fd->Fence);
                 if (qResult != VK_SUCCESS)
                 {
                     LOG_ERROR("vkQueueSubmit error: {0:X}", (UINT) qResult);
