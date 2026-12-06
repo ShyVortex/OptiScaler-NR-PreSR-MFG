@@ -1,0 +1,96 @@
+﻿#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <optional>
+#include <thread>
+#include <vector>
+
+#include "../OptiScaler/menu/MenuOverlayVkPolicy.h"
+
+// Vulkan menu overlay: submit queue (FG-LINUX-VK-OVERLAY-PRESENT-QUEUE.md, ShyVortex/DLSS-Unlocked#77).
+//
+// The overlay always submitted on graphics family 0 / queue 0, whatever queue the present came in on. vkd3d-proton
+// drives each VkQueue from its own thread and holds only the present queue's lock during vkQueuePresentKHR, so a submit
+// to queue 0 raced with vkd3d-proton (Witcher 3 + DLSS-G: Xid 69 + Xid 32, device lost at startup).
+//
+// 1. SubmitQueueFor: same queue -> Overlay; same family -> Present; other or unknown family -> Skip; null -> Skip.
+// 2. WaitSemaphoreCountSupported: 0..8.
+// 3. QueueFamilyTable: record / find, unknown queue, null queue ignored, overwrite, concurrent use.
+
+using namespace MenuOverlayVkPolicy;
+
+using Q = uint64_t;
+
+static int g_checks = 0;
+#define CHECK(x)                                                                                                       \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        assert(x);                                                                                                     \
+        ++g_checks;                                                                                                    \
+    } while (0)
+
+static void TestSubmitQueueFor()
+{
+    const Q overlay = 0x100;
+    const uint32_t family = 0;
+
+    CHECK(SubmitQueueFor<Q>(overlay, std::nullopt, overlay, family) == SubmitQueue::Overlay);
+    CHECK(SubmitQueueFor<Q>(overlay, 0u, overlay, family) == SubmitQueue::Overlay);
+    CHECK(SubmitQueueFor<Q>(0x200, 0u, overlay, family) == SubmitQueue::Present);
+    CHECK(SubmitQueueFor<Q>(0x200, 2u, overlay, family) == SubmitQueue::Skip);
+    CHECK(SubmitQueueFor<Q>(0x200, std::nullopt, overlay, family) == SubmitQueue::Skip);
+    CHECK(SubmitQueueFor<Q>(0, 0u, overlay, family) == SubmitQueue::Skip);
+    // Never the overlay's queue for a present on another queue, whatever the family.
+    for (uint32_t f = 0; f < 4; ++f)
+        CHECK(SubmitQueueFor<Q>(0x300, f, overlay, family) != SubmitQueue::Overlay);
+    std::puts("PASS 1: SubmitQueueFor");
+}
+
+static void TestWaitCount()
+{
+    CHECK(WaitSemaphoreCountSupported(0));
+    CHECK(WaitSemaphoreCountSupported(1));
+    CHECK(WaitSemaphoreCountSupported(MaxWaitSemaphores));
+    CHECK(!WaitSemaphoreCountSupported(MaxWaitSemaphores + 1));
+    std::puts("PASS 2: WaitSemaphoreCountSupported");
+}
+
+static void TestTable()
+{
+    QueueFamilyTable<Q> table;
+    CHECK(!table.Find(0x10).has_value());
+    table.Record(0x10, 0);
+    table.Record(0x20, 2);
+    table.Record(0, 5);
+    CHECK(table.Find(0x10) == std::optional<uint32_t>(0u));
+    CHECK(table.Find(0x20) == std::optional<uint32_t>(2u));
+    CHECK(!table.Find(0).has_value());
+    table.Record(0x20, 1);
+    CHECK(table.Find(0x20) == std::optional<uint32_t>(1u));
+
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t)
+        threads.emplace_back(
+            [&table, t]
+            {
+                for (Q i = 1; i <= 1000; ++i)
+                {
+                    table.Record(i * 16 + t, static_cast<uint32_t>(t));
+                    (void) table.Find(i * 16);
+                }
+            });
+    for (auto& th : threads)
+        th.join();
+    for (int t = 0; t < 4; ++t)
+        CHECK(table.Find(1000 * 16 + t) == std::optional<uint32_t>(static_cast<uint32_t>(t)));
+    std::puts("PASS 3: QueueFamilyTable");
+}
+
+int main()
+{
+    TestSubmitQueueFor();
+    TestWaitCount();
+    TestTable();
+    std::printf("All vk_overlay_present_queue tests passed (%d checks)\n", g_checks);
+    return 0;
+}
