@@ -594,6 +594,18 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
             if (realFunc)
                 return realFunc;
 
+            // auto / true keep the stub the RTX 20/30 unlocker was given (3c6fe874); an explicit false lets
+            // Streamline 2.14+ pace the generated frames itself (FG-LINUX-SL214-MFG-PACING.md).
+            if (!LinuxFlipConfigPolicy::StubWhenMissingInExternalMode(
+                    static_cast<const std::optional<bool>&>(Config::Instance()->LinuxFlipConfigStub)))
+            {
+                static std::atomic<bool> loggedNoStub { false };
+                if (!loggedNoStub.exchange(true))
+                    LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig unimplemented by driver; no stub in "
+                             "External FG mode ([NvApi] LinuxFlipConfigStub=false)");
+                return nullptr;
+            }
+
             LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig is unimplemented by driver; providing stub "
                      "returning NVAPI_OK");
             return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);

@@ -61,14 +61,21 @@ void TestWiring()
     const std::string ini = ReadSource("OptiScaler.ini");
     assert(!hooks.empty() && !cfgH.empty() && !cfgCpp.empty() && !ini.empty());
 
-    // Only the non-External Linux branch decides through the policy; the External branch keeps its own stub.
+    // The External branch decides only through StubWhenMissingInExternalMode, after the real function is returned;
+    // the non-External Linux branch decides through StubWhenMissing.
     const size_t qi = hooks.find("void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(");
     const size_t externalEnd = hooks.find("if (!o_NvAPI_QueryInterface)", qi);
     const size_t disableFm = hooks.find("FlipMetering is disabled", qi);
     const size_t policy = hooks.find("LinuxFlipConfigPolicy::StubWhenMissing(", qi);
     assert(qi != std::string::npos && externalEnd != std::string::npos && policy != std::string::npos);
     assert(policy > externalEnd && policy > disableFm);
-    assert(hooks.substr(qi, externalEnd - qi).find("LinuxFlipConfigPolicy") == std::string::npos);
+    const std::string external = hooks.substr(qi, externalEnd - qi);
+    const size_t extPolicy = external.find("LinuxFlipConfigPolicy::StubWhenMissingInExternalMode(");
+    assert(extPolicy != std::string::npos);
+    assert(external.find("LinuxFlipConfigPolicy::StubWhenMissing(") == std::string::npos);
+    const size_t realReturn = external.find("return realFunc;");
+    assert(realReturn != std::string::npos && realReturn < extPolicy);
+    assert(external.find("External FG mode ([NvApi] LinuxFlipConfigStub=false)", extPolicy) != std::string::npos);
     assert(hooks.find("FGDLSSGAmpereMfgUnlock.value_or_default()", policy) != std::string::npos);
 
     // The test switches and the SetReflexSync stub are gone.
