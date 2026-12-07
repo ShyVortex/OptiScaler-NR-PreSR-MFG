@@ -9,7 +9,7 @@
 //
 // OptiScaler's NVAPI_OK stub was added for the RTX 20/30 (dlssg_sm86) mod, whose 2X interpolation stayed disabled
 // without it (3c6fe874), so `auto` keeps it only while that mod is the unlocker. External FG mode has its own branch
-// and is not decided here.
+// (StubWhenMissingInExternalMode): there `auto` always keeps the stub, and only an explicit `false` drops it.
 
 #include <cstdint>
 #include <optional>
@@ -30,5 +30,11 @@ inline bool StubWhenMissing(std::optional<bool> configured, bool rtx2030ModUnloc
 
     return rtx2030ModUnlocker;
 }
+
+// External FG mode (the RTX 20/30 unlocker or another external proxy owns DLSS-G), when the real NVAPI has no
+// SetFlipConfig. `auto` and `true` keep the stub, as before; an explicit `false` withholds it, so Streamline 2.14+
+// paces the generated frames itself. Whether the RTX 20/30 mod still needs the stub there is what `false` tests
+// (PR ShyVortex/OptiScaler-NR-PreSR-MFG#54 review).
+inline bool StubWhenMissingInExternalMode(std::optional<bool> configured) { return configured.value_or(true); }
 
 } // namespace LinuxFlipConfigPolicy

@@ -42,6 +42,15 @@ void TestExplicit()
     std::puts("PASS 2: an explicit setting always wins");
 }
 
+void TestExternalMode()
+{
+    // External FG mode: auto keeps the stub the RTX 20/30 unlocker was given (3c6fe874); only false withholds it.
+    assert(StubWhenMissingInExternalMode(std::nullopt));
+    assert(StubWhenMissingInExternalMode(true));
+    assert(!StubWhenMissingInExternalMode(false));
+    std::puts("PASS 4: External FG mode keeps the stub unless it is explicitly turned off");
+}
+
 void TestId() { assert(kIdSetFlipConfig == 0xF3148C42u); }
 
 void TestWiring()
@@ -83,6 +92,7 @@ int main()
 {
     TestAutoDefault();
     TestExplicit();
+    TestExternalMode();
     TestId();
     TestWiring();
     std::puts("All Linux SetFlipConfig policy tests passed.");
