@@ -113,6 +113,10 @@ PFN_CreateCubinEx o_CreateCubinEx = nullptr;
 PFN_CreateCubinExV2 o_CreateCubinExV2 = nullptr;
 PFN_DestroyCubin o_DestroyCubin = nullptr;
 
+std::atomic<uint32_t> g_swapchainImageCount { 0 };
+std::atomic<bool> g_swapchainBoosted { false };
+std::atomic<int> g_activeDlssgGeneratedFrames { 0 };
+
 std::mutex g_retargetMutex;
 std::unordered_map<NVDX_ObjectHandle, std::vector<uint8_t>> g_retargetedCubins;
 
@@ -658,6 +662,25 @@ void* TryResolveInterface(unsigned int InterfaceId, PFN_NvApi_QueryInterface ori
     }
 
     return nullptr;
+}
+
+void NoteActiveDlssgGeneratedFrames(int generatedFrames)
+{
+    g_activeDlssgGeneratedFrames.store(generatedFrames > 0 ? generatedFrames : 0, std::memory_order_relaxed);
+}
+
+int GetActiveDlssgGeneratedFrames() { return g_activeDlssgGeneratedFrames.load(std::memory_order_relaxed); }
+
+void NoteLinuxSwapchainImages(uint32_t imageCount, bool boosted)
+{
+    g_swapchainImageCount.store(imageCount, std::memory_order_relaxed);
+    g_swapchainBoosted.store(boosted, std::memory_order_relaxed);
+}
+
+void GetLinuxSwapchainStatus(uint32_t& outImageCount, bool& outBoosted)
+{
+    outImageCount = g_swapchainImageCount.load(std::memory_order_relaxed);
+    outBoosted = g_swapchainBoosted.load(std::memory_order_relaxed);
 }
 
 } // namespace NvApiCuModuleBridge

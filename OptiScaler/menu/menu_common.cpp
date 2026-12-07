@@ -13,6 +13,7 @@
 #include <framegen/xefg/XeMfgLoader.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
 #include <nvapi/NvApiHooks.h>
+#include <nvapi/NvApiCuModuleBridge.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -6915,6 +6916,32 @@ void MenuCommon::RenderFramerateSettings(RenderMenuContext& ctx)
             }
 
             ImGui::EndDisabled();
+        }
+
+        if (state.externalFrameGeneration && state.isRunningOnLinux)
+        {
+            ImGui::Spacing();
+            bool swapchainBoost = config->FGDLSSGLinuxSwapchainBoost.value_or_default();
+            if (ImGui::Checkbox("MFG Swapchain Boost (Live)##linux_sc_boost", &swapchainBoost))
+            {
+                config->FGDLSSGLinuxSwapchainBoost = swapchainBoost;
+            }
+            ShowHelpMarker("Auto-scales Vulkan swapchain images to match the active MFG multiplier\n"
+                           "(FG off/2X: 3, 3X: 4, 4X: 5, 5X: 6, 6X: 7) and rebuilds live without restarting.\n"
+                           "Click Save INI to keep your choice across launches.");
+
+            uint32_t scImages = 0;
+            bool scBoosted = false;
+            NvApiCuModuleBridge::GetLinuxSwapchainStatus(scImages, scBoosted);
+            const int activeGen = NvApiCuModuleBridge::GetActiveDlssgGeneratedFrames();
+            if (scImages > 0)
+            {
+                ImGui::SameLine(0.0f, 10.0f);
+                if (activeGen > 0)
+                    ImGui::TextDisabled("(%u imgs, %dX %s)", scImages, activeGen + 1, scBoosted ? "boosted" : "stock");
+                else
+                    ImGui::TextDisabled("(%u imgs, %s)", scImages, scBoosted ? "boosted" : "stock");
+            }
         }
     }
 }
