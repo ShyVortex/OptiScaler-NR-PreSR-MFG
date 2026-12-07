@@ -22,8 +22,8 @@
 
 #include <detours/detours.h>
 #include <misc/IdentifyGpu.h>
-#include <nvapi/NvApiCuModuleBridge.h>
-#include <nvapi/NvApiCuModulePolicy.h>
+#include <hooks/LinuxMfgSwapchainPolicy.h>
+#include <hooks/LinuxMfgSwapchainState.h>
 
 #include <cctype>
 #include <unordered_map>
@@ -103,16 +103,17 @@ static uint32_t ComputeDesiredLinuxSwapchainImages(uint32_t gameRequestedMinImag
                                                    uint32_t surfaceMaxImages, bool& outWantBoost, int& outActiveGen)
 {
     const auto& env = GetLinuxMfgSwapchainEnv();
-    const bool boostEnabled = Config::Instance()->FGDLSSGLinuxSwapchainBoost.value_or_default();
+    const bool boostEnabled = LinuxMfgSwapchainPolicy::BoostAllowedByConfig(
+        Config::Instance()->FGDLSSGLinuxSwapchainBoost.value_for_config());
     outWantBoost = !env.envDisabled && (boostEnabled || env.hasImageCountOverride);
-    outActiveGen = NvApiCuModuleBridge::GetActiveDlssgGeneratedFrames();
+    outActiveGen = LinuxMfgSwapchainState::GetActiveDlssgGeneratedFrames();
 
     if (!outWantBoost)
         return gameRequestedMinImages;
 
     const char* envVal = env.hasImageCountOverride ? env.imageCountOverride.c_str() : nullptr;
-    return NvApiCuModulePolicy::ResolveLinuxMfgSwapchainImageCount(outActiveGen, gameRequestedMinImages,
-                                                                   surfaceMinImages, surfaceMaxImages, envVal);
+    return LinuxMfgSwapchainPolicy::ResolveImageCount(outActiveGen, gameRequestedMinImages, surfaceMinImages,
+                                                      surfaceMaxImages, envVal);
 }
 
 PFN_vkCreateDevice o_vkCreateDevice = nullptr;
@@ -405,7 +406,7 @@ static void hkvkDestroyDevice(VkDevice device, const VkAllocationCallbacks* pAll
             if (_linuxMfgSwapchainState.swapchainDevice == device)
             {
                 _linuxMfgSwapchainState = {};
-                NvApiCuModuleBridge::NoteLinuxSwapchainImages(0, false);
+                LinuxMfgSwapchainState::NoteSwapchainImages(0, false);
             }
         }
     }
@@ -478,8 +479,8 @@ static VkResult hkvkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPres
                 const uint32_t desired = ComputeDesiredLinuxSwapchainImages(
                     st.gameRequestedMinImages, st.surfaceMinImages, st.surfaceMaxImages, wantBoost, activeGen);
 
-                if (NvApiCuModulePolicy::ShouldTriggerLiveSwapchainRebuild(st.actualImages, desired,
-                                                                           st.lastRequestedMinImages, st.driverSettled))
+                if (LinuxMfgSwapchainPolicy::ShouldTriggerLiveRebuild(st.actualImages, desired,
+                                                                      st.lastRequestedMinImages, st.driverSettled))
                 {
                     if (desired != st.pendingDesiredImages)
                     {
@@ -640,7 +641,7 @@ static VkResult hkvkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreateI
             st.pendingStableFrames = 0;
         }
 
-        NvApiCuModuleBridge::NoteLinuxSwapchainImages(
+        LinuxMfgSwapchainState::NoteSwapchainImages(
             actualImages, boostActive || (wantBoost && actualImages > gameRequestedMinImages));
     }
 

@@ -605,6 +605,8 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="nvapi\fakenvapi.h" />
     <ClInclude Include="proxies\FfxApi_Proxy.h" />
     <ClInclude Include="hooks\D3D11_Hooks.h" />
+    <ClInclude Include="hooks\LinuxMfgSwapchainPolicy.h" />
+    <ClInclude Include="hooks\LinuxMfgSwapchainState.h" />
     <ClInclude Include="hooks\Vulkan_Hooks.h" />
     <ClInclude Include="nvapi\NvApiCuModuleBridge.h" />
     <ClInclude Include="nvapi\NvApiCuModulePolicy.h" />

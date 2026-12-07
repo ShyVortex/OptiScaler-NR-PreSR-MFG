@@ -722,8 +722,8 @@ class Config
     CustomOptional<std::string, NoDefault> FGDLSSGAmpereMfgRrMode;       // Off (default) / Mixed / Performance
     CustomOptional<bool> FGDLSSGAmpereMfgDebugHud { false };             // mod's in-game HUD
     CustomOptional<std::string, NoDefault> FGDLSSGAmpereMfgToggleOfficialKey; // INT8 <-> FP16 key; unset = none
-    // Linux External FG: auto-scale Vulkan swapchain minImageCount to match active MFG multiplier (live rebuild).
-    CustomOptional<bool> FGDLSSGLinuxSwapchainBoost { true };
+    // Linux External FG: opt-in live scaling of Vulkan swapchain minImageCount to match active MFG multiplier.
+    CustomOptional<bool> FGDLSSGLinuxSwapchainBoost { false };
     // Linux / vkd3d-proton D3D12 CuModule bridge for DLSS-G (FG-LINUX-DLSSG-CUMODULE-BRIDGE.md). auto = on; false
     // turns off both the CuModule functions and the Cubin retarget wrapper. Read when the game queries NVAPI: restart.
     CustomOptional<bool> FGDLSSGLinuxCuModuleBridge { true };

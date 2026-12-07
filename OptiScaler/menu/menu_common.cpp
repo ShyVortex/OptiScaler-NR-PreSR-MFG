@@ -13,7 +13,7 @@
 #include <framegen/xefg/XeMfgLoader.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
 #include <nvapi/NvApiHooks.h>
-#include <nvapi/NvApiCuModuleBridge.h>
+#include <hooks/LinuxMfgSwapchainState.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -6926,14 +6926,14 @@ void MenuCommon::RenderFramerateSettings(RenderMenuContext& ctx)
             {
                 config->FGDLSSGLinuxSwapchainBoost = swapchainBoost;
             }
-            ShowHelpMarker("Auto-scales Vulkan swapchain images to match the active MFG multiplier\n"
+            ShowHelpMarker("Opt-in (default off): scales Vulkan swapchain images to match the active MFG multiplier\n"
                            "(FG off/2X: 3, 3X: 4, 4X: 5, 5X: 6, 6X: 7) and rebuilds live without restarting.\n"
                            "Click Save INI to keep your choice across launches.");
 
             uint32_t scImages = 0;
             bool scBoosted = false;
-            NvApiCuModuleBridge::GetLinuxSwapchainStatus(scImages, scBoosted);
-            const int activeGen = NvApiCuModuleBridge::GetActiveDlssgGeneratedFrames();
+            LinuxMfgSwapchainState::GetSwapchainStatus(scImages, scBoosted);
+            const int activeGen = LinuxMfgSwapchainState::GetActiveDlssgGeneratedFrames();
             if (scImages > 0)
             {
                 ImGui::SameLine(0.0f, 10.0f);

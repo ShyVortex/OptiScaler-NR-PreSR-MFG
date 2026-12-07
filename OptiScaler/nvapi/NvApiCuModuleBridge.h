@@ -59,12 +59,4 @@ struct CreateCubinShaderParamsV2
 // or nullptr if the caller should proceed with normal NVAPI dispatch.
 void* TryResolveInterface(unsigned int InterfaceId, PFN_NvApi_QueryInterface origQueryInterface);
 
-// Active DLSS-G generated frame count (1 = 2X .. 5 = 6X, 0 = FG inactive) reported from NGX evaluate/release.
-void NoteActiveDlssgGeneratedFrames(int generatedFrames);
-int GetActiveDlssgGeneratedFrames();
-
-// Linux External MFG Vulkan swapchain image count telemetry (updated by Vulkan_Hooks).
-void NoteLinuxSwapchainImages(uint32_t imageCount, bool boosted);
-void GetLinuxSwapchainStatus(uint32_t& outImageCount, bool& outBoosted);
-
 } // namespace NvApiCuModuleBridge
