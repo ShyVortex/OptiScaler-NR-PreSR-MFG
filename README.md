@@ -86,7 +86,8 @@ Transforms game visuals using neural reconstruction models to enhance lighting, 
 - **Self-Healing Diagnostics**: If an unsupported resolution or missing guide buffer is encountered, the in-game overlay reports the exact cause and provides a one-click *"Switch to Pre-SR"* repair button.
 
 ### 2. ⚡ Turing & Ampere (SM75/SM86) Multi-Frame Generation
-Unlocks Multi-Frame Generation on GeForce RTX 20 series, GTX 16 series, and RTX 30 series GPUs.
+Unlocks Multi-Frame Generation on GeForce RTX 20 series and RTX 30 series GPUs.
+GTX 16 and GTX 10 cards are not supported: they have no Tensor Cores, so DLSS (and DLSS FG) cannot run on them. They can use XeMFG or OptiFG instead (see the [Hardware Matrix](#hardware-matrix)).
 - **Powered by `sdli1995` v0.4.0 Modular Architecture**: Integrates `backend/sm86_backend.dll`, `kernels/fg_kernels.dll`, `runtime/nvngx_dlssg.dll`, and `version.dll`.
 - **Up to 6X Frame Generation (5 Generated Frames)**: Generates up to 5 interpolated frames per real render frame for ultra-high refresh rate monitors.
 - **UI Recomposition Presets**:
@@ -131,7 +132,9 @@ Integrates `ItsAdeline`'s `NVSmooth30` driver-level frame generation unlocker fo
 | **GeForce RTX 50 Series** (Blackwell) | ✅ Native FP8 / Quality | ✅ Up to 6X (Native / Ada Unlock) | ✅ Native | ✅ DLSS / XeSS / FSR |
 | **GeForce RTX 40 Series** (Ada Lovelace) | ✅ Native FP8 / Quality | ✅ Up to 6X (Built-in Ada MFG Unlock) | ✅ Native | ✅ DLSS / XeSS / FSR |
 | **GeForce RTX 30 Series** (Ampere) | ✅ Native FP8 / Quality | ✅ Up to 6X (SM86 Mod or XeMFG) | ✅ NVSmooth30 | ✅ DLSS / XeSS / FSR |
-| **GeForce RTX 20 / GTX 16** (Turing) | ✅ Supported (Quality/FP8) | ✅ Up to 6X (SM75 Mod or XeMFG) | ❌ Not Supported | ✅ DLSS / XeSS / FSR |
+| **GeForce RTX 20 Series** (Turing) | ✅ Supported (Quality/FP8) | ✅ Up to 6X (SM75 Mod or XeMFG) | ❌ Not Supported | ✅ DLSS / XeSS / FSR |
+| **GeForce GTX 16 Series** (Turing, no Tensor Cores) | ❌ Requires Tensor Cores | ⚠️ Up to 6X via XeMFG (untested on these cards); OptiFG 2X as fallback | ❌ Not Supported | ✅ XeSS / FSR (no DLSS) |
+| **GeForce GTX 10 Series** (Pascal) | ❌ Requires Tensor Cores | ⚠️ Up to 6X via XeMFG (untested on these cards); OptiFG 2X as fallback | ❌ Not Supported | ✅ XeSS / FSR (no DLSS) |
 | **AMD Radeon RX 5000–7000 / 9000** | ❌ Requires Tensor Cores | ✅ Up to 6X (Universal XeMFG) | ❌ Not Supported | ✅ FSR / XeSS |
 | **Intel Arc A-Series & B-Series** | ❌ Requires Tensor Cores | ✅ Up to 6X (Universal XeMFG) | ❌ Not Supported | ✅ XeSS / FSR |
 

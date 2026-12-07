@@ -507,17 +507,47 @@ bool ModelVk::Impl::Evaluate(VkCommandBuffer cmdBuffer, const VkImageInfo& colou
     bool clampFailed = false;
     uint32_t clampSlots[2] = { UINT32_MAX, UINT32_MAX };
     NVSDK_NGX_Result evaluated = NVSDK_NGX_Result_Success;
-    for (unsigned int pass = 0; pass < passes; ++pass)
+    unsigned int reapplied = 0;
+    for (unsigned int pass = 0; pass < passes;)
     {
-        Transition(cmdBuffer, *input, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        Transition(cmdBuffer, *answer, VK_IMAGE_LAYOUT_GENERAL);
-        auto inputResource = WrapImage(input->info, true);
-        auto answerResource = WrapImage(answer->info, true);
-        evaluated = EvaluateModel(cmdBuffer, pass, &inputResource, depth, motion, &answerResource, workWidth,
-                                  workHeight, guides, depthInverted, mvX, mvY, cfg);
-        if (evaluated != NVSDK_NGX_Result_Success)
-            break;
-        if (pass + 1 < passes)
+        if (const auto run = pass == 0 ? 0 : Profiles::ReapplyRun(cfg, pass, passes))
+        {
+            // Upstream wilsjo2 4016cd4b. input and answer are the last model pass's input and answer; write the
+            // other ping-pong image.
+            ImageVk* target = answer == &state.output ? &state.scratch : &state.output;
+            Transition(cmdBuffer, *input, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            Transition(cmdBuffer, *answer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            Transition(cmdBuffer, *target, VK_IMAGE_LAYOUT_GENERAL);
+            DlssNrConstants reapply {};
+            reapply.Mode = DlssNrMode_Reapply;
+            reapply.WhitePoint = float(run) * Profiles::ReapplyGain(cfg);
+            reapply.Width = workWidth;
+            reapply.Height = workHeight;
+            if (!state.pass->Dispatch(cmdBuffer, reapply, workWidth, workHeight, input->info.ImageView,
+                                      answer->info.ImageView, VK_NULL_HANDLE, VK_NULL_HANDLE, target->info.ImageView,
+                                      VK_NULL_HANDLE))
+            {
+                LOG_WARN("DLSS-NR Vulkan: the re-apply dispatch failed; using the last model answer");
+                break;
+            }
+            answer = target;
+            reapplied += run;
+            pass += run;
+        }
+        else
+        {
+            Transition(cmdBuffer, *input, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            Transition(cmdBuffer, *answer, VK_IMAGE_LAYOUT_GENERAL);
+            auto inputResource = WrapImage(input->info, true);
+            auto answerResource = WrapImage(answer->info, true);
+            evaluated = EvaluateModel(cmdBuffer, pass, &inputResource, depth, motion, &answerResource, workWidth,
+                                      workHeight, guides, depthInverted, mvX, mvY, cfg);
+            if (evaluated != NVSDK_NGX_Result_Success)
+                break;
+            ++pass;
+        }
+        // The next model pass reads the clamped answer; a following re-apply reads this pass's input instead.
+        if (pass < passes && !Profiles::PassReapplies(cfg, pass))
         {
             Transition(cmdBuffer, *answer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             Transition(cmdBuffer, state.passClamp, VK_IMAGE_LAYOUT_GENERAL);
@@ -528,7 +558,8 @@ bool ModelVk::Impl::Evaluate(VkCommandBuffer cmdBuffer, const VkImageInfo& colou
             if (!state.pass->Dispatch(cmdBuffer, clamp, workWidth, workHeight, answer->info.ImageView, VK_NULL_HANDLE,
                                       VK_NULL_HANDLE, VK_NULL_HANDLE, state.passClamp.info.ImageView, VK_NULL_HANDLE,
                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, false, &clampSlots[pass % 2]))
+                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, false,
+                                      &clampSlots[answer == &state.output ? 0 : 1]))
             {
                 clampFailed = true;
                 break; // Resolve the last valid answer and reset skipped histories next frame.
@@ -540,6 +571,12 @@ bool ModelVk::Impl::Evaluate(VkCommandBuffer cmdBuffer, const VkImageInfo& colou
 
     state.reset = clampFailed;
     state.frames++;
+    if (reapplied != state.loggedReapplied)
+    {
+        state.loggedReapplied = reapplied;
+        LOG_INFO("DLSS-NR Vulkan model passes: configured {}, {} re-applied (gain {:.3f})", passes, reapplied,
+                 Profiles::ReapplyGain(cfg));
+    }
 
     if (evaluated != NVSDK_NGX_Result_Success)
     {

@@ -1012,6 +1012,12 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="shaders\dlssnr\precompile\dlssnr_denoise_first_Shader.h" />
     <None Include="shaders\dlssnr\precompile\dlssnr_denoise_first.hlsl" />
     <None Include="shaders\dlssnr\precompile\dlssnr_denoise_first_Shader.cso" />
+    <ClInclude Include="shaders\dlssnr\precompile\dlssnr_reapply_Shader.h" />
+    <ClInclude Include="shaders\dlssnr\precompile\dlssnr_reapply_Shader_Vk.h" />
+    <None Include="shaders\dlssnr\precompile\dlssnr_reapply.hlsl" />
+    <None Include="shaders\dlssnr\precompile\dlssnr_reapply_Shader.cso" />
+    <None Include="shaders\dlssnr\precompile\dlssnr_reapply_Shader_Vk.spv" />
+    <None Include="shaders\dlssnr\precompile\build_reapply.bat" />
     <ClCompile Include="shaders\dlssnr\DlssNr_Dx12_Enlarge.cpp" />
     <ClCompile Include="shaders\dlssnr\DlssNr_Dx12_Evaluate.cpp" />
     <ClCompile Include="shaders\dlssnr\DlssNr_Dx12_FinishedCompose.cpp" />

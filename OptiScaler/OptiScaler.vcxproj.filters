@@ -1821,6 +1821,12 @@
     <ClInclude Include="shaders\dlssnr\precompile\dlssnr_denoise_first_Shader.h"><Filter>Header Files</Filter></ClInclude>
     <None Include="shaders\dlssnr\precompile\dlssnr_denoise_first.hlsl"><Filter>Source Files</Filter></None>
     <None Include="shaders\dlssnr\precompile\dlssnr_denoise_first_Shader.cso" />
+    <ClInclude Include="shaders\dlssnr\precompile\dlssnr_reapply_Shader.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="shaders\dlssnr\precompile\dlssnr_reapply_Shader_Vk.h"><Filter>Header Files</Filter></ClInclude>
+    <None Include="shaders\dlssnr\precompile\dlssnr_reapply.hlsl"><Filter>Source Files</Filter></None>
+    <None Include="shaders\dlssnr\precompile\dlssnr_reapply_Shader.cso" />
+    <None Include="shaders\dlssnr\precompile\dlssnr_reapply_Shader_Vk.spv" />
+    <None Include="shaders\dlssnr\precompile\build_reapply.bat" />
     <ClCompile Include="shaders\dlssnr\DlssNr_Dx12_Enlarge.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="shaders\dlssnr\DlssNr_Dx12_Evaluate.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="shaders\dlssnr\DlssNr_Dx12_FinishedCompose.cpp"><Filter>Source Files</Filter></ClCompile>

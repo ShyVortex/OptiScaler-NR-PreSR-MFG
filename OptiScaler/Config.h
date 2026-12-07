@@ -336,8 +336,12 @@ class Config
         CustomOptional<uint32_t, NoDefault> preset, style;
         CustomOptional<float, NoDefault> intensity, structure, tone, skin;
         CustomOptional<bool, NoDefault> autoMask;
+        // Skip the model on this pass and repeat the last model pass's change (upstream wilsjo2 4016cd4b).
+        CustomOptional<bool, NoDefault> reapply;
     };
     NrPassOverrides DlssNrPassOverrides[29]; // Existing Pass2..Pass30 INI keys remain unchanged.
+    // Gain of each re-applied pass: out = saturate(out_m + r*gain*(out_m - in_m)) for r re-applied passes.
+    CustomOptional<float> DlssNrReapplyGain { 0.81f };
 
     // Composition strengths are separate from model creation settings.
     CustomOptional<float> DlssNrTransferStrength { 1.0f };

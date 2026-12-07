@@ -72,6 +72,10 @@ Not proven yet: pre3 logs the present queue against the overlay's queue so the n
   - otherwise → the menu is not drawn on that present. Another queue is never touched.
 - Every wait semaphore gets a stage mask; more than 8 skips the draw.
 - The present queue, its family and the overlay queue are logged once per pair.
+- With the one-owner rule from `FG-VK-OVERLAY-TWO-DEVICE-DEVICE-LOST.md`
+  ([PR #52](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/pull/52)), `QueuePresent` records the owner's
+  present time before the queue checks: a present skipped for an unknown queue family still counts as the owner being
+  alive, so a smaller swapchain on the other device does not take the overlay over.
 - Unchanged: the one-off font upload submit in `CreateVulkanObjects` (swapchain creation hook) and the DX overlay.
 
 ## 6. Test Verification
