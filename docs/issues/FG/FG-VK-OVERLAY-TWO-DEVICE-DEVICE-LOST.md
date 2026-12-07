@@ -181,6 +181,11 @@ owner has not presented for a second; only a smaller foreign swapchain with a li
 are logged (`Taking over the overlay with swapchain ... owner stale: ...` / `Ignoring swapchain ...`), so a report
 shows which branch ran.
 
+Limit: the stale check runs only when the other device creates a swapchain, because taking the overlay over needs that
+swapchain's create info. If the other device's swapchain was refused once and is never recreated, the menu does not
+move after the owner stops presenting; it moves at that device's next `vkCreateSwapchainKHR`. Unlike the DX overlay
+(`MenuWindowOwnerPolicy`), there is no per-present release.
+
 ## 6. Tests
 
 - `tests/vk_overlay_owner_unit.cpp` - truth table for `ShouldTakeOver`, including the stale cases
