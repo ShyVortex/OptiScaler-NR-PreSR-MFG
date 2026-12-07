@@ -25,6 +25,24 @@ constexpr bool ShouldDraw(Handle presentedSwapchain, Handle overlaySwapchain, ui
     return overlaySwapchain != Handle {} && presentedSwapchain == overlaySwapchain && imageIndex < imageCount;
 }
 
+// With the Dx11wDx12 bridge there are swapchains on two devices (DXVK and vkd3d-proton). The overlay keeps
+// one owner; a foreign (other-device) swapchain may take over if it is at least as large as the current one.
+// A smaller foreign swapchain takes over too once the owner has not presented for a while: if the owner's
+// swapchain or device goes away, the overlay would otherwise stay on a swapchain that never presents again and
+// the menu would be gone for the rest of the session. The DX overlay releases its window the same way
+// (MenuWindowOwnerPolicy, 1 s; docs/issues/FG/FG-MENU-SECONDARY-WINDOW-WNDPROC-RECURSION.md).
+constexpr bool ShouldTakeOver(bool hasObjects, bool sameDevice, uint64_t candidateArea, uint64_t overlayArea,
+                              bool ownerStale = false)
+{
+    if (!hasObjects || sameDevice)
+        return true;
+
+    if (candidateArea >= overlayArea)
+        return true;
+
+    return ownerStale;
+}
+
 struct Extent
 {
     uint32_t width = 0;

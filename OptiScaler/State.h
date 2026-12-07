@@ -338,7 +338,11 @@ class State
     // never wrapped (no Dx11wDx12 bridge, no XeFG, no borderless quirk; FG-LINUX-VK-OVERLAY-RESIZE-FREEZE.md).
     static inline thread_local bool vulkanCreatingSC = false;
     bool creatingD3DDevice = false;
-    bool vulkanSkipHooks = false;
+    // Per thread: ScopedSkipVulkanHooks guards this thread's own device/surface/swapchain creation. As a
+    // process-wide flag, the getGpuInfo worker's D3D12 capability probe held it while the game thread
+    // created its first Vulkan device, so HookDevice() was skipped and MenuOverlayVk never hooked
+    // vkCreateSwapchainKHR/vkQueuePresentKHR (no menu, no FPS overlay on Proton/DXVK).
+    static inline thread_local bool vulkanSkipHooks = false;
     VkInstance VulkanInstance = nullptr;
 
     // Framegraph

@@ -11,6 +11,8 @@
 
 #include "MenuOverlayVkPolicy.h"
 
+#include <chrono>
+
 // Vulkan overlay code adopted from here:
 // https://gist.github.com/mem99/0ec31ca302927457f86b1d6756aaa8c4
 // Need to check resize & recreate fixes
@@ -18,8 +20,12 @@
 static bool _isInited = false;
 
 static bool _vulkanObjectsCreated = false;
-static std::mutex _vkCleanMutex;
-static std::mutex _vkPresentMutex;
+// One lock for all Vulkan overlay state. With the Dx11wDx12 bridge on Proton there are two Vulkan devices
+// (DXVK's hidden real11 swapchain, recreated every present, and vkd3d-proton's fg12); each creates and
+// presents swapchains from its own thread, while the render pass, framebuffers, extent and the single ImGui
+// Vulkan backend below are shared. Unsynchronised rebuilds draw one swapchain's framebuffer with another's
+// extent -> Xid 13 (WIDTH CT Violation) -> VK_ERROR_DEVICE_LOST.
+static std::recursive_mutex _vkObjectsMutex {};
 
 // imgui stuff
 struct ImGui_ImplVulkan_InitInfo _ImVulkan_Info = {};
@@ -32,8 +38,13 @@ static ULONG64 _frameCount;
 // The swapchain the framebuffers belong to, its image size, and how many per-image entries are allocated
 // (FG-LINUX-VK-OVERLAY-RESIZE-FREEZE.md).
 static VkSwapchainKHR _vkSwapchain = VK_NULL_HANDLE;
+static VkDevice _vkDevice = VK_NULL_HANDLE;
 static VkExtent2D _vkExtent {};
 static uint32_t _allocatedImageCount = 0;
+
+// When the owner last drew its menu. A foreign device may take the overlay over with a smaller swapchain once the
+// owner has not presented for a while (owner release, like MenuWindowOwnerPolicy for the DX overlay).
+static std::chrono::steady_clock::time_point _vkLastOwnerPresent {};
 
 static void SetVkObjectName(VkDevice device, VkInstance instance, VkObjectType objectType, uint64_t objectHandle,
                             const char* name)
@@ -453,6 +464,9 @@ static void CreateVulkanObjects(VkDevice device, VkPhysicalDevice pd, VkInstance
 
     _vkSwapchain = *pSwapchain;
     _vkExtent = pCreateInfo->imageExtent;
+    _vkDevice = device;
+    // A fresh owner is not stale: it draws on its next present.
+    _vkLastOwnerPresent = std::chrono::steady_clock::now();
 
     _vulkanObjectsCreated = true;
     State::Instance().menuOverlayIsVulkan = true;
@@ -468,7 +482,7 @@ void MenuOverlayVk::DestroyVulkanObjects(bool shutdown)
     if (!shutdown)
         LOG_FUNC();
 
-    _vkCleanMutex.lock();
+    std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);
 
     auto result = vkDeviceWaitIdle(_ImVulkan_Info.Device);
     if (result != VK_SUCCESS && !shutdown)
@@ -526,14 +540,15 @@ void MenuOverlayVk::DestroyVulkanObjects(bool shutdown)
 
     _ImVulkan_Info = {};
     _vkSwapchain = VK_NULL_HANDLE;
+    _vkDevice = VK_NULL_HANDLE;
     _vkExtent = {};
-
-    _vkCleanMutex.unlock();
 }
 
 bool MenuOverlayVk::QueuePresent(VkQueue queue, VkPresentInfoKHR* pPresentInfo)
 {
     LOG_FUNC();
+
+    std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);
 
     if (!_vulkanObjectsCreated)
         return true;
@@ -553,7 +568,9 @@ bool MenuOverlayVk::QueuePresent(VkQueue queue, VkPresentInfoKHR* pPresentInfo)
         return true;
     }
 
-    // std::lock_guard<std::mutex> lock(_vkPresentMutex);
+    // The owner is alive: its ownership is only released after a second without a present.
+    _vkLastOwnerPresent = std::chrono::steady_clock::now();
+
     LOG_DEBUG("rendering menu, swapchain count: {0}", pPresentInfo->swapchainCount);
 
     ImGuiIO& io = ImGui::GetIO();
@@ -653,6 +670,40 @@ void MenuOverlayVk::CreateSwapchain(VkDevice device, VkPhysicalDevice pd, VkInst
                                     const VkAllocationCallbacks* pAllocator, VkSwapchainKHR* pSwapchain)
 {
     LOG_FUNC();
+
+    std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);
+
+    // The overlay owns one swapchain at a time. With the Dx11wDx12 bridge the other device recreates its own
+    // swapchain constantly (DXVK's hidden real11 one is 1x1 and out of date every present); re-targeting the
+    // single overlay to it would draw the menu into a 1-pixel image and rebuild the whole ImGui Vulkan backend
+    // every frame. Another device may take the overlay over with a swapchain at least as large as the current one,
+    // or with a smaller one once the owner has not presented for a second: an owner whose swapchain or device went
+    // away must release the overlay, or the menu is gone for the rest of the session.
+    if (_vulkanObjectsCreated && _vkDevice != VK_NULL_HANDLE && pCreateInfo != nullptr &&
+        *pSwapchain != VK_NULL_HANDLE && device != _vkDevice)
+    {
+        const auto overlayArea = (uint64_t) _vkExtent.width * (uint64_t) _vkExtent.height;
+        const auto candidateArea =
+            (uint64_t) pCreateInfo->imageExtent.width * (uint64_t) pCreateInfo->imageExtent.height;
+
+        const bool ownerStale =
+            _vkLastOwnerPresent.time_since_epoch().count() == 0 ||
+            (std::chrono::steady_clock::now() - _vkLastOwnerPresent) > std::chrono::milliseconds(1000);
+
+        if (!MenuOverlayVkPolicy::ShouldTakeOver(_vulkanObjectsCreated, device == _vkDevice, candidateArea, overlayArea,
+                                                 ownerStale))
+        {
+            LOG_TRACE("Ignoring swapchain {:X} on device {:X} ({}x{} < {}x{} on device {:X}, owner stale: {})",
+                      (UINT64) *pSwapchain, (UINT64) device, pCreateInfo->imageExtent.width,
+                      pCreateInfo->imageExtent.height, _vkExtent.width, _vkExtent.height, (UINT64) _vkDevice,
+                      ownerStale);
+            return;
+        }
+
+        LOG_DEBUG("Taking over the overlay with swapchain {:X} on device {:X} ({}x{}, owner stale: {})",
+                  (UINT64) *pSwapchain, (UINT64) device, pCreateInfo->imageExtent.width,
+                  pCreateInfo->imageExtent.height, ownerStale);
+    }
 
     if (MenuOverlayBase::Handle() != hwnd)
     {
