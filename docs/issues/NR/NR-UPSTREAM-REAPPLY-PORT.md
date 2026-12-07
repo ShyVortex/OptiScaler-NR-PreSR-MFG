@@ -7,7 +7,7 @@
 - **Upstream commit**: `4016cd4b` (wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass, 2026-11-17, on
   `codex/release-v0.10.2`); `fbe0009f` (v0.10.2) only batches the barriers around the dispatch.
 - **Branch**: `merge-upstream`, v0.10.9-pre1
-- **Status**: ported; unit tests pass; in-game check pending.
+- **Status**: ported; unit tests pass; verified in game on DX12 (The Last of Us Part II, Windows, v0.10.9-pre1).
 
 ## Goal
 Step 2 of the port of upstream's NR work up to v0.10.2 (step 1, the small fixes, merged through
@@ -93,17 +93,20 @@ These are upstream's numbers. They were not re-measured here.
 - Still passing: `nr_ini_keys_unit`, `nr_halo_dx12_unit`, `nr_motion_scale_unit`, `nr_finished_picture_gate_unit`,
   `nr_driver_gate_unit`, `nr_game_native_unit`, `nr_model_preset_menu_unit`, `menu_width_unit`.
 
-## In-Game Check (pending)
-1. Any DX12 game with OptiScaler's NR: set Model passes = 2, pick Pass 2 in "Edit pass", tick "Re-apply previous
-   change".
-   - Expected: the log shows `configured 2, effective 2 (1 re-applied, gain 0.810)`.
-   - Expected: NR's GPU time is close to one pass, not two.
-   - Expected: the picture looks like a stronger single pass.
-2. Move "Re-apply gain" between 0 and 2.
-   - Expected: no model rebuild or history reset in the log.
-   - Expected: 0 looks like one pass.
-3. Untick it.
-   - Expected: pass 2 builds its model again and the log shows `0 re-applied`.
-4. Vulkan (Linux, a native Vulkan game) if one is at hand: same steps.
-   - Expected: the log line `DLSS-NR Vulkan model passes: configured 2, 1 re-applied`.
-   - Expected: no device loss when ticking or unticking.
+## In-Game Check
+The Last of Us Part II on Windows (maintainer's machine), v0.10.9-pre1 (`50dd6aa`), DX12, Pre-SR at 1512x848 to
+2560x1440, direct compatibility runtime.
+
+1. Model passes = 2, pass 2 set to "Re-apply previous change": **confirmed**.
+   - The log switched from `configured 2, effective 2 (0 re-applied, gain 0.810)` to `(1 re-applied, gain 0.810)`,
+     three times in the session.
+   - Ticking it created no NGX feature (no `feature created` line), as intended.
+   - Performance rose clearly and the picture looked close to one model pass (maintainer's report).
+2. "Re-apply gain" between 0 and 2: not reported separately; the session stayed at the default 0.81.
+3. Unticking it: **confirmed**. Each time the log has `DLSS-NR: feature created at 1512x848` (pass 2's model built
+   again), then `0 re-applied`.
+   - In that same frame the log has `PrepareDlssNrInput DLSS-NR pre-SR input dispatch failed in pipeline` once or
+     twice, and OptiScaler falls back to the original colour for that frame. It follows every NR model creation in
+     this session, including the first one at startup and the switch from 1 to 2 passes, so it is not caused by
+     re-apply.
+4. Vulkan: not tested (no native Vulkan game at hand). Covered by the unit tests only.
