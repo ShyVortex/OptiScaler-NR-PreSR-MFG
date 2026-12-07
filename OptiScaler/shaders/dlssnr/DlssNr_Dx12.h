@@ -68,6 +68,7 @@ class DlssNr_Dx12 : public Shader_Dx12, public DlssNr_Common
     ID3D12PipelineState* _spatialPipelineState = nullptr;
     ID3D12PipelineState* _spatialGuidesPipelineState = nullptr;
     ID3D12PipelineState* _denoiseFirstPipelineState = nullptr;
+    ID3D12PipelineState* _reapplyPipelineState = nullptr; // dlssnr_reapply.hlsl, DlssNrMode_Reapply
 
     // Caller holds the owner and state locks. All NR compute shaders share this descriptor layout.
     bool DispatchCompute(ID3D12GraphicsCommandList* cmd, const DlssNrConstants& constants,

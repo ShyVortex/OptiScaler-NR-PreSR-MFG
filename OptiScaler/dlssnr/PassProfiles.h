@@ -36,4 +36,26 @@ inline ModelSettings PassSettings(const Config& cfg, unsigned int pass)
     result.skinStructure = bounded(result.skinStructure, -1.0f, -1.0f);
     return result;
 }
+
+// A re-applying pass skips the model and repeats the last model pass's change; pass 1 always runs it.
+inline bool PassReapplies(const Config& cfg, unsigned int pass)
+{
+    return pass > 0 && pass <= std::size(cfg.DlssNrPassOverrides) &&
+           cfg.DlssNrPassOverrides[pass - 1].reapply.value_or(false);
+}
+
+inline float ReapplyGain(const Config& cfg)
+{
+    const float gain = cfg.DlssNrReapplyGain.value_or_default();
+    return std::isfinite(gain) ? std::clamp(gain, 0.0f, 2.0f) : 0.81f;
+}
+
+// Consecutive re-applying passes from `pass` (inclusive) up to `end` (exclusive).
+inline unsigned int ReapplyRun(const Config& cfg, unsigned int pass, unsigned int end)
+{
+    unsigned int run = 0;
+    while (pass + run < end && PassReapplies(cfg, pass + run))
+        ++run;
+    return run;
+}
 } // namespace DlssNr::Profiles

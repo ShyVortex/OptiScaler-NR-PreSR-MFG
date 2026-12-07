@@ -9,6 +9,7 @@
 #include "precompile/dlssnr_spatial_Shader.h"
 #include "precompile/dlssnr_spatial_guides_Shader.h"
 #include "precompile/dlssnr_denoise_first_Shader.h"
+#include "precompile/dlssnr_reapply_Shader.h"
 #include <dlssnr/DlssNr_OwnNr.h>
 
 namespace
@@ -157,7 +158,16 @@ bool DlssNr_Dx12::DispatchPass(ID3D12GraphicsCommandList* InCmdList, const DlssN
 {
     std::lock_guard ownersLock(nrOwnersMutex);
     std::lock_guard stateLock(_state->mutex);
-    return DispatchCompute(InCmdList, InConstants, _pipelineState, InSource, InModel, InOriginal, InMotion, InPrevEdit,
+    auto* pipeline = _pipelineState;
+    if (InConstants.Mode == DlssNrMode_Reapply)
+    {
+        // Its own blob, so the main dlssnr.hlsl blob stays byte-identical (upstream wilsjo2 4016cd4b).
+        if (!_reapplyPipelineState && _init)
+            CreateComputePipeline(_device, &_reapplyPipelineState, dlssnr_reapply_cso, sizeof(dlssnr_reapply_cso),
+                                  nullptr);
+        pipeline = _reapplyPipelineState;
+    }
+    return DispatchCompute(InCmdList, InConstants, pipeline, InSource, InModel, InOriginal, InMotion, InPrevEdit,
                            OutTarget, OutKeep, immutableSlot);
 }
 
@@ -357,6 +367,8 @@ DlssNr_Dx12::~DlssNr_Dx12()
         heap.ReleaseHeaps();
     if (_finishedColorPipelineState)
         _finishedColorPipelineState->Release();
+    if (_reapplyPipelineState)
+        _reapplyPipelineState->Release();
     for (auto& buffer : _constantBuffers)
     {
         if (buffer != nullptr)

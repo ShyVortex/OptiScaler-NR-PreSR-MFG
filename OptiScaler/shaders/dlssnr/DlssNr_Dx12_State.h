@@ -552,6 +552,7 @@ struct DlssNr_Dx12::State
     bool warnedSuper = false;
     unsigned int loggedConfigured = 0;
     unsigned int loggedEffective = 0;
+    unsigned int loggedReapplied = 0;
     unsigned int lastSuper = 0;
     unsigned long long lastSplitLog = 0;
     unsigned lastFinishedMode = 0;

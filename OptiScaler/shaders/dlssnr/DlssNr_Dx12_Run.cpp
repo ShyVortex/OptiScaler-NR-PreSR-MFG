@@ -419,22 +419,28 @@ auto DlssNr_Dx12::State::Run(ID3D12GraphicsCommandList* cmdList, ID3D12Resource*
     // Count only a contiguous set of ready, separate feature histories. A failed extra creation never
     // falls back to reusing the main feature: that tells one temporal model several frames elapsed in
     // one game frame and makes its history fight the later layers.
+    // A re-applying pass needs no feature: it repeats the last model pass's change in one dispatch.
     unsigned int effectivePasses = 1;
+    unsigned int reappliedPasses = 0;
     if (nr.passScratch != nullptr)
     {
         for (unsigned int pass = 1; pass < requestedPasses; ++pass)
         {
-            if (!nr.models[pass].Ready(frame.SubmissionEpoch))
+            const bool reapply = DlssNr::Profiles::PassReapplies(cfg, pass);
+            if (!reapply && !nr.models[pass].Ready(frame.SubmissionEpoch))
                 break;
             ++effectivePasses;
+            reappliedPasses += reapply ? 1u : 0u;
         }
     }
 
-    if (loggedConfigured != requestedPasses || loggedEffective != effectivePasses)
+    if (loggedConfigured != requestedPasses || loggedEffective != effectivePasses || loggedReapplied != reappliedPasses)
     {
         loggedConfigured = requestedPasses;
         loggedEffective = effectivePasses;
-        LOG_INFO("DLSS-NR model passes: configured {}, effective {}", requestedPasses, effectivePasses);
+        loggedReapplied = reappliedPasses;
+        LOG_INFO("DLSS-NR model passes: configured {}, effective {} ({} re-applied, gain {:.3f})", requestedPasses,
+                 effectivePasses, reappliedPasses, DlssNr::Profiles::ReapplyGain(cfg));
     }
 
     // Keep the encoded base immutable; ping-pong model outputs and compose the final delta once.
@@ -489,41 +495,69 @@ auto DlssNr_Dx12::State::Run(ID3D12GraphicsCommandList* cmdList, ID3D12Resource*
     modelFrame.mvScaleX = spatial ? 1.0f : frame.MvScaleX * mvToWorkX;
     modelFrame.mvScaleY = spatial ? 1.0f : frame.MvScaleY * mvToWorkY;
 
-    for (unsigned int pass = 0; pass < effectivePasses && result == NVSDK_NGX_Result_Success; ++pass)
+    for (unsigned int pass = 0; pass < effectivePasses && result == NVSDK_NGX_Result_Success;)
     {
-        MakeModelWritable(passOutput);
-        bool evaluated = false;
-        modelFrame.color = passInput;
-        modelFrame.output = passOutput;
-        result = static_cast<int>(nr.models[pass].Run(cmdList, device, modelFrame, PassSettings(cfg, pass),
-                                                      frame.SubmissionEpoch, &evaluated));
-        if (evaluatedModel && evaluated)
-            *evaluatedModel = true;
-        modelRunning = evaluated && result == NVSDK_NGX_Result_Success;
-        if (!evaluated || result != NVSDK_NGX_Result_Success)
-            break;
+        if (const auto run = pass == 0 ? 0 : DlssNr::Profiles::ReapplyRun(cfg, pass, effectivePasses))
+        {
+            // Upstream wilsjo2 4016cd4b. passInput and finalAnswer are the last model pass's input and answer, both
+            // still intact; the target is the other ping-pong texture, so the dispatch never writes what it reads.
+            auto* reapplied = finalAnswer == nr.output ? nr.passScratch : nr.output;
+            MakeModelWritable(reapplied);
+            DlssNrConstants reapply {};
+            reapply.Mode = DlssNrMode_Reapply;
+            reapply.WhitePoint = float(run) * DlssNr::Profiles::ReapplyGain(cfg);
+            reapply.Width = modelWidth;
+            reapply.Height = modelHeight;
+            if (!shader.DispatchPass(cmdList, reapply, passInput, finalAnswer, nullptr, nullptr, nullptr, reapplied,
+                                     nullptr))
+            {
+                ReportSkipOnce("the re-apply dispatch failed; using the last model answer");
+                effectivePasses = pass;
+                break;
+            }
+            finalAnswer = reapplied;
+            MakeModelReadable(finalAnswer);
+            pass += run;
+        }
+        else
+        {
+            MakeModelWritable(passOutput);
+            bool evaluated = false;
+            modelFrame.color = passInput;
+            modelFrame.output = passOutput;
+            result = static_cast<int>(nr.models[pass].Run(cmdList, device, modelFrame, PassSettings(cfg, pass),
+                                                          frame.SubmissionEpoch, &evaluated));
+            if (evaluatedModel && evaluated)
+                *evaluatedModel = true;
+            modelRunning = evaluated && result == NVSDK_NGX_Result_Success;
+            if (!evaluated || result != NVSDK_NGX_Result_Success)
+                break;
 
-        finalAnswer = passOutput;
-        MakeModelReadable(finalAnswer);
+            finalAnswer = passOutput;
+            MakeModelReadable(finalAnswer);
+            ++pass;
+        }
 
-        if (pass + 1 < effectivePasses)
+        // The next model pass reads the clamped answer; a following re-apply reads this pass's input instead.
+        if (pass < effectivePasses && !DlssNr::Profiles::PassReapplies(cfg, pass))
         {
             MakeModelWritable(nr.passClamp);
             DlssNrConstants clamp {};
             clamp.Mode = DlssNrMode_ClampProxy;
             clamp.Width = modelWidth;
             clamp.Height = modelHeight;
+            // One cached slot per source: re-applied passes break the old pass-parity alternation.
             if (!shader.DispatchPass(cmdList, clamp, finalAnswer, nullptr, nullptr, nullptr, nullptr, nr.passClamp,
-                                     nullptr, &clampSlots[pass % 2]))
+                                     nullptr, &clampSlots[finalAnswer == nr.output ? 0 : 1]))
             {
                 // Keep this frame's last valid answer; later histories skipped a frame.
                 clampFailed = true;
-                effectivePasses = pass + 1;
+                effectivePasses = pass;
                 break;
             }
             MakeModelReadable(nr.passClamp);
             passInput = nr.passClamp;
-            passOutput = passOutput == nr.output ? nr.passScratch : nr.output;
+            passOutput = finalAnswer == nr.output ? nr.passScratch : nr.output;
         }
     }
 

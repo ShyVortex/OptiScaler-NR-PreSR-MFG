@@ -50,8 +50,9 @@ class DlssNr_Vk : public Shader_Vk
 {
     // Worst finished-picture frame: one clean copy before the seam, two captured guides,
     // two colour conversions, then a copy and nine model/composition dispatches (including
-    // exposure and spatial packing). Clamp layers reuse their two immutable slots: 15 total.
-    static constexpr uint32_t kSlotsPerFrame = 16;
+    // exposure and spatial packing). Clamp layers reuse their two immutable slots: 15 total. Each run of
+    // re-applied passes takes one more (at most 15 in a 30-pass chain): 48 leaves headroom.
+    static constexpr uint32_t kSlotsPerFrame = 48;
     static constexpr uint32_t kFramesInFlight = 4;
     static constexpr uint32_t kSlots = kSlotsPerFrame * kFramesInFlight;
 
@@ -60,6 +61,7 @@ class DlssNr_Vk : public Shader_Vk
     VkPipeline _finishedPipeline = VK_NULL_HANDLE;
     VkPipeline _spatialPipeline = VK_NULL_HANDLE;
     VkPipeline _spatialGuidesPipeline = VK_NULL_HANDLE;
+    VkPipeline _reapplyPipeline = VK_NULL_HANDLE; // dlssnr_reapply.hlsl, DlssNrMode_Reapply
     VkImageLayout _intermediateLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VkDeviceSize _slotStride = 0; // sizeof(DlssNrConstants), rounded up to the device's alignment
