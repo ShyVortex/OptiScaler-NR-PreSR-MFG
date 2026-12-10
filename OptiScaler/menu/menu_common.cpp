@@ -11,6 +11,7 @@
 #include <misc/HagsPolicy.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
 #include <framegen/xefg/XeMfgLoader.h>
+#include <framegen/xefg/XeMfgOffPolicy.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
 #include <nvapi/NvApiHooks.h>
 
@@ -4455,7 +4456,13 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 liveMultiplier = config->XeMfgMaxFrames.value_or(3);
             }
 
-            if (liveMultiplier > 0)
+            if (xeActive && XeMfgLoader::IsSourceOptiScaler() && !config->FGEnabled.value_or_default())
+            {
+                ImGui::TextDisabled("In-Game Multiplier: Off (turned off below)");
+                ShowHelpMarker("Frame generation is off for this session. Move the multiplier slider to 1 or higher "
+                               "to turn it back on.");
+            }
+            else if (liveMultiplier > 0)
             {
                 if (isVulkan)
                 {
@@ -4487,21 +4494,34 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
             }
 
             // MaxInterpolatedFrames slider
-            int maxFrames = config->XeMfgMaxFrames.value_or(3);
-            const char* xeFrameLabels[] = { "1 (2X FG)", "2 (3X FG)", "3 (4X FG) [Default]", "4 (5X FG)", "5 (6X FG)" };
-            const char* currentLabel =
-                (maxFrames >= 1 && maxFrames <= 5) ? xeFrameLabels[maxFrames - 1] : xeFrameLabels[2];
-            if (ImGui::SliderInt("Max Interpolated Frames##xemfg", &maxFrames, 1, 5, currentLabel))
+            // With Source=OptiScaler the slider starts at "Off" (session only, XeMfgOffPolicy.h).
+            const bool ownsOnOff = xeActive && XeMfgLoader::IsSourceOptiScaler();
+            const int savedFrames = config->XeMfgMaxFrames.value_or(XeMfgOffPolicy::DefaultFrames);
+            int sliderFrames =
+                XeMfgOffPolicy::SliderValue(ownsOnOff, config->FGEnabled.value_or_default(), savedFrames);
+            const char* xeFrameLabels[] = { "Off",       "1 (2X FG)", "2 (3X FG)", "3 (4X FG) [Default]",
+                                            "4 (5X FG)", "5 (6X FG)" };
+            if (ImGui::SliderInt("Max Interpolated Frames##xemfg", &sliderFrames, XeMfgOffPolicy::SliderMin(ownsOnOff),
+                                 XeMfgOffPolicy::MaxFrames, xeFrameLabels[sliderFrames]))
             {
-                config->XeMfgMaxFrames = maxFrames;
-                config->FGXeFGInterpolationCount = maxFrames;
-                if (XeMfgLoader::IsEnabled())
-                    XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(maxFrames));
-                if (state.currentFG != nullptr && !state.currentFG->IsPassthrough())
-                    state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(maxFrames));
+                const auto change = XeMfgOffPolicy::OnSliderChange(ownsOnOff, sliderFrames, savedFrames);
+
+                if (ownsOnOff && config->FGEnabled.value_or_default() != change.fgEnabled)
+                {
+                    LOG_INFO("XeMFG: frame generation turned {} from the menu", change.fgEnabled ? "on" : "off");
+                    config->FGEnabled.set_volatile_value(change.fgEnabled);
+                }
+
+                config->XeMfgMaxFrames = change.savedFrames;
+                config->FGXeFGInterpolationCount = change.savedFrames;
+                if (change.setCeiling && XeMfgLoader::IsEnabled())
+                    XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(change.savedFrames));
+                if (change.requestCount && state.currentFG != nullptr && !state.currentFG->IsPassthrough())
+                    state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(change.savedFrames));
             }
             ShowHelpMarker("Number of interpolated frames generated per real rendered frame (allowed in XeFG and "
                            "advertised to Streamline).\n"
+                           "Off = no frame generation (Source=OptiScaler only; lasts until the game exits)\n"
                            "1 = 2X FG (1 interpolated frame)\n"
                            "2 = 3X FG (2 interpolated frames)\n"
                            "3 = 4X FG (3 interpolated frames, default)\n"
