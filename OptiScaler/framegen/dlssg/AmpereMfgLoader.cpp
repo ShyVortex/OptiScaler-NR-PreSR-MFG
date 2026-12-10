@@ -401,11 +401,11 @@ static std::string WithSdli043Keys(const std::string& ini, const Status& status)
     if (AmpereMfgSdli043::NormalizeRrMode(wanted.RrMode) != options.RrMode)
         LOG_WARN("AmpereMfgLoader: RR mode {} needs dlssg_sm86\\rr\\ (SR/RR add-on); writing Off", wanted.RrMode);
     const int optimized = cfg->FGDLSSGAmpereMfgOptimized.value_or(1);
-    if (AmpereMfgStatusText::FgKernelModeStallsFirstStart(options.FgKernelMode, optimized))
+    if (AmpereMfgStatusText::FgKernelModeStallsFirstStart(status, options.FgKernelMode, optimized))
         LOG_WARN(
             "AmpereMfgLoader: FG kernel mode Performance with Optimized {}: the mod's first DLSS-G feature of this "
             "session can stall the game 20-35 s (failed kernel launch, DLSS-G 0xBAD00002), then it recovers; "
-            "Quality avoids it",
+            "Quality or sdli1995 0.4.3-bugfix2 avoids it",
             AmpereMfgLoader::ValidOptimized(optimized));
     else if (!AmpereMfgStatusText::FgKernelModeApplies(optimized))
         LOG_INFO("AmpereMfgLoader: Optimized 0 (stock kernels): the mod ignores FG kernel mode {}",

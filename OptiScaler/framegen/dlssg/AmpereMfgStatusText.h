@@ -164,19 +164,54 @@ inline bool ModPinsDlssPreset(const AmpereMfgLoader::Status& status, const std::
 // Optimized=0 is the mod's "stock" tier: NVIDIA's own kernels, none of the mod's (section 7.4 of the 0.4.3 doc).
 inline bool FgKernelModeApplies(int optimized) { return AmpereMfgLoader::ValidOptimized(optimized) >= 1; }
 
+// The number of a "-bugfixN" suffix ("0.4.3-bugfix2" -> 2, "0.4.3-bugfix" -> 1); 0 without one or for any other
+// suffix ("0.3.5-5"). CompareModVersion ignores suffixes, so a fix shipped in a bugfix release is told apart here.
+inline int ModBugfixNumber(const std::string& version)
+{
+    constexpr const char* tag = "-bugfix";
+    const size_t pos = version.find(tag);
+    if (pos == std::string::npos)
+        return 0;
+    size_t i = pos + std::char_traits<char>::length(tag);
+    if (i == version.size())
+        return 1;
+    int number = 0;
+    for (; i < version.size(); ++i)
+    {
+        if (version[i] < '0' || version[i] > '9' || number > 9999)
+            return 0;
+        number = number * 10 + (version[i] - '0');
+    }
+    return number;
+}
+
+// sdli1995 0.4.3-bugfix2 fixed the first-start stall below (verified in-game, TLOU2 on Windows, section 8 of the
+// 0.4.3 doc). 0.4.3-bugfix is not known to have it and keeps the warning.
+inline bool FgKernelStallFixed(const AmpereMfgLoader::Status& status)
+{
+    if (status.Variant != AmpereMfgLoader::ModVariant::Sdli1995 || status.ModVersion.empty())
+        return false;
+    const int order = CompareModVersion(status.ModVersion, "0.4.3");
+    return order > 0 || (order == 0 && ModBugfixNumber(status.ModVersion) >= 2);
+}
+
 // sdli1995 0.4.3's Performance FG kernels fail one launch of the mod's accelerated
 // Kernel_DownsampleRGBAndEstimateUIFused on the first DLSS-G feature of a game session: DLSS-G returns 0xBAD00002 and
 // the game freezes or shows black for 20-35 s, then recovers. Reproduced with the mod alone, without OptiScaler
 // (section 7.3), with Optimized 1 and 2; Optimized 0 never runs that kernel (section 7.4). OptiScaler can only warn.
-inline bool FgKernelModeStallsFirstStart(const std::string& configuredMode, int optimized)
+// The version is the proxy's (dlssg_sm86.dll); the fix itself is in the mod's backend, which ships with it.
+inline bool FgKernelModeStallsFirstStart(const AmpereMfgLoader::Status& status, const std::string& configuredMode,
+                                         int optimized)
 {
-    return FgKernelModeApplies(optimized) && AmpereMfgSdli043::NormalizeFgKernelMode(configuredMode) == "Performance";
+    return !FgKernelStallFixed(status) && FgKernelModeApplies(optimized) &&
+           AmpereMfgSdli043::NormalizeFgKernelMode(configuredMode) == "Performance";
 }
 
 inline constexpr const char* FgKernelFirstStartStallText =
     "Performance: the first DLSS FG start of each game session can freeze the game or show black for 20-35 s, then "
-    "it recovers. This is the mod's own behaviour (it also happens without OptiScaler). Quality does not do it; "
-    "Optimized Kernels 0 does not either, but turns off all of the mod's acceleration.";
+    "it recovers. This is the mod's own behaviour (it also happens without OptiScaler), fixed in sdli1995 "
+    "0.4.3-bugfix2. Quality does not do it; Optimized Kernels 0 does not either, but turns off all of the mod's "
+    "acceleration.";
 
 inline constexpr const char* FgKernelModeIgnoredText =
     "FG Kernel Mode has no effect with Optimized Kernels 0 (stock kernels). Your choice is kept.";

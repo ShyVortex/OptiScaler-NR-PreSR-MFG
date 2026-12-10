@@ -296,10 +296,30 @@ compared offline; no game was run for this section.
 - `tests/sm86_packaging_pin_unit.cpp` (5/5) asserts the same version and hash in the script, the workflow and the
   add-on, the hash check before extraction, no `tags/` fetch, and the local-version guard.
 
-### 8.3 Open
+### 8.3 The stall is fixed in bugfix2 (maintainer, TLOU2 on Windows, RTX 3080 Ti Laptop, driver 621.47, 2026-12-10)
 
-- In game: FG Kernel Mode Performance with `Optimized` 1-3 on bugfix2. If the first DLSS-G start no longer stalls, the
-  stall warning (`FgKernelModeStallsFirstStart`) should skip bugfix2 and later releases. That needs a version check
-  that reads the suffix, because `CompareModVersion` treats bugfix2 as 0.4.3. If it still stalls, the warning stays.
+FG Kernel Mode Performance with `Optimized=3`: no stall at the first DLSS-G start. In the mod log of that session
+(pid 19076) the accelerated `Kernel_DownsampleRGBAndEstimateUIFused` (source RVA `0x693270`) is created at
+18:36:23.407 and launched with `rewritten:true`, status 0, 165 ms later. There is no `launch_failed` in the whole
+log, and no "falling back to Quality" record, so Performance really ran.
+
+The game folder still had the 0.4.3 proxy as `dlssg_sm86.dll` (log `version: 0.4.3`, SHA-256 `db33d7c1…`), with
+bugfix2's `version.dll` beside it unused, but the bugfix2 `backend\`, `kernels\` and `runtime\`. The fix is therefore
+in the backend. OptiScaler reads the version from the proxy, so that mixed install still showed the warning. The
+packaged layout ships both from the same release (bugfix2's `version.dll` staged as `dlssg_sm86.dll`).
+
+OptiScaler change (Task 3):
+
+- `AmpereMfgStatusText::ModBugfixNumber` reads the `-bugfixN` suffix (`-bugfix` = 1, other suffixes = 0).
+  `FgKernelStallFixed` is true for sdli1995 0.4.3-bugfix2 and later, and for 0.4.4+. 0.4.3-bugfix is not known to
+  carry the fix and keeps the warning.
+- `FgKernelModeStallsFirstStart(status, mode, optimized)` now takes the status. The menu's amber note, the `LOG_WARN`
+  and their tests all decide through it. The note and the INI comment say the stall is fixed in 0.4.3-bugfix2.
+- Test 11 in `tests/sdli1995_043_ini_unit.cpp` (11/11).
+
+### 8.4 Open
+
+- In game: with the bugfix2 proxy as `dlssg_sm86.dll`, check that the log says `Mod: sdli1995 v0.4.3-bugfix2`, and
+  that the amber note and the `LOG_WARN` are gone with Performance + `Optimized` 1-3.
 - Not yet run: the `Package Release` workflow and the add-on script with the new download path (no PowerShell here
   to check the script's syntax).
