@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <SysUtils.h>
+#include "XeMfgUiPolicy.h"
 #include <string>
 
 namespace XeMfgLoader
@@ -41,6 +42,12 @@ inline bool SrEnabledForSession() { return EnabledForSession() && IsSourceOptiSc
 inline bool AnyEnabledForSession() { return EnabledForSession(); }
 inline bool IsEnabled() { return EnabledForSession(); }
 bool Pending();
+
+// "Force UI Recomposition" with Source=OptiScaler (XeMfgUiPolicy.h). Sync runs on the game thread once per frame
+// (XeFG_Dx12::EvaluateState) and forces or restores HUDFix + XeFG UI composition only when the wanted state changes.
+XeMfgUiPolicy::Block UiRecompositionBlock();
+bool UiRecompositionForced();
+void SyncUiRecomposition();
 
 // The generated frame ceiling the patches unlocked, or 1 when unpatched/stock
 unsigned int UnlockedMax();

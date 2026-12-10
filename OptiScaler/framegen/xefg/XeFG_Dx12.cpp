@@ -1356,6 +1356,10 @@ void XeFG_Dx12::EvaluateState(ID3D12Device* device, FG_Constants& fgConstants)
 
     _infiniteDepth = static_cast<bool>(fgConstants.flags & FG_Flags::InfiniteDepth);
 
+    // XeMFG "Force UI Recomposition" (Source=OptiScaler): the swapchain interop is known here. A change sets fgChanged,
+    // which the branch below handles in this same call.
+    XeMfgLoader::SyncUiRecomposition();
+
     // If FG Enabled from menu
     if (Config::Instance()->FGEnabled.value_or_default())
     {

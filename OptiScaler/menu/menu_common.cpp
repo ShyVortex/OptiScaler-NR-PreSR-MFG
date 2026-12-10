@@ -4528,6 +4528,79 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                            "4 = 5X FG (4 interpolated frames)\n"
                            "5 = 6X FG (5 interpolated frames)");
 
+            // Force UI Recomposition (Source=OptiScaler, XeMfgUiPolicy.h). The menu only stores the setting: the
+            // game thread applies it in XeFG_Dx12::EvaluateState (rule §8: the menu never calls into XeFG).
+            if (XeMfgLoader::IsSourceOptiScaler())
+            {
+                const auto uiBlock = XeMfgLoader::UiRecompositionBlock();
+                const bool uiBlocked = xeActive && uiBlock != XeMfgUiPolicy::Block::None &&
+                                       uiBlock != XeMfgUiPolicy::Block::NotOptiScalerSource;
+                bool forceUi = config->XeMfgForceUiRecomposition.value_or_default();
+
+                ImGui::BeginDisabled(uiBlocked && !forceUi);
+                if (ImGui::Checkbox("Force UI Recomposition##xemfg", &forceUi))
+                    config->XeMfgForceUiRecomposition = forceUi;
+                ImGui::EndDisabled();
+                ShowHelpMarker("Keeps the HUD / UI out of frame interpolation, like DLSS-G preset B.\n"
+                               "HUDFix captures the picture before the UI is drawn (hudless), and XeFG\n"
+                               "draws the real UI from the game frame over every generated frame.\n"
+                               "Reduces UI flicker, most at low base framerates.\n\n"
+                               "Works only where HUDFix finds a hudless image in this game.\n"
+                               "HUDFix might cause crashes in some games.");
+
+                if (uiBlock == XeMfgUiPolicy::Block::HudfixDisabled && xeActive)
+                {
+                    StatusTextWrapped(menuScale, "Not available: HUDFix is disabled for this game.");
+                }
+                else if (uiBlock == XeMfgUiPolicy::Block::SwapchainInterop && xeActive)
+                {
+                    StatusTextWrapped(menuScale, "Not available: HUDFix does not run on DirectX 11 games.");
+                }
+                else if (forceUi && xeActive)
+                {
+                    ImGui::Indent();
+
+                    const bool usingHudless = state.currentFG != nullptr && state.currentFG->IsUsingHudlessAny();
+                    switch (XeMfgUiPolicy::Status(XeMfgLoader::UiRecompositionForced(), usingHudless))
+                    {
+                    case XeMfgUiPolicy::HudlessStatus::Captured:
+                        ImGui::TextColored(toneMapColor(ImVec4(0.2f, 0.9f, 0.2f, 1.0f)),
+                                           "Hudless: captured (UI recomposed)");
+                        break;
+                    case XeMfgUiPolicy::HudlessStatus::Searching:
+                        ImGui::TextColored(toneMapColor(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)),
+                                           "Hudless: not found yet (UI not recomposed)");
+                        ShowHelpMarker("HUDFix has not found a hudless image in this game yet.\n"
+                                       "Try a higher Limit or Extended below.");
+                        break;
+                    case XeMfgUiPolicy::HudlessStatus::Off:
+                        ImGui::TextDisabled("Hudless: starting");
+                        break;
+                    }
+
+                    ImGui::PushItemWidth(95.0f * menuScale);
+                    int hudFixLimit = config->FGHUDLimit.value_or_default();
+                    if (ImGui::InputInt("Limit##xemfg_hudfix", &hudFixLimit))
+                        config->FGHUDLimit = std::clamp(hudFixLimit, 1, 999);
+                    ImGui::PopItemWidth();
+                    ShowHelpMarker("Which matching picture HUDFix takes as hudless (1 = first).\n"
+                                   "Raise it if the UI still flickers; high values might cause crashes!");
+
+                    ImGui::SameLine(0.0f, 16.0f);
+                    auto hudExtended = config->FGHUDFixExtended.value_or_default();
+                    if (ImGui::Checkbox("Extended##xemfg_hudfix", &hudExtended))
+                        config->FGHUDFixExtended = hudExtended;
+                    ShowHelpMarker("Extended format checks for possible HUDless\nMight cause crashes and slowdowns!");
+
+                    ImGui::SameLine(0.0f, 16.0f);
+                    if (ImGui::Button("Res##xemfg_hudfix"))
+                        _showHudlessWindow = !_showHudlessWindow;
+                    ShowHelpMarker("Shows the captured hudless candidates.");
+
+                    ImGui::Unindent();
+                }
+            }
+
             bool fgDV = config->FGXeFGDebugView.value_or_default();
             if (ImGui::Checkbox("Debug Markers (Corners)##xemfg", &fgDV))
             {
