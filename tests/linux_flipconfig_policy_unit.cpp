@@ -26,11 +26,12 @@ std::string ReadSource(const char* path)
 
 void TestAutoDefault()
 {
-    // auto: no stub, so Streamline 2.14+ paces the generated frames itself (RTX 40 unlocker, plain DLSS-G).
+    // auto: no stub, so Streamline 2.14+ paces the generated frames itself (RTX 40 unlocker, RTX 20/30 mod at 3X+,
+    // plain DLSS-G), in and outside External FG mode.
     assert(!StubWhenMissing(std::nullopt, false));
-    // auto keeps the stub for the RTX 20/30 mod it was added for (3c6fe874).
+    // auto keeps the stub for the RTX 20/30 mod at native 2X, the case it was added for (3c6fe874).
     assert(StubWhenMissing(std::nullopt, true));
-    std::puts("PASS 1: auto withholds the stub unless the RTX 20/30 mod is the unlocker");
+    std::puts("PASS 1: auto withholds the stub unless the RTX 20/30 mod runs native 2X");
 }
 
 void TestExplicit()
@@ -40,6 +41,17 @@ void TestExplicit()
     assert(!StubWhenMissing(false, false));
     assert(!StubWhenMissing(false, true));
     std::puts("PASS 2: an explicit setting always wins");
+}
+
+void TestNative2X()
+{
+    assert(ModRunsNative2X(true, 1, false));
+    assert(!ModRunsNative2X(false, 1, false)); // no RTX 20/30 mod
+    assert(!ModRunsNative2X(true, 1, true));   // dynamic MFG goes past 2X
+    assert(!ModRunsNative2X(true, 3, false));  // 4X: interpolates without the stub (o-qn, sdli1995 0.4.3)
+    assert(!ModRunsNative2X(true, 5, false));
+    assert(!ModRunsNative2X(true, 0, false)); // 0 = the runtime's default ceiling, above 2X
+    std::puts("PASS 5: native 2X means the RTX 20/30 mod at AmpereMfgMaxFrames=1 without dynamic MFG");
 }
 
 void TestExternalMode()
@@ -100,6 +112,7 @@ int main()
     TestAutoDefault();
     TestExplicit();
     TestExternalMode();
+    TestNative2X();
     TestId();
     TestWiring();
     std::puts("All Linux SetFlipConfig policy tests passed.");
