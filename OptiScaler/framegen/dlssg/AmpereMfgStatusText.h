@@ -47,6 +47,17 @@ inline std::string HeadlineText(const AmpereMfgLoader::Status& status)
     }
 }
 
+// ImGui may break a wrapped line after '.' or '-', which split "v0.4.3-bugfix2" in the running headline. When the
+// headline does not fit the status width, the menu breaks it before the "(mod version)" part instead, so the version
+// stays on one line. Other text is returned unchanged.
+inline std::string BreakBeforeModName(const std::string& headline)
+{
+    const size_t pos = headline.rfind(" (");
+    if (pos == std::string::npos || headline.empty() || headline.back() != ')')
+        return headline;
+    return headline.substr(0, pos) + "\n" + headline.substr(pos + 1);
+}
+
 inline const char* MultiplierText(const AmpereMfgLoader::Status& status)
 {
     return status.LiveControlSupported
