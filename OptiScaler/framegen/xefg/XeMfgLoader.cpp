@@ -201,6 +201,8 @@ void SyncUiRecomposition()
     case XeMfgUiPolicy::Action::Force:
         config->FGHUDFix.set_volatile_value(true);
         config->FGXeFGUIComposition.set_volatile_value(true);
+        // HUDFix "Extended" crashed the game in testing (and nearly the system): never with forced recomposition.
+        config->FGHUDFixExtended.set_volatile_value(false);
         g_uiRecompositionForced.store(true, std::memory_order_relaxed);
         LOG_INFO("XeMFG: Force UI Recomposition on (HUDFix hudless capture + XeFG UI composition)");
         break;
@@ -209,6 +211,7 @@ void SyncUiRecomposition()
         // value_for_config() is the user's own value while a volatile one is set; both defaults are false.
         config->FGHUDFix.set_volatile_value(config->FGHUDFix.value_for_config().value_or(false));
         config->FGXeFGUIComposition.set_volatile_value(config->FGXeFGUIComposition.value_for_config().value_or(false));
+        config->FGHUDFixExtended.set_volatile_value(config->FGHUDFixExtended.value_for_config().value_or(false));
         g_uiRecompositionForced.store(false, std::memory_order_relaxed);
         LOG_INFO("XeMFG: Force UI Recomposition off (block reason {}), HUDFix={} UIComposition={}",
                  static_cast<int>(block), config->FGHUDFix.value_or_default(),

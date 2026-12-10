@@ -4636,7 +4636,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                         ImGui::TextColored(toneMapColor(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)),
                                            "Hudless: not found yet (UI not recomposed)");
                         ShowHelpMarker("HUDFix has not found a hudless image in this game yet.\n"
-                                       "Try a higher Limit or Extended below.");
+                                       "Try a higher Limit below.");
                         break;
                     case XeMfgUiPolicy::HudlessStatus::Off:
                         ImGui::TextDisabled("Hudless: starting");
@@ -4651,12 +4651,8 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     ShowHelpMarker("Which matching picture HUDFix takes as hudless (1 = first).\n"
                                    "Raise it if the UI still flickers; high values might cause crashes!");
 
-                    ImGui::SameLine(0.0f, 16.0f);
-                    auto hudExtended = config->FGHUDFixExtended.value_or_default();
-                    if (ImGui::Checkbox("Extended##xemfg_hudfix", &hudExtended))
-                        config->FGHUDFixExtended = hudExtended;
-                    ShowHelpMarker("Extended format checks for possible HUDless\nMight cause crashes and slowdowns!");
-
+                    // No "Extended" here: it crashed the game and nearly the whole system in testing, so forced
+                    // recomposition keeps it off (XeMfgLoader::SyncUiRecomposition).
                     ImGui::SameLine(0.0f, 16.0f);
                     if (ImGui::Button("Res##xemfg_hudfix"))
                         _showHudlessWindow = !_showHudlessWindow;

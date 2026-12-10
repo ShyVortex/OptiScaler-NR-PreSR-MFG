@@ -14,7 +14,8 @@
 // 3. Sync acts only on a change (Force once, Restore once), never every frame.
 // 4. Hudless status: Off, Searching (forced, nothing captured), Captured.
 // 5. Loader wiring: forced values are volatile, the restore takes the user's own value, a change resets the hudless
-//    capture like the OptiFG HUDFix checkbox, and the block uses the real interop and HUDFix-disable state.
+//    capture like the OptiFG HUDFix checkbox, HUDFix "Extended" is kept off while forced (it crashed in testing), and
+//    the block uses the real interop and HUDFix-disable state.
 // 6. XeFG_Dx12::EvaluateState runs the sync before the fgChanged branch; the menu only stores the setting.
 // 7. Config load/save and the INI entry use [XeMFG] ForceUIRecomposition.
 //
@@ -98,6 +99,8 @@ static void Test5LoaderWiring()
     assert(Has(loader, "config->FGXeFGUIComposition.value_for_config().value_or(false)"));
     assert(!Has(loader, "config->FGHUDFix = "));
     assert(!Has(loader, "config->FGXeFGUIComposition = "));
+    assert(Has(loader, "config->FGHUDFixExtended.set_volatile_value(false);"));
+    assert(Has(loader, "config->FGHUDFixExtended.value_for_config().value_or(false)"));
     assert(Has(loader, "state.clearCapturedHudlesses = true;"));
     assert(Has(loader, "config->FGDisableHUDFix.value_or_default()"));
     assert(Has(loader, "state.swapchainInteropApi != SwapchainInteropApi::None"));
@@ -117,6 +120,7 @@ static void Test6CallSites()
     const std::string menu = ReadFile("OptiScaler/menu/menu_common.cpp");
     assert(Has(menu, "config->XeMfgForceUiRecomposition = forceUi;"));
     assert(!Has(menu, "XeMfgLoader::SyncUiRecomposition()"));
+    assert(!Has(menu, "Extended##xemfg_hudfix"));
     std::printf("Test 6 PASS: game thread applies, menu only stores\n");
 }
 

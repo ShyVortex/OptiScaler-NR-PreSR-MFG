@@ -10,8 +10,9 @@
   Laptop GPU, driver 580.196.07; GCC 16.2.1, clang-format 23.1.5.
 - **Branch**: `feat/xemfg-optiscaler-source-controls`, commits `6a3c362d` (Off), `5e8dee34` (UI recomposition),
   `fd79ff63` (Dynamic MFG), `a71ef121` (test build v0.10.9-pre4).
-- **Status**: unit tests only. **Not yet verified in game.** Rules and CONTEXT are updated only after an in-game
-  confirmation (workflow rule §8).
+- **Status**: in-game check by the maintainer on v0.10.9-pre4 (section 7). Force UI Recomposition: partial
+  (flicker reduced, not gone). Dynamic MFG: works in the one game tested. HUDFix "Extended" removed from the
+  section after it crashed the game. Off: not reported on yet.
 
 All three features apply only while XeMFG runs this session with `Source=OptiScaler` (`FGInput::Upscaler`). With
 `Source=Game` the game owns the multiplier, its on/off switch and its hudless tags, and nothing changes there.
@@ -99,7 +100,10 @@ finds a hudless candidate.
 - Without a hudless image, XeFG keeps dispatching at Present without composition. Frame generation never stops
   because HUDFix found nothing.
 - The menu shows "Hudless: captured (UI recomposed)" or "Hudless: not found yet (UI not recomposed)", plus the
-  HUDFix Limit, Extended and the hudless candidate window ("Res").
+  HUDFix Limit and the hudless candidate window ("Res").
+- HUDFix "Extended" is **not** offered here and is forced off (volatile) while recomposition is forced; unchecking
+  restores the user's own `[OptiFG] HUDFixExtended`. In the pre4 test it crashed the game and nearly took the whole
+  system down with it (section 7).
 
 ### 5.3 Dynamic MFG (`XeMfgDynamicPolicy.h`, `[XeMFG] DynamicMFG`, `DynamicTargetFps`)
 
@@ -153,3 +157,22 @@ Regression sweep, 44 tests, all PASS:
    Note the game and the HUDFix Limit used.
 3. **Dynamic MFG**: the log shows `XeMFG Dynamic MFG:` lines; the multiplier settles and stays put in a steady
    scene. Check uncapped and with an OptiScaler FPS limit.
+
+## 7. In-Game Results (maintainer, v0.10.9-pre4, 2026-12-10)
+
+- **Force UI Recomposition**: HUDFix Limit 1 to 3 reduces UI flicker slightly; it does not remove it. Accepted as
+  a first step; improvements wait for user feedback.
+- **HUDFix "Extended"** (offered in pre4 under this section): crashed the game, and nearly the whole system.
+  Removed from the section and forced off while recomposition is forced.
+- **Dynamic MFG**: works in the one game tested.
+- **Off**: not reported on.
+
+### 7.1 Unrelated issues found during the test (not caused by these features; open)
+
+These were seen with Source=OptiScaler only. With Source=Game the earlier fixes hold
+(FG-FPS-LIMIT-XEMFG-PACING-AND-SYNC.md, FG-RTSS-XEFG-PACING-PROTECTION.md).
+
+1. **Display VBlank Sync (Extra Pacing)** loses a few FPS for no clear reason.
+2. **OptiScaler's own FPS limit** paces badly and the game stutters. The same limit set in RTSS does not stutter.
+
+Both need a separate investigation; nothing was changed for them here.
