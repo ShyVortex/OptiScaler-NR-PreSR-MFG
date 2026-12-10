@@ -30,6 +30,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# sdli1995 dlssg_for_sm86 release staged by -IncludeAmpereMfg; package_release.yml pins the same release and hash.
+# A bugfix release ships its fixed DLLs only in the release zip (the git tags keep the previous build's DLLs), so the
+# zip is the source and is checked against this SHA-256 (from the release notes) before it is extracted.
+$Sm86ModVersion = '0.4.3-bugfix2'
+$Sm86ReleaseSha256 = '032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860'
+
 $root = Split-Path -Parent $PSCommandPath
 $flavour = if ($IncludeDlssFrameGeneration) { '-with-dlss-fg' } else { '' }
 if ($IncludeAmpereMfg) { $flavour += '-with-sm86-mfg' }
@@ -325,23 +331,36 @@ if ($IncludeAmpereMfg) {
         $sm86Dll = "$sm86Src\version.dll"
     }
     if ($UpdateAmpereMfg -or (-not (Test-Path -LiteralPath $sm86Dll))) {
-        Write-Host "Acquiring verified SM75/SM86 0.4.3 runtime from sdli1995 repository..."
-        if (-not (Test-Path -LiteralPath $sm86Src)) {
-            New-Item -ItemType Directory -Force -Path $sm86Src | Out-Null
+        Write-Host "Acquiring verified SM75/SM86 $Sm86ModVersion runtime from the sdli1995 release zip..."
+        $sm86Work = Join-Path ([IO.Path]::GetTempPath()) ("dlssg-sm86-" + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $sm86Work | Out-Null
+        $sm86Zip = Join-Path $sm86Work "dlssg-release-$Sm86ModVersion-x64.zip"
+        $previousProgress = $ProgressPreference
+        # Windows PowerShell 5.1 slows a large Invoke-WebRequest download to a crawl while it draws progress.
+        $ProgressPreference = 'SilentlyContinue'
+        try {
+            Invoke-WebRequest -UseBasicParsing -OutFile $sm86Zip `
+                -Uri "https://github.com/sdli1995/dlssg_for_sm86/releases/download/$Sm86ModVersion/dlssg-release-$Sm86ModVersion-x64.zip"
+        } finally {
+            $ProgressPreference = $previousProgress
         }
-        if (-not (Test-Path -LiteralPath "$sm86Src\.git")) {
-            git init $sm86Src
-            git -C $sm86Src remote add origin https://github.com/sdli1995/dlssg_for_sm86.git
-        } else {
-            git -C $sm86Src remote set-url origin https://github.com/sdli1995/dlssg_for_sm86.git
+        $sm86ZipHash = (Get-FileHash -LiteralPath $sm86Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($sm86ZipHash -ne $Sm86ReleaseSha256) {
+            throw "SM75/SM86 $Sm86ModVersion release zip SHA-256 mismatch: expected $Sm86ReleaseSha256, got $sm86ZipHash"
         }
-        git -C $sm86Src fetch --depth 1 origin tags/0.4.3
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch pinned SM75/SM86 0.4.3 runtime from sdli1995 repository' }
-        git -C $sm86Src checkout --detach FETCH_HEAD
+        Write-Host "SM75/SM86 release zip verified: $sm86ZipHash"
+        $sm86Src = Join-Path $sm86Work 'extract'
+        & 7z x "-o$sm86Src" -y $sm86Zip | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7z extraction of the SM75/SM86 release failed with exit code $LASTEXITCODE" }
         $sm86Dll = "$sm86Src\version.dll"
     }
     if (-not (Test-Path -LiteralPath $sm86Dll)) {
         throw "Ampere/Turing SM86/SM75 binary not found at $sm86Dll"
+    }
+    # A local copy is not hash-checked: at least make sure it is the pinned release, not a leftover older build.
+    $sm86DllText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sm86Dll))
+    if (-not $sm86DllText.Contains($Sm86ModVersion)) {
+        throw "Ampere/Turing SM86/SM75 binary at $sm86Dll does not state version $Sm86ModVersion; use -UpdateAmpereMfg to fetch the pinned release"
     }
     $sm86DestDir = "$stage\OptiScaler\dlssg_sm86"
     New-Item -ItemType Directory -Force -Path $sm86DestDir | Out-Null
