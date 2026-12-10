@@ -2,6 +2,7 @@
 #include "XeFG_Dx12.h"
 #include "XeMfgLoader.h"
 #include "XeFGPacing.h"
+#include <Util.h>
 #include <hudfix/Hudfix_Dx12.h>
 #include <menu/menu_overlay_dx.h>
 #include <resource_tracking/ResTrack_dx12.h>
@@ -1240,6 +1241,62 @@ void XeFG_Dx12::RequestInterpolatedFrameCount(UINT interpolatedFrameCount)
     _pendingInterpolationCount.store(static_cast<int>(interpolatedFrameCount), std::memory_order_release);
 }
 
+// Refresh rate of the monitor the game window is on, re-read every 5 s (mode changes, window moved).
+double XeFG_Dx12::DisplayRefreshHz()
+{
+    const uint64_t now = GetTickCount64();
+    if (_refreshQueryMs != 0 && now - _refreshQueryMs < 5000)
+        return _refreshHz;
+
+    _refreshQueryMs = now;
+
+    const int hz = Util::GetActiveRefreshRate(_hwnd);
+    if (hz > 1)
+        _refreshHz = static_cast<double>(hz);
+
+    return _refreshHz;
+}
+
+// Dynamic MFG (XeMfgDynamicPolicy.h). Runs from Present, never from the menu (rule 8). A change goes through
+// SetInterpolatedFrameCount like a queued menu count: no Deactivate, the ceiling patch stays at the slider's value.
+void XeFG_Dx12::UpdateDynamicMfg()
+{
+    auto* config = Config::Instance();
+
+    if (!XeMfgLoader::DynamicForSession())
+    {
+        _dynamicMfg.Reset();
+        return;
+    }
+
+    const double capFps = FpsLimitSync::OutputCapFps(config->FramerateLimit.value_or_default(),
+                                                     State::Instance().externalFrameGeneration);
+    const float setting = config->XeMfgDynamicTargetFps.value_or_default();
+    const double refreshHz = setting > 0.0f ? 0.0 : DisplayRefreshHz();
+
+    XeMfgDynamicPolicy::Inputs in;
+    in.nowMs = static_cast<int64_t>(GetTickCount64());
+    in.active = IsActive() && !IsPaused() && !_passthrough && config->FGEnabled.value_or_default();
+    in.renderMs = XeFGPacing::RenderTimeMs();
+    in.targetFps = XeMfgDynamicPolicy::EffectiveTarget(setting, capFps, refreshHz);
+    in.capped = capFps > 0.0;
+    in.current = _framesToInterpolate;
+    in.maxFrames = config->XeMfgMaxFrames.value_or(XeMfgDynamicPolicy::MaxFrames);
+
+    const bool fromCap = capFps > 0.0 && in.targetFps == capFps;
+    XeMfgLoader::NoteDynamicTarget(in.targetFps, setting <= 0.0f && !fromCap, fromCap);
+
+    const int next = _dynamicMfg.Update(in);
+    if (next <= 0 || next == _framesToInterpolate)
+        return;
+
+    LOG_INFO("XeMFG Dynamic MFG: {} -> {} generated frames (render {:.2f} ms, output {:.1f} -> target {:.1f} fps{})",
+             _framesToInterpolate, next, in.renderMs, XeMfgDynamicPolicy::OutputFps(_framesToInterpolate, in.renderMs),
+             in.targetFps, _dynamicMfg.Probing() ? ", probe" : "");
+
+    SetInterpolatedFrameCount(static_cast<UINT>(next));
+}
+
 bool XeFG_Dx12::SetInterpolatedFrameCount(UINT interpolatedFrameCount)
 {
     LOG_INFO("XeFG SetInterpolatedFrameCount called with count: {}", interpolatedFrameCount);
@@ -1582,6 +1639,9 @@ bool XeFG_Dx12::Present()
     // (FG-FPS-LIMIT-XEMFG-PACING-AND-SYNC.md, section 4.1).
     XeFGPacing::SetOutputCapFps(FpsLimitSync::OutputCapFps(Config::Instance()->FramerateLimit.value_or_default(),
                                                            State::Instance().externalFrameGeneration));
+
+    // Dynamic MFG picks the count here, on the same thread and at the same point as a queued menu count.
+    UpdateDynamicMfg();
 
     if (_passthrough)
     {

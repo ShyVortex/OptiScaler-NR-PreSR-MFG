@@ -225,6 +225,28 @@ void SyncUiRecomposition()
     state.fgChanged = true;
 }
 
+static std::atomic<double> g_dynamicTarget { 0.0 };
+static std::atomic<bool> g_dynamicTargetFromRefresh { false };
+static std::atomic<bool> g_dynamicTargetFromCap { false };
+
+bool DynamicForSession()
+{
+    auto config = Config::Instance();
+    return config != nullptr && SrEnabledForSession() && !State::Instance().externalFrameGeneration &&
+           config->XeMfgDynamic.value_or_default();
+}
+
+void NoteDynamicTarget(double targetFps, bool fromRefreshRate, bool fromCap)
+{
+    g_dynamicTarget.store(targetFps, std::memory_order_relaxed);
+    g_dynamicTargetFromRefresh.store(fromRefreshRate, std::memory_order_relaxed);
+    g_dynamicTargetFromCap.store(fromCap, std::memory_order_relaxed);
+}
+
+double LastDynamicTarget() { return g_dynamicTarget.load(std::memory_order_relaxed); }
+bool LastDynamicTargetFromRefreshRate() { return g_dynamicTargetFromRefresh.load(std::memory_order_relaxed); }
+bool LastDynamicTargetFromCap() { return g_dynamicTargetFromCap.load(std::memory_order_relaxed); }
+
 bool Pending()
 {
     std::scoped_lock lock(g_mutex);

@@ -4496,6 +4496,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
             // MaxInterpolatedFrames slider
             // With Source=OptiScaler the slider starts at "Off" (session only, XeMfgOffPolicy.h).
             const bool ownsOnOff = xeActive && XeMfgLoader::IsSourceOptiScaler();
+            const bool dynamicOn = XeMfgLoader::DynamicForSession();
             const int savedFrames = config->XeMfgMaxFrames.value_or(XeMfgOffPolicy::DefaultFrames);
             int sliderFrames =
                 XeMfgOffPolicy::SliderValue(ownsOnOff, config->FGEnabled.value_or_default(), savedFrames);
@@ -4512,21 +4513,85 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     config->FGEnabled.set_volatile_value(change.fgEnabled);
                 }
 
+                // With Dynamic MFG the slider is only the ceiling: the present thread picks the count, and writing
+                // FGXeFGInterpolationCount here would make Dispatch apply the ceiling for a frame.
                 config->XeMfgMaxFrames = change.savedFrames;
-                config->FGXeFGInterpolationCount = change.savedFrames;
+                if (!dynamicOn)
+                    config->FGXeFGInterpolationCount = change.savedFrames;
                 if (change.setCeiling && XeMfgLoader::IsEnabled())
                     XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(change.savedFrames));
-                if (change.requestCount && state.currentFG != nullptr && !state.currentFG->IsPassthrough())
+                if (change.requestCount && !dynamicOn && state.currentFG != nullptr &&
+                    !state.currentFG->IsPassthrough())
                     state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(change.savedFrames));
             }
             ShowHelpMarker("Number of interpolated frames generated per real rendered frame (allowed in XeFG and "
                            "advertised to Streamline).\n"
+                           "With Dynamic MFG on, this is the most frames it may pick.\n"
                            "Off = no frame generation (Source=OptiScaler only; lasts until the game exits)\n"
                            "1 = 2X FG (1 interpolated frame)\n"
                            "2 = 3X FG (2 interpolated frames)\n"
                            "3 = 4X FG (3 interpolated frames, default)\n"
                            "4 = 5X FG (4 interpolated frames)\n"
                            "5 = 6X FG (5 interpolated frames)");
+
+            // Dynamic MFG (Source=OptiScaler, XeMfgDynamicPolicy.h). The menu only stores the settings: the count is
+            // chosen in XeFG_Dx12::Present on the game's present thread (rule §8).
+            if (XeMfgLoader::IsSourceOptiScaler())
+            {
+                bool dynamicMfg = config->XeMfgDynamic.value_or_default();
+                if (ImGui::Checkbox("Dynamic MFG##xemfg", &dynamicMfg))
+                {
+                    config->XeMfgDynamic = dynamicMfg;
+
+                    // Back to the slider's fixed count when turned off.
+                    if (!dynamicMfg)
+                    {
+                        const int fixedFrames = XeMfgOffPolicy::ClampFrames(savedFrames);
+                        config->FGXeFGInterpolationCount = fixedFrames;
+                        if (state.currentFG != nullptr && !state.currentFG->IsPassthrough())
+                            state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(fixedFrames));
+                    }
+                }
+                ShowHelpMarker("Picks the number of generated frames by itself to reach the target FPS,\n"
+                               "using the fewest frames that get there (up to the multiplier above).\n"
+                               "Fewer generated frames mean less latency and fewer artifacts.\n\n"
+                               "Target 0 = the display refresh rate. An OptiScaler FPS limit lowers the target\n"
+                               "to the limit. Under a limit, fewer frames are tried now and then and kept only\n"
+                               "if the target is still reached.");
+
+                if (dynamicMfg)
+                {
+                    ImGui::Indent();
+
+                    float targetFps = config->XeMfgDynamicTargetFps.value_or_default();
+                    ImGui::PushItemWidth(150.0f * menuScale);
+                    if (ImGui::SliderFloat("Target FPS##xemfg_dynamic", &targetFps, 0.0f, 360.0f,
+                                           targetFps <= 0.0f ? "Display refresh" : "%.0f fps"))
+                        config->XeMfgDynamicTargetFps = std::clamp(targetFps, 0.0f, 1000.0f);
+                    ImGui::PopItemWidth();
+                    ShowHelpMarker("0 = the refresh rate of the display the game is on.\n"
+                                   "Ctrl+click to type a value.");
+
+                    const double lastTarget = XeMfgLoader::LastDynamicTarget();
+                    const int liveFrames = state.currentFG != nullptr && !state.currentFG->IsPassthrough()
+                                               ? static_cast<int>(state.currentFG->GetInterpolatedFrameCount())
+                                               : 0;
+                    if (dynamicOn && lastTarget > 0.0 && liveFrames > 0)
+                    {
+                        const char* source = XeMfgLoader::LastDynamicTargetFromCap()           ? " (FPS limit)"
+                                             : XeMfgLoader::LastDynamicTargetFromRefreshRate() ? " (display refresh)"
+                                                                                               : "";
+                        StatusTextWrapped(menuScale, "Dynamic: %dX now, target %.0f fps%s", liveFrames + 1, lastTarget,
+                                          source);
+                    }
+                    else if (dynamicOn)
+                    {
+                        ImGui::TextDisabled("Dynamic: waiting for XeFG");
+                    }
+
+                    ImGui::Unindent();
+                }
+            }
 
             // Force UI Recomposition (Source=OptiScaler, XeMfgUiPolicy.h). The menu only stores the setting: the
             // game thread applies it in XeFG_Dx12::EvaluateState (rule §8: the menu never calls into XeFG).

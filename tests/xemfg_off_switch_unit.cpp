@@ -88,7 +88,7 @@ static void Test6MenuWiring()
     assert(menu.find("XeMfgOffPolicy::OnSliderChange(ownsOnOff") != std::string::npos);
     assert(menu.find("config->FGEnabled.set_volatile_value(change.fgEnabled)") != std::string::npos);
     assert(menu.find("config->FGEnabled = change.fgEnabled") == std::string::npos);
-    assert(menu.find("if (change.requestCount && state.currentFG") != std::string::npos);
+    assert(menu.find("if (change.requestCount && !dynamicOn && state.currentFG") != std::string::npos);
     assert(menu.find("const bool ownsOnOff = xeActive && XeMfgLoader::IsSourceOptiScaler();") != std::string::npos);
     std::printf("Test 6 PASS: menu wires the policy with a volatile FGEnabled\n");
 }
