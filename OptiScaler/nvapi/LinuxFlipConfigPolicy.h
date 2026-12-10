@@ -36,10 +36,4 @@ inline bool StubWhenMissing(std::optional<bool> configured, bool modRunsNative2X
     return configured.value_or(modRunsNative2X);
 }
 
-// External FG mode (the RTX 20/30 unlocker or another external proxy owns DLSS-G), when the real NVAPI has no
-// SetFlipConfig. `auto` and `true` keep the stub, as before; an explicit `false` withholds it, so Streamline 2.14+
-// paces the generated frames itself. Whether the RTX 20/30 mod still needs the stub there is what `false` tests
-// (PR ShyVortex/OptiScaler-NR-PreSR-MFG#54 review).
-inline bool StubWhenMissingInExternalMode(std::optional<bool> configured) { return configured.value_or(true); }
-
 } // namespace LinuxFlipConfigPolicy

@@ -1,7 +1,7 @@
 # Linux / Proton: 3X+ DLSS MFG Unevenly Paced in Streamline 2.14 Games
 
-Status: **cause and fix (0.10.7-pre2, `auto`) confirmed in game; External-mode `false` switch (0.10.9-pre2) not yet
-tested**. Branch `fix/linux-vk-overlay-present-queue` (from `test/linux-sl214-pacing`).
+Status: **cause and fix confirmed in game (0.10.7-pre2 / 0.10.9-pre2); `auto` withholds the stub in External FG
+mode too since 0.10.9-pre3 (not yet retested with the stock INI)**. Branch `fix/linux-vk-overlay-present-queue`.
 Report: [DLSS Unlocked #77](https://github.com/ShyVortex/DLSS-Unlocked/issues/77).
 
 ## 1. Overview & Environment
@@ -111,29 +111,43 @@ involved (unlike `FG-LINUX-VK-OVERLAY-RESIZE-FREEZE.md` section 4.2, which repro
   function, which is always returned.
 - Read when the game queries NVAPI, so a change needs a game restart. No menu control.
 
-### 6.1 External FG mode (0.10.9-pre2, test setting)
+### 6.1 External FG mode (0.10.9-pre2: switch, 0.10.9-pre3: default)
 
 - The External FG branch of `hkNvAPI_QueryInterface` handed out the stub whenever the real function was missing, so
-  the key had no effect for the RTX 20/30 unlocker in External mode.
-- Now it decides through `LinuxFlipConfigPolicy::StubWhenMissingInExternalMode`: `auto` and `true` keep the stub
-  (unchanged default), an explicit `false` returns null, logged once ("no stub in External FG mode").
-- Why: o-qn reports choppy 3X–6X with the RTX 20/30 unlocker in External mode on Streamline 2.14
-  ([PR #54](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/pull/54)), the case listed as likely affected in
-  section 7. `false` lets them compare with and without the stub, and shows whether sdli1995 0.4.3 still loses
-  interpolation without it (`3c6fe874`).
+  the key had no effect for the RTX 20/30 unlocker in External mode. pre2 made an explicit `false` apply there.
+- o-qn tested it ([PR #54](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/pull/54), 2026-12-07): RTX 3080 Ti,
+  driver 620.85.02, CachyOS, wineland-11.0-20261202 / vkd3d-proton-salkim, sdli1995 0.4.3-bugfix2, Streamline 2.14.1,
+  no FPS cap. DLSS-G 4X and 5X still interpolate without the stub. Cyberpunk 2077, 4X, V-Sync off:
+
+  | Config | Avg fps | Median | p99 | Frames < 2 ms | Frames > 15 ms | GPU load |
+  |---|---|---|---|---|---|---|
+  | Stub (0.10.6) | 118.2 | 4.87 ms | 26.12 ms | 2.5 % | 25.0 % | 84 % |
+  | `LinuxFlipConfigStub=false` | 132.3 | 7.55 ms | **8.96 ms** | **0 %** | **0 %** | 99 % |
+
+  Their swapchain image-count boost (PR 54) made no difference once the stub was off (132.5 fps, p99 8.87 ms); it had
+  only offset the starvation the bursts caused, and they closed the PR.
+- pre3: one rule for both branches (`LinuxFlipConfigStubWanted` in `NvApiHooks.cpp`, `StubWhenMissing` +
+  `ModRunsNative2X` in the policy). `auto` keeps the stub only while the RTX 20/30 mod runs a fixed 2X
+  (`AmpereMfgMaxFrames=1`, no dynamic MFG): 3c6fe874 added it for that case, and nobody has retested it. On Linux that
+  case normally takes the 2X fallback pipeline instead (`ShouldFallbackToFsrFg`), so it only matters with the fallback
+  off. `true` / `false` are absolute in both branches.
 
 ## 7. Open Checks
 
 - Done (2026-12-06): pre2 at `auto` in The Witcher 3 4X paces like run A; Hellraiser (Streamline 2.9) at 3X and The
   Witcher 3 at 2X without the stub keep DLSS-G on with no bursts (section 5 numbers come from the reporter's CSVs).
-- **RTX 20/30 unlocker on Streamline 2.14 under Linux (External mode):** likely the same pacing problem, since it keeps
-  the stub. `auto` is unchanged until a test with `false` (section 6.1) shows the mod still interpolates without it.
+- Done (2026-12-08): 0.10.9-pre2 in The Witcher 3 4X (issue reporter, RTX 40 unlocker): 117.8 fps, median 8.45 ms,
+  p99 11.95 ms, 0.1 % under 2 ms, 0.3 % over 15 ms (recomputed from the CSV).
+- Done (2026-12-07): RTX 20/30 unlocker, External mode, 4X / 5X without the stub (section 6.1).
+- Open: 0.10.9-pre3 with the stock INI on the RTX 20/30 unlocker (should match the `false` run), and native 2X with
+  that mod and the fallback off, without the stub (`LinuxFlipConfigStub=false`). If 2X interpolates, `auto` can drop
+  the stub entirely.
 
 ## 8. Test Verification
 
 - `g++ -std=c++20 tests/linux_flipconfig_policy_unit.cpp -o /tmp/linux_flipconfig && /tmp/linux_flipconfig` from
-  the repository root: 4/4 PASS (auto default, explicit values, External mode, config / INI / hook wiring).
+  the repository root: 4/4 PASS (auto default, explicit values, native 2X, config / INI / hook wiring).
 - `tests/nvapi_cumodule_bridge_unit.cpp`, `tests/dlssg_preset_drs_unit.cpp`, `tests/dlssg_sm86_ini_smoke.cpp` and
   `tests/streamline_disable_ota_unit.cpp` still pass.
-- In game: run A confirmed the cause (section 5), and the pre2 default was confirmed by the reporter. External mode
-  with `false` is not yet tested.
+- In game: run A confirmed the cause (section 5); the pre2 default was confirmed by the reporter; External mode
+  with `false` by o-qn (section 6.1). The pre3 External default is not yet retested.

@@ -51,16 +51,7 @@ void TestNative2X()
     assert(!ModRunsNative2X(true, 3, false));  // 4X: interpolates without the stub (o-qn, sdli1995 0.4.3)
     assert(!ModRunsNative2X(true, 5, false));
     assert(!ModRunsNative2X(true, 0, false)); // 0 = the runtime's default ceiling, above 2X
-    std::puts("PASS 5: native 2X means the RTX 20/30 mod at AmpereMfgMaxFrames=1 without dynamic MFG");
-}
-
-void TestExternalMode()
-{
-    // External FG mode: auto keeps the stub the RTX 20/30 unlocker was given (3c6fe874); only false withholds it.
-    assert(StubWhenMissingInExternalMode(std::nullopt));
-    assert(StubWhenMissingInExternalMode(true));
-    assert(!StubWhenMissingInExternalMode(false));
-    std::puts("PASS 4: External FG mode keeps the stub unless it is explicitly turned off");
+    std::puts("PASS 4: native 2X means the RTX 20/30 mod at AmpereMfgMaxFrames=1 without dynamic MFG");
 }
 
 void TestId() { assert(kIdSetFlipConfig == 0xF3148C42u); }
@@ -73,22 +64,27 @@ void TestWiring()
     const std::string ini = ReadSource("OptiScaler.ini");
     assert(!hooks.empty() && !cfgH.empty() && !cfgCpp.empty() && !ini.empty());
 
-    // The External branch decides only through StubWhenMissingInExternalMode, after the real function is returned;
-    // the non-External Linux branch decides through StubWhenMissing.
+    // One helper decides for both branches: the External one (after the real function is returned) and the
+    // non-External Linux one (after DisableFlipMetering).
+    const size_t helper = hooks.find("static bool LinuxFlipConfigStubWanted()");
+    assert(helper != std::string::npos);
+    const size_t helperEnd = hooks.find("\n}\n", helper);
+    const std::string helperBody = hooks.substr(helper, helperEnd - helper);
+    assert(helperBody.find("LinuxFlipConfigPolicy::ModRunsNative2X(") != std::string::npos);
+    assert(helperBody.find("FGDLSSGAmpereMfgMaxFrames.value_or_default()") != std::string::npos);
+    assert(helperBody.find("FGDLSSGForceDMFG") != std::string::npos);
+    assert(helperBody.find("LinuxFlipConfigPolicy::StubWhenMissing(") != std::string::npos);
+
     const size_t qi = hooks.find("void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(");
     const size_t externalEnd = hooks.find("if (!o_NvAPI_QueryInterface)", qi);
     const size_t disableFm = hooks.find("FlipMetering is disabled", qi);
-    const size_t policy = hooks.find("LinuxFlipConfigPolicy::StubWhenMissing(", qi);
-    assert(qi != std::string::npos && externalEnd != std::string::npos && policy != std::string::npos);
-    assert(policy > externalEnd && policy > disableFm);
+    assert(qi != std::string::npos && externalEnd != std::string::npos && disableFm != std::string::npos);
     const std::string external = hooks.substr(qi, externalEnd - qi);
-    const size_t extPolicy = external.find("LinuxFlipConfigPolicy::StubWhenMissingInExternalMode(");
-    assert(extPolicy != std::string::npos);
-    assert(external.find("LinuxFlipConfigPolicy::StubWhenMissing(") == std::string::npos);
+    const size_t extCall = external.find("LinuxFlipConfigStubWanted()");
     const size_t realReturn = external.find("return realFunc;");
-    assert(realReturn != std::string::npos && realReturn < extPolicy);
-    assert(external.find("External FG mode ([NvApi] LinuxFlipConfigStub=false)", extPolicy) != std::string::npos);
-    assert(hooks.find("FGDLSSGAmpereMfgUnlock.value_or_default()", policy) != std::string::npos);
+    assert(extCall != std::string::npos && realReturn != std::string::npos && realReturn < extCall);
+    assert(hooks.find("LinuxFlipConfigStubWanted()", disableFm) != std::string::npos);
+    assert(hooks.find("StubWhenMissingInExternalMode") == std::string::npos);
 
     // The test switches and the SetReflexSync stub are gone.
     assert(hooks.find("OPTISCALER_TEST_") == std::string::npos);
@@ -111,7 +107,6 @@ int main()
 {
     TestAutoDefault();
     TestExplicit();
-    TestExternalMode();
     TestNative2X();
     TestId();
     TestWiring();

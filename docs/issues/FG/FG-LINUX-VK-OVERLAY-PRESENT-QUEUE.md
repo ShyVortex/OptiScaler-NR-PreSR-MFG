@@ -1,6 +1,7 @@
 # Linux / Proton: Vulkan Overlay Submits on a Queue It Does Not Own (GPU Fault at Startup)
 
-Status: **hypothesis, fix on branch `fix/linux-vk-overlay-present-queue` (0.10.7-pre3), not yet tested in game**.
+Status: **fix confirmed in game by two testers (2026-12-08), branch `fix/linux-vk-overlay-present-queue`
+(0.10.7-pre3 / 0.10.9-pre2)**. The queue race stays the most likely cause; the fault has not come back since.
 Report: [DLSS Unlocked #77](https://github.com/ShyVortex/DLSS-Unlocked/issues/77) (found while testing the pacing fix,
 see `FG-LINUX-SL214-MFG-PACING.md`).
 
@@ -81,4 +82,12 @@ Not proven yet: pre3 logs the present queue against the overlay's queue so the n
 ## 6. Test Verification
 
 - Unit: `tests/vk_overlay_present_queue_unit.cpp`.
-- In game: pending (reporter, Witcher 3 with `OverlayMenu=auto`).
+- In game (The Witcher 3, DX12, Streamline 2.14.1, `OverlayMenu=auto`, `LogLevel=0`):
+  - Issue reporter, 0.10.9-pre2 (`5891bba`): RTX 4070 Laptop, driver 620.85.02, GE-Proton11-12, RTX 40 unlocker.
+    Two launches, no hang, empty Xid log, menu opens normally, clean shutdown in both logs.
+    Log: `Menu overlay: present queue 283D308 (family 0), overlay queue 283D2C8 (family 0) -> present queue`.
+  - o-qn, 0.10.7-pre3 ([PR #54](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/pull/54) thread): RTX 3080 Ti,
+    driver 620.85.02, CachyOS, wineland-11.0-20261202, RTX 20/30 unlocker in External FG mode. Clean start, menu,
+    exit; log: `Menu overlay: present queue 11C28198 (family 0), overlay queue 11C28158 (family 0) -> present queue`.
+  - Both chose the "present queue" route: vkd3d-proton created more than one queue in family 0, so the overlay now
+    submits on a queue it does not share with vkd3d-proton's submission thread.

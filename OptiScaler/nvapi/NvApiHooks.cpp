@@ -145,6 +145,18 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_GPU_GetArchInfo(NvPhysicalGpuHandle h
 
 #if defined(OPTISCALER_RTX40_MFG)
 // RTX 40 unlock FG preset: answers DLSS-G's read of the preset key for this process only (DlssgPresetPolicy.h).
+// Linux / vkd3d-proton without a real SetFlipConfig: hand out the NVAPI_OK stub? `auto` keeps it only while the
+// RTX 20/30 mod runs native 2X (FG-LINUX-SL214-MFG-PACING.md); otherwise Streamline 2.14+ paces the generated frames.
+static bool LinuxFlipConfigStubWanted()
+{
+    const auto* cfg = Config::Instance();
+    const bool dynamicMfg = cfg->FGDLSSGOverrideForceDMFG.value_or(false) || cfg->FGDLSSGForceDMFG.value_or(false);
+    const bool native2X = LinuxFlipConfigPolicy::ModRunsNative2X(
+        cfg->FGDLSSGAmpereMfgUnlock.value_or_default(), cfg->FGDLSSGAmpereMfgMaxFrames.value_or_default(), dynamicMfg);
+    return LinuxFlipConfigPolicy::StubWhenMissing(static_cast<const std::optional<bool>&>(cfg->LinuxFlipConfigStub),
+                                                  native2X);
+}
+
 static NvAPI_Status AnswerDlssgPreset(NvAPI_Status result, NVDRS_SETTING* pSetting)
 {
     NvApiHooks::dlssgPresetReads.fetch_add(1);
@@ -594,15 +606,15 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
             if (realFunc)
                 return realFunc;
 
-            // auto / true keep the stub the RTX 20/30 unlocker was given (3c6fe874); an explicit false lets
-            // Streamline 2.14+ pace the generated frames itself (FG-LINUX-SL214-MFG-PACING.md).
-            if (!LinuxFlipConfigPolicy::StubWhenMissingInExternalMode(
-                    static_cast<const std::optional<bool>&>(Config::Instance()->LinuxFlipConfigStub)))
+            // Streamline 2.14+ treats a working SetFlipConfig as driver flip metering and stops pacing the generated
+            // frames itself; the RTX 20/30 mod interpolates without it at 3X+ (FG-LINUX-SL214-MFG-PACING.md).
+            if (!LinuxFlipConfigStubWanted())
             {
                 static std::atomic<bool> loggedNoStub { false };
                 if (!loggedNoStub.exchange(true))
                     LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig unimplemented by driver; no stub in "
-                             "External FG mode ([NvApi] LinuxFlipConfigStub=false)");
+                             "External FG mode, so Streamline paces the generated frames itself ([NvApi] "
+                             "LinuxFlipConfigStub)");
                 return nullptr;
             }
 
@@ -641,11 +653,9 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
             return functionPointer;
 
         // Streamline 2.14+ treats a working SetFlipConfig as driver flip metering and stops pacing the generated
-        // frames itself, which nothing on Linux does (ShyVortex/DLSS-Unlocked#77). Keep the stub only for the
-        // RTX 20/30 mod it was added for, unless [NvApi] LinuxFlipConfigStub says otherwise.
-        const auto* cfg = Config::Instance();
-        if (LinuxFlipConfigPolicy::StubWhenMissing(static_cast<const std::optional<bool>&>(cfg->LinuxFlipConfigStub),
-                                                   cfg->FGDLSSGAmpereMfgUnlock.value_or_default()))
+        // frames itself, which nothing on Linux does (ShyVortex/DLSS-Unlocked#77). Keep the stub only for native 2X
+        // with the RTX 20/30 mod it was added for, unless [NvApi] LinuxFlipConfigStub says otherwise.
+        if (LinuxFlipConfigStubWanted())
         {
             LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig unimplemented on Linux; providing stub "
                      "returning NVAPI_OK");
