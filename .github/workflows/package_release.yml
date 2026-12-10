@@ -205,8 +205,8 @@ jobs:
             exit $LASTEXITCODE
         }
 
-    # Separate zip: sdli1995's sr/ + rr/ (release asset only, about 186 MB), verified against the release's
-    # .sha256 and manifest.json. The main package above never contains them.
+    # Separate zip: sdli1995's sr/ + rr/ (release asset only, about 186 MB), verified against the pinned release
+    # SHA-256 (and the release's .sha256 / manifest.json when it has them). The main package above never contains them.
     - name: Package RTX 20/30 SR/RR add-on
       if: ${{ inputs.build_sm86_srrr_addon }}
       shell: powershell
