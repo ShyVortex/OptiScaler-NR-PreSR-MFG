@@ -317,9 +317,13 @@ OptiScaler change (Task 3):
   and their tests all decide through it. The note and the INI comment say the stall is fixed in 0.4.3-bugfix2.
 - Test 11 in `tests/sdli1995_043_ini_unit.cpp` (11/11).
 
-### 8.4 Open
+### 8.4 Menu check (maintainer, TLOU2 on Windows, v0.10.10 build deaec6c, 2026-12-10)
 
-- In game: with the bugfix2 proxy as `dlssg_sm86.dll`, check that the log says `Mod: sdli1995 v0.4.3-bugfix2`, and
-  that the amber note and the `LOG_WARN` are gone with Performance + `Optimized` 1-3.
+With bugfix2's `version.dll` as `dlssg_sm86.dll`, the menu status reads `sdli1995 v0.4.3-bugfix2` and the amber note
+under FG Kernel Mode (Performance, `Optimized=3`) is gone. With the 0.4.3 proxy still in place it showed `v0.4.3` and
+kept the note, as intended.
+
+### 8.5 Open
+
 - Not yet run: the `Package Release` workflow and the add-on script with the new download path (no PowerShell here
   to check the script's syntax).
