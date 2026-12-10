@@ -258,3 +258,72 @@ OptiScaler changes (fadf5610):
 For the upstream report to sdli1995: Performance + `Optimized` 1 or 2, first DLSS-G create of a session,
 `Kernel_DownsampleRGBAndEstimateUIFused` (source RVA `0x693270`) accelerated launch returns -1, DLSS-G `0xBAD00002`,
 20-35 s stall, recovers; Quality or `Optimized=0` never fail. Test 10 in `tests/sdli1995_043_ini_unit.cpp`.
+
+## 8. Update to 0.4.3-bugfix2 (`dlssg-sm86`, 2026-12-10)
+
+Checked on CachyOS (kernel 7.3.8-1-cachyos), NVIDIA GeForce RTX 3080 Ti Laptop GPU, driver 580.196.07. The files were
+compared offline; no game was run for this section.
+
+### 8.1 What the release changes
+
+- The mod's git tags `0.4.3` → `0.4.3-bugfix` → `0.4.3-bugfix2` change only `README.md` / `README.en.md`. The DLLs in
+  the repository are still the 0.4.3 builds. **The fixed binaries are only in the release zip**
+  `dlssg-release-0.4.3-bugfix2-x64.zip` (SHA-256 `032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860`,
+  as in the release notes). The local copy in `dlssg_for_sm86/sdli1995/` is identical to the zip, file for file.
+- The release has no `.sha256` asset, and the zip has no `manifest.json`.
+- `version.dll` states `0.4.3-bugfix2`. `ParseModVersionToken` accepts the suffix and `CompareModVersion` ignores it, so
+  every 0.4.1+ / 0.4.3+ gate (`IsSdli1995AtLeast041`, `IsSdli1995AtLeast043`) still holds. No runtime code changes.
+- `dlssg_sm86.ini` is byte-identical to 0.4.3's: no new keys.
+- The JIT cache now goes to `dlssg_sm86\jit\`, which the mod creates at run time.
+- The black screen with `Engine=XeSS` under OptiScaler noted in the release (upstream issue 734) does not apply:
+  `AmpereMfgLoader` writes `Engine=DLSS`, and packaging prunes `xefg\`.
+- The backend has new strings: "DLSS-G Performance disabled before resource allocation; falling back to Quality buffers
+  and kernels", `perf_not_ready`, `previous_init_failed`, and failure logs that name
+  `Kernel_DownsampleRGBAndEstimateUIFused`, the kernel behind the stall in 7.3 / 7.4. The mod may now fall back to
+  Quality instead of stalling.
+
+### 8.2 Packaging changes
+
+- `package_release.ps1` and `package_release.yml` no longer fetch `tags/0.4.3`. That would have shipped the 0.4.3
+  DLLs. They download the release zip and check it against the SHA-256 pinned in both places before extracting it
+  (`$Sm86ModVersion` / `$Sm86ReleaseSha256`). The script refuses a local copy whose `version.dll` does not state the
+  pinned version (`-UpdateAmpereMfg` fetches it). Staging, `sr\` / `xefg\` pruning and the licence step are unchanged.
+  Commit `fa5c20eb`.
+- `package_sm86_srrr_addon.ps1` defaults to `0.4.3-bugfix2` and keeps a table of pinned release hashes (same value).
+  The zip must match the pinned hash, and also the release's `.sha256` when there is one. A release with neither is
+  refused. `sr\` / `rr\` files are checked against `manifest.json` only when the zip has one; otherwise the zip hash
+  covers them. Commit `f35fdd2f`.
+- `tests/sm86_packaging_pin_unit.cpp` (5/5) asserts the same version and hash in the script, the workflow and the
+  add-on, the hash check before extraction, no `tags/` fetch, and the local-version guard.
+
+### 8.3 The stall is fixed in bugfix2 (maintainer, TLOU2 on Windows, RTX 3080 Ti Laptop, driver 621.47, 2026-12-10)
+
+FG Kernel Mode Performance with `Optimized=3`: no stall at the first DLSS-G start. In the mod log of that session
+(pid 19076) the accelerated `Kernel_DownsampleRGBAndEstimateUIFused` (source RVA `0x693270`) is created at
+18:36:23.407 and launched with `rewritten:true`, status 0, 165 ms later. There is no `launch_failed` in the whole
+log, and no "falling back to Quality" record, so Performance really ran.
+
+The game folder still had the 0.4.3 proxy as `dlssg_sm86.dll` (log `version: 0.4.3`, SHA-256 `db33d7c1…`), with
+bugfix2's `version.dll` beside it unused, but the bugfix2 `backend\`, `kernels\` and `runtime\`. The fix is therefore
+in the backend. OptiScaler reads the version from the proxy, so that mixed install still showed the warning. The
+packaged layout ships both from the same release (bugfix2's `version.dll` staged as `dlssg_sm86.dll`).
+
+OptiScaler change (Task 3):
+
+- `AmpereMfgStatusText::ModBugfixNumber` reads the `-bugfixN` suffix (`-bugfix` = 1, other suffixes = 0).
+  `FgKernelStallFixed` is true for sdli1995 0.4.3-bugfix2 and later, and for 0.4.4+. 0.4.3-bugfix is not known to
+  carry the fix and keeps the warning.
+- `FgKernelModeStallsFirstStart(status, mode, optimized)` now takes the status. The menu's amber note, the `LOG_WARN`
+  and their tests all decide through it. The note and the INI comment say the stall is fixed in 0.4.3-bugfix2.
+- Test 11 in `tests/sdli1995_043_ini_unit.cpp` (11/11).
+
+### 8.4 Menu check (maintainer, TLOU2 on Windows, v0.10.10 build deaec6c, 2026-12-10)
+
+With bugfix2's `version.dll` as `dlssg_sm86.dll`, the menu status reads `sdli1995 v0.4.3-bugfix2` and the amber note
+under FG Kernel Mode (Performance, `Optimized=3`) is gone. With the 0.4.3 proxy still in place it showed `v0.4.3` and
+kept the note, as intended.
+
+### 8.5 Open
+
+- Not yet run: the `Package Release` workflow and the add-on script with the new download path (no PowerShell here
+  to check the script's syntax).

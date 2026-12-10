@@ -84,27 +84,28 @@ jobs:
             }
         }
         if ($needsAcquire) {
-            Write-Host "dlssg_for_sm86 0.4.3 modular files not complete in working copy; cloning from sdli1995/dlssg_for_sm86..."
-            if (-not (Test-Path "dlssg_for_sm86")) {
-                New-Item -ItemType Directory -Force -Path "dlssg_for_sm86" | Out-Null
-            }
-            if (-not (Test-Path "dlssg_for_sm86\.git")) {
-                git init dlssg_for_sm86
-                git -C dlssg_for_sm86 remote add origin https://github.com/sdli1995/dlssg_for_sm86.git
-            } else {
-                git -C dlssg_for_sm86 remote set-url origin https://github.com/sdli1995/dlssg_for_sm86.git
-            }
-            git -C dlssg_for_sm86 fetch --depth 1 origin tags/0.4.3
-            if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch pinned SM75/SM86 0.4.3 runtime' }
-            git -C dlssg_for_sm86 checkout --detach FETCH_HEAD
+            # Fixed DLLs of a bugfix release are only in its release zip (the git tags keep the previous build), so
+            # download the zip and check it against the SHA-256 pinned here and in package_release.ps1.
+            $sm86ModVersion = '0.4.3-bugfix2'
+            $sm86ReleaseSha256 = '032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860'
+            Write-Host "dlssg_for_sm86 modular files not complete in working copy; downloading the sdli1995 $sm86ModVersion release zip..."
+            $ProgressPreference = 'SilentlyContinue'
+            $sm86Zip = Join-Path $env:RUNNER_TEMP "dlssg-release-$sm86ModVersion-x64.zip"
+            Invoke-WebRequest -UseBasicParsing -OutFile $sm86Zip `
+                -Uri "https://github.com/sdli1995/dlssg_for_sm86/releases/download/$sm86ModVersion/dlssg-release-$sm86ModVersion-x64.zip"
+            $sm86ZipHash = (Get-FileHash -LiteralPath $sm86Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($sm86ZipHash -ne $sm86ReleaseSha256) { throw "SM75/SM86 $sm86ModVersion release zip SHA-256 mismatch: expected $sm86ReleaseSha256, got $sm86ZipHash" }
+            Write-Host "SM75/SM86 release zip verified: $sm86ZipHash"
+            & 7z x "-odlssg_for_sm86" -y $sm86Zip | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "7z extraction of the SM75/SM86 release failed with exit code $LASTEXITCODE" }
         }
         foreach ($file in $requiredFiles) {
             if (-not (Test-Path $file)) {
-                Write-Error "Failed to acquire required dlssg_for_sm86 0.4.3 file: $file"
+                Write-Error "Failed to acquire required dlssg_for_sm86 0.4.3-bugfix2 file: $file"
                 exit 1
             }
         }
-        Write-Host "dlssg_for_sm86 0.4.3 modular files verified."
+        Write-Host "dlssg_for_sm86 0.4.3-bugfix2 modular files verified."
 
     # With an explicit ref, package_release.ps1 fetches and builds that ref itself.
     - name: Ensure NVSmooth30 files are present
@@ -204,8 +205,8 @@ jobs:
             exit $LASTEXITCODE
         }
 
-    # Separate zip: sdli1995's sr/ + rr/ (release asset only, about 186 MB), verified against the release's
-    # .sha256 and manifest.json. The main package above never contains them.
+    # Separate zip: sdli1995's sr/ + rr/ (release asset only, about 186 MB), verified against the pinned release
+    # SHA-256 (and the release's .sha256 / manifest.json when it has them). The main package above never contains them.
     - name: Package RTX 20/30 SR/RR add-on
       if: ${{ inputs.build_sm86_srrr_addon }}
       shell: powershell

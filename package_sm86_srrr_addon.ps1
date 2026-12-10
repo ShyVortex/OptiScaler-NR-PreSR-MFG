@@ -6,19 +6,29 @@
 # and the main -with-sm86-mfg package leaves sr\ out for size (architecture rule 4). This script builds them into a
 # separate zip with the same OptiScaler\dlssg_sm86\ layout, to extract over an installed package.
 #
-# Every file is checked before it is staged: the release zip against its .sha256, then each sr\ / rr\ file against the
-# size and SHA-256 in the release's manifest.json. Nothing else from the release is staged (xefg\ never is).
+# Every file is checked before it is staged. The release zip is checked against the SHA-256 pinned below for a known
+# release, and against the release's .sha256 when it has one (both must agree). Bugfix releases (0.4.3-bugfix2) ship
+# neither a .sha256 nor a manifest.json, so the pinned hash is their only check. When the zip has a manifest.json,
+# each sr\ / rr\ file is also checked against its size and SHA-256 there. Nothing else from the release is staged
+# (xefg\ never is).
 
 param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')]
     [string]$Version = "v0.10.10",
     # Must stay the release package_release.ps1 pins (tests/sm86_packaging_pin_unit.cpp).
-    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')]
-    [string]$ModVersion = '0.4.3',
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+)?$')]
+    [string]$ModVersion = '0.4.3-bugfix2',
     [switch]$AcceptAmpereMfgLicenses,
-    # A local copy of dlssg-release-<ModVersion>-x64.zip; its .sha256 must sit beside it. Default: download both.
+    # A local copy of dlssg-release-<ModVersion>-x64.zip. Its .sha256 must sit beside it unless the release is pinned
+    # below. Default: download the zip (and the .sha256 when the release has one).
     [string]$SourceZip
 )
+
+# Release zip SHA-256 of releases without a .sha256 asset, from the release notes. Same value as
+# $Sm86ReleaseSha256 in package_release.ps1 (tests/sm86_packaging_pin_unit.cpp).
+$PinnedReleaseSha256 = @{
+    '0.4.3-bugfix2' = '032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860'
+}
 
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 slows a large Invoke-WebRequest download to a crawl while it draws progress.
@@ -50,17 +60,28 @@ try {
         $shaFile = "$releaseZip.sha256"
         Write-Host "Downloading sdli1995 dlssg_for_sm86 $ModVersion release asset..."
         Invoke-WebRequest -Uri "$base/$assetName" -OutFile $releaseZip -UseBasicParsing
-        Invoke-WebRequest -Uri "$base/$assetName.sha256" -OutFile $shaFile -UseBasicParsing
-    }
-    if (-not (Test-Path -LiteralPath $shaFile)) {
-        throw "Missing $($shaFile): the release zip cannot be verified"
+        try {
+            Invoke-WebRequest -Uri "$base/$assetName.sha256" -OutFile $shaFile -UseBasicParsing
+        } catch {
+            # Bugfix releases have no .sha256 asset; the pinned hash below must then cover the zip.
+            Write-Host "No $assetName.sha256 in the release."
+        }
     }
 
-    # The .sha256 holds the digest first, then optionally the file name.
-    $expectedZipHash = ((Get-Content -LiteralPath $shaFile -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+    $expectedHashes = @()
+    if ($PinnedReleaseSha256.ContainsKey($ModVersion)) { $expectedHashes += $PinnedReleaseSha256[$ModVersion] }
+    if (Test-Path -LiteralPath $shaFile) {
+        # The .sha256 holds the digest first, then optionally the file name.
+        $expectedHashes += ((Get-Content -LiteralPath $shaFile -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+    }
+    if ($expectedHashes.Count -eq 0) {
+        throw "Missing $($shaFile) and no pinned SHA-256 for $($ModVersion): the release zip cannot be verified"
+    }
     $actualZipHash = (Get-FileHash -LiteralPath $releaseZip -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($expectedZipHash -notmatch '^[0-9a-f]{64}$' -or $actualZipHash -ne $expectedZipHash) {
-        throw "Release zip SHA-256 mismatch: expected $expectedZipHash, got $actualZipHash"
+    foreach ($expectedZipHash in $expectedHashes) {
+        if ($expectedZipHash -notmatch '^[0-9a-f]{64}$' -or $actualZipHash -ne $expectedZipHash) {
+            throw "Release zip SHA-256 mismatch: expected $expectedZipHash, got $actualZipHash"
+        }
     }
     Write-Host "Release zip verified: $actualZipHash"
 
@@ -68,14 +89,20 @@ try {
     & 7z x "-o$extract" -y $releaseZip | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "7z extraction failed with exit code $LASTEXITCODE" }
 
-    # The zip may or may not wrap everything in one top folder.
-    $manifestFile = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'manifest.json' |
+    # The zip may or may not wrap everything in one top folder; version.dll marks the release root.
+    $proxyFile = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'version.dll' |
         Sort-Object { $_.FullName.Length } | Select-Object -First 1
-    if (-not $manifestFile) { throw 'manifest.json not found in the release zip' }
-    $releaseRoot = $manifestFile.DirectoryName
-    $manifest = Get-Content -LiteralPath $manifestFile.FullName -Raw | ConvertFrom-Json
-    if ($manifest.bundle.version -ne $ModVersion) {
-        throw "Release manifest says $($manifest.bundle.version), expected $ModVersion"
+    if (-not $proxyFile) { throw 'version.dll not found in the release zip' }
+    $releaseRoot = $proxyFile.DirectoryName
+    $manifest = $null
+    $manifestPath = Join-Path $releaseRoot 'manifest.json'
+    if (Test-Path -LiteralPath $manifestPath) {
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ($manifest.bundle.version -ne $ModVersion) {
+            throw "Release manifest says $($manifest.bundle.version), expected $ModVersion"
+        }
+    } else {
+        Write-Host 'The release zip has no manifest.json; its files are covered by the zip SHA-256 only.'
     }
 
     $routeFiles = @(
@@ -87,14 +114,16 @@ try {
     $modDest = Join-Path $stage 'OptiScaler/dlssg_sm86'
     $lines = @()
     foreach ($rel in $routeFiles) {
-        $entry = $manifest.files | Where-Object { $_.path -eq $rel }
-        if (-not $entry) { throw "manifest.json has no entry for $rel" }
         $src = Join-Path $releaseRoot $rel
         if (-not (Test-Path -LiteralPath $src)) { throw "Release zip lacks $rel" }
         $size = (Get-Item -LiteralPath $src).Length
         $hash = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($size -ne [int64]$entry.size -or $hash -ne $entry.sha256.ToLowerInvariant()) {
-            throw "$rel does not match manifest.json (size $size / $($entry.size), sha256 $hash / $($entry.sha256))"
+        if ($manifest) {
+            $entry = $manifest.files | Where-Object { $_.path -eq $rel }
+            if (-not $entry) { throw "manifest.json has no entry for $rel" }
+            if ($size -ne [int64]$entry.size -or $hash -ne $entry.sha256.ToLowerInvariant()) {
+                throw "$rel does not match manifest.json (size $size / $($entry.size), sha256 $hash / $($entry.sha256))"
+            }
         }
         $dest = Join-Path $modDest $rel
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
@@ -121,7 +150,7 @@ try {
         'The DLSS snippets are NVIDIA files; the INT8 kernel packs are derived from NVIDIA material, binary only and',
         'not under the MIT licence (THIRD_PARTY_NOTICES.txt).',
         '',
-        'SHA-256, size, file (checked against the release manifest.json):'
+        "SHA-256, size, file (release zip SHA-256 $actualZipHash):"
     ) + $lines
     Set-Content -LiteralPath (Join-Path $modDest 'SR-RR-ADDON.txt') -Value $readme -Encoding UTF8
 

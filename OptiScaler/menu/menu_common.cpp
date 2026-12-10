@@ -3884,7 +3884,9 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 ImGui::EndDisabled();
                 if (sdliReason == nullptr && !fgKernelModeApplies)
                     StatusTextWrapped(menuScale, "%s", AmpereMfgStatusText::FgKernelModeIgnoredText);
-                else if (sdliReason == nullptr && fgKernelIdx == 1)
+                else if (sdliReason == nullptr && AmpereMfgStatusText::FgKernelModeStallsFirstStart(
+                                                      status, AmpereMfgSdli043::FgKernelModes[fgKernelIdx],
+                                                      config->FGDLSSGAmpereMfgOptimized.value_or(1)))
                 {
                     ImGui::PushStyleColor(ImGuiCol_Text, amber);
                     StatusTextWrapped(menuScale, "%s", AmpereMfgStatusText::FgKernelFirstStartStallText);

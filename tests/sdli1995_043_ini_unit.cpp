@@ -12,6 +12,8 @@
 // 9. OptiScaler's DLSS / DLSS-D preset override is reported as overridden only while the mod's route will run.
 // 10. The first-start stall warning shows for Performance FG kernels with Optimized 1-3 only; at Optimized 0 the
 //     menu greys FG Kernel Mode (the mod ignores it) and the stored value is still written.
+// 11. sdli1995 0.4.3-bugfix2 fixed the stall: its version (and any later release) drops the warning; 0.4.3,
+//     0.4.3-bugfix and other suffixes keep it.
 #include "framegen/dlssg/AmpereMfgLoader.h"
 #include "framegen/dlssg/AmpereMfgSdli043.h"
 #include "framegen/dlssg/AmpereMfgStatusText.h"
@@ -213,6 +215,11 @@ int main()
 
     {
         using namespace AmpereMfgStatusText;
+        AmpereMfgLoader::Status s043;
+        s043.Variant = AmpereMfgLoader::ModVariant::Sdli1995;
+        s043.ModVersion = "0.4.3";
+        const auto FgKernelModeStallsFirstStart = [&](const std::string& mode, int optimized)
+        { return AmpereMfgStatusText::FgKernelModeStallsFirstStart(s043, mode, optimized); };
         assert(FgKernelModeStallsFirstStart("Performance", 1) && "the stall was seen with Optimized 1");
         assert(FgKernelModeStallsFirstStart("performance", 2) && "and with Optimized 2");
         assert(FgKernelModeStallsFirstStart("Performance", 3));
@@ -242,6 +249,42 @@ int main()
     }
     std::puts("Test 10 PASS: the stall warning needs Performance and Optimized 1-3; Optimized 0 greys the mode");
 
-    std::puts("All sdli1995 0.4.3 INI tests passed (10/10).");
+    // Test 11
+    {
+        using namespace AmpereMfgStatusText;
+        assert(ModBugfixNumber("0.4.3") == 0);
+        assert(ModBugfixNumber("0.4.3-bugfix") == 1);
+        assert(ModBugfixNumber("0.4.3-bugfix2") == 2);
+        assert(ModBugfixNumber("0.4.3-bugfix12") == 12);
+        assert(ModBugfixNumber("0.3.5-5") == 0 && "other suffixes are not bugfix releases");
+        assert(ModBugfixNumber("0.4.3-bugfix2x") == 0);
+
+        AmpereMfgLoader::Status st;
+        st.Variant = AmpereMfgLoader::ModVariant::Sdli1995;
+        const auto stalls = [&](const char* version)
+        {
+            st.ModVersion = version;
+            return FgKernelModeStallsFirstStart(st, "Performance", 2);
+        };
+        assert(stalls("0.4.3") && "the stall was reproduced on 0.4.3");
+        assert(stalls("0.4.3-bugfix") && "not known to carry the fix");
+        assert(!stalls("0.4.3-bugfix2") && "fixed, verified in TLOU2");
+        assert(!stalls("0.4.3-bugfix3"));
+        assert(!stalls("0.4.4") && !stalls("0.5.0"));
+        assert(stalls("0.4.3-rc1"));
+        assert(stalls("") && "an unknown version keeps the warning");
+        st.Variant = AmpereMfgLoader::ModVariant::SilyNoMeta;
+        assert(stalls("0.4.3-bugfix2") && "only sdli1995 states a version");
+
+        st.Variant = AmpereMfgLoader::ModVariant::Sdli1995;
+        st.ModVersion = "0.4.3-bugfix2";
+        assert(!FgKernelModeStallsFirstStart(st, "Quality", 2));
+        assert(!FgKernelModeStallsFirstStart(st, "Performance", 0));
+        assert(IsSdli1995AtLeast043(st) && "bugfix2 still gets every 0.4.3 key");
+        assert(std::string(FgKernelFirstStartStallText).find("0.4.3-bugfix2") != std::string::npos);
+    }
+    std::puts("Test 11 PASS: 0.4.3-bugfix2 and later drop the stall warning; 0.4.3 and 0.4.3-bugfix keep it");
+
+    std::puts("All sdli1995 0.4.3 INI tests passed (11/11).");
     return 0;
 }
