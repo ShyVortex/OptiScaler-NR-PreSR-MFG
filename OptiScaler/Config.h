@@ -645,6 +645,10 @@ class Config
     // NVAPI Override
     CustomOptional<bool> DisableFlipMetering { false };
     CustomOptional<bool> DisableOTA { false };
+    // Linux / vkd3d-proton SetFlipConfig stub outside External FG mode (LinuxFlipConfigPolicy,
+    // FG-LINUX-SL214-MFG-PACING.md). auto (unset) = only while the RTX 20/30 mod is the unlocker. Read when the game
+    // queries NVAPI: restart.
+    CustomOptional<bool, NoDefault> LinuxFlipConfigStub;
 
     // Spoofing
     CustomOptional<bool, SoftDefault> DxgiSpoofing { true };

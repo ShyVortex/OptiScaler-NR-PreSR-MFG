@@ -334,8 +334,8 @@ std::string GenerateIniContent(bool hasSm75Support, bool is3101Runtime, bool has
 
     if (onLinux && configuredFrames == 1 && !dynamicMfg)
     {
-        LOG_INFO("AmpereMfgLoader: On Linux/Proton with 2X FG (configured max frames 1); SetFlipConfig is stubbed in "
-                 "NvApiHooks to enable clean native 2X FG");
+        LOG_INFO("AmpereMfgLoader: On Linux/Proton with 2X FG (configured max frames 1); NvApiHooks keeps the "
+                 "SetFlipConfig stub for native 2X unless [NvApi] LinuxFlipConfigStub=false");
     }
 
     std::string kernelImg = cfg->FGDLSSGAmpereMfgKernelImage.value_or("Auto");

@@ -1,9 +1,12 @@
 ﻿#pragma once
 
 // Pure decisions behind MenuOverlayVk, kept free of Vulkan and Windows headers so unit tests can include them.
-// See docs/issues/FG/FG-LINUX-VK-OVERLAY-RESIZE-FREEZE.md.
+// See docs/issues/FG/FG-LINUX-VK-OVERLAY-RESIZE-FREEZE.md and FG-LINUX-VK-OVERLAY-PRESENT-QUEUE.md.
 
 #include <cstdint>
+#include <mutex>
+#include <optional>
+#include <unordered_map>
 
 namespace MenuOverlayVkPolicy
 {
@@ -53,4 +56,63 @@ struct Extent
 // size. After F11 / alt-tab the window changes size before DXVK / vkd3d-proton recreate the swapchain; rendering at
 // the window size drew past the image (NVIDIA Xid 13 "CT HEIGHT Violation", device lost, frozen game).
 constexpr Extent RenderExtent(Extent imageExtent) { return imageExtent; }
+
+// Where the menu's command buffer is submitted (FG-LINUX-VK-OVERLAY-PRESENT-QUEUE.md). vkd3d-proton submits to each of
+// its VkQueues from its own thread under its own lock, and during vkQueuePresentKHR it holds only the present queue's.
+// Submitting to any other queue from the present hook races with vkd3d-proton (Xid 32, device lost).
+enum class SubmitQueue
+{
+    Overlay, // the present queue is the overlay's own queue
+    Present, // a different queue of the overlay's family: its command pools are compatible
+    Skip,    // unknown or other family: do not draw on this present
+};
+
+template <typename Handle>
+constexpr SubmitQueue SubmitQueueFor(Handle presentQueue, std::optional<uint32_t> presentFamily, Handle overlayQueue,
+                                     uint32_t overlayFamily)
+{
+    if (presentQueue == Handle {})
+        return SubmitQueue::Skip;
+
+    if (presentQueue == overlayQueue)
+        return SubmitQueue::Overlay;
+
+    if (presentFamily.has_value() && *presentFamily == overlayFamily)
+        return SubmitQueue::Present;
+
+    return SubmitQueue::Skip;
+}
+
+// The menu's submit needs one stage mask per wait semaphore of the present; the array holds this many.
+constexpr uint32_t MaxWaitSemaphores = 8;
+
+constexpr bool WaitSemaphoreCountSupported(uint32_t count) { return count <= MaxWaitSemaphores; }
+
+// VkQueue -> queue family, filled when a device is created (vkGetDeviceQueue for every queue it was created with).
+template <typename Handle> class QueueFamilyTable
+{
+  public:
+    void Record(Handle queue, uint32_t family)
+    {
+        if (queue == Handle {})
+            return;
+
+        std::lock_guard<std::mutex> lock(_mutex);
+        _families[queue] = family;
+    }
+
+    std::optional<uint32_t> Find(Handle queue) const
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto it = _families.find(queue);
+        if (it == _families.end())
+            return std::nullopt;
+
+        return it->second;
+    }
+
+  private:
+    mutable std::mutex _mutex;
+    std::unordered_map<Handle, uint32_t> _families;
+};
 } // namespace MenuOverlayVkPolicy

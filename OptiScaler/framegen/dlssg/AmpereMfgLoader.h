@@ -100,8 +100,9 @@ inline bool IsAmpereArch(uint32_t archId) { return (archId == 0x00000170) || ((a
 
 /// Resolves the companion INI MaxGeneratedFrames setting.
 /// MaxFrames is clamped to [1, maxCeiling] (preserving 1 for 2X FG, up to maxCeiling).
-/// With NvAPI_D3D12_SetFlipConfig stubbed on Linux, both Windows and Linux cleanly
-/// support single-frame 2X FG (MaxGeneratedFrames = 1) without artificial elevation.
+/// On Linux, NvApiHooks keeps the NvAPI_D3D12_SetFlipConfig stub for native 2X
+/// (LinuxFlipConfigPolicy::ModRunsNative2X), so both Windows and Linux support single-frame 2X FG (MaxGeneratedFrames =
+/// 1) without artificial elevation.
 inline int ResolveMaxGeneratedFrames(int configuredMaxFrames, bool /*onLinux*/ = false, int maxCeiling = 3)
 {
     if (configuredMaxFrames <= 0 || configuredMaxFrames > maxCeiling)
