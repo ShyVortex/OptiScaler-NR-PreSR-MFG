@@ -838,6 +838,9 @@ class Config
     CustomOptional<int> XeMfgSourceType { static_cast<int>(XeMfgSource::Game) };
     CustomOptional<int> XeMfgMaxFrames { 2 };
     CustomOptional<bool> XeMfgExtraPacing { false }; // Optional native DXGI VBlank pacing, not provider thunk hooks
+    CustomOptional<bool> XeMfgForceUiRecomposition { false }; // Source=OptiScaler: HUDFix + XeFG UI composition
+    CustomOptional<bool> XeMfgDynamic { false };              // Source=OptiScaler: frame count follows a target FPS
+    CustomOptional<float> XeMfgDynamicTargetFps { 0.0f };     // 0 = display refresh rate
 
     // Legacy XeMFG-SR migration holders (deprecated, migrated to XeMfgUnlock + XeMfgSourceType)
     CustomOptional<bool> XeMfgSrEnable { false };

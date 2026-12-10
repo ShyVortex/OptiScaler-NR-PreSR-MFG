@@ -509,6 +509,9 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="framegen\xefg\XeMfgLoader.h" />
     <ClInclude Include="framegen\xefg\XeFGPacing.h" />
     <ClInclude Include="framegen\xefg\XeFGPacingPolicy.h" />
+    <ClInclude Include="framegen\xefg\XeMfgOffPolicy.h" />
+    <ClInclude Include="framegen\xefg\XeMfgUiPolicy.h" />
+    <ClInclude Include="framegen\xefg\XeMfgDynamicPolicy.h" />
     <ClInclude Include="hooks\Advapi32_Hooks.h" />
     <ClInclude Include="hooks\Crypt32_Hooks.h" />
     <ClInclude Include="hooks\Gdi32_Hooks.h" />

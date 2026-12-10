@@ -6,6 +6,7 @@
 #include <proxies/XeFG_Proxy.h>
 
 #include "shaders/depth_invert/DI_Dx12.h"
+#include "XeMfgDynamicPolicy.h"
 
 #include <xell.h>
 #include <xell_d3d12.h>
@@ -30,6 +31,14 @@ class XeFG_Dx12 : public virtual IFGFeature_Dx12
 
     // Menu request waiting for the game's present thread; -1 = none.
     std::atomic<int> _pendingInterpolationCount { -1 };
+
+    // Dynamic MFG (Source=OptiScaler): driven from Present on the game's present thread.
+    XeMfgDynamicPolicy::Controller _dynamicMfg;
+    uint64_t _refreshQueryMs = 0;
+    double _refreshHz = 0.0;
+
+    double DisplayRefreshHz();
+    void UpdateDynamicMfg();
 
     std::unique_ptr<DI_Dx12> _depthInvert;
 

@@ -424,6 +424,26 @@ description: Architecture, frame generation, and safety rules for OptiScaler
        - `state.WAR_xefgRequestFGToggle` guarded with `!XeMfgLoader::EnabledForSession()`, and `state.fgChanged = true;` never set in multiplier slider callback. Live adjustments via `SetNumInterpolatedFrames` must never call `Deactivate()`, `SetEnabled: false`, or pause presentation for 10 frames.
        - **Never call into the FG runtime from the overlay menu (verified in-game, DLSS Unlocked #57)**: the menu is drawn inside the real swapchain's Present, which XeFG issues from its own Present while `FGHooks::FGPresent` holds `fg->Mutex`. Menu multiplier changes must use `IFGFeature::RequestInterpolatedFrameCount`; `XeFG_Dx12` queues the value in `_pendingInterpolationCount` and applies it at the top of `XeFG_Dx12::Present()` on the game's present thread. `SetInterpolatedFrameCount` must not take `fg->Mutex` (non-recursive; `f904ab52` deadlocked). The synchronous Streamline `slDLSSGSetOptions` path is unaffected.
          - Documentation: `docs/issues/FG/FG-XEFG-MENU-MULTIPLIER-FREEZE.md`. Associated test: `tests/xefg_menu_multiplier_queue_unit.cpp`.
+     - **Source=OptiScaler controls: Off, Force UI Recomposition, Dynamic MFG (verified in-game by the maintainer, v0.10.9-pre4; Force UI Recomposition only partly effective)**:
+       - All three apply only while XeMFG runs with `Source=OptiScaler`. With `Source=Game` the game owns the multiplier, its on/off and its hudless tags: never extend them there.
+       - **Off** (`OptiScaler/framegen/xefg/XeMfgOffPolicy.h`):
+         - The multiplier slider starts at Off only when XeMFG owns on/off (`ownsOnOff`).
+         - Off sets `FGEnabled` as a volatile value; `EvaluateState` deactivates XeFG. Never use the count-0 warm passthrough for it: on Upscaler input `EvaluateState` re-activates an inactive XeFG every frame.
+         - Off is session-only: never save it; `MaxInterpolatedFrames` stays 1..5. Off never touches the saved count, the ceiling patch or the frame count.
+       - **Force UI Recomposition** (`[XeMFG] ForceUIRecomposition`, `OptiScaler/framegen/xefg/XeMfgUiPolicy.h`):
+         - XeFG recomposes the UI only from a hudless image or a UI texture; on this source HUDFix is the only hudless source. It reduces UI flicker but does not remove it (maintainer, HUDFix Limit 1–3).
+         - `XeMfgLoader::SyncUiRecomposition` forces `FGHUDFix` and `FGXeFGUIComposition` on and `FGHUDFixExtended` off, all volatile. Unchecking restores the user's values from `value_for_config()`. Never write them as saved values.
+         - It runs at the top of `XeFG_Dx12::EvaluateState`, where the swapchain interop is known, and acts only on a change. The menu only stores the setting.
+         - It is blocked by `DisableHUDFix` / the `DisableHudfix` quirk and on the D3D11 bridge, where a forced `FGHUDFix` would drop XeFG's backbuffer tagging.
+         - **Never offer HUDFix "Extended" in this section**: in the pre4 test it crashed the game and nearly the whole system (`e24ea737`).
+       - **Dynamic MFG** (`[XeMFG] DynamicMFG`, `DynamicTargetFps`; `OptiScaler/framegen/xefg/XeMfgDynamicPolicy.h`):
+         - Picks the fewest frames in `[1, MaxInterpolatedFrames]` reaching the target, from `XeFGPacing::RenderTimeMs()` only. The target is 0 = display refresh (`Util::GetActiveRefreshRate`), never above an OptiScaler FPS limit.
+         - One step per decision, 5 % hysteresis, 1 s cooldown. Under an FPS limit a step down is a probe with backoff (5 s to 60 s): the measured time includes the limit's wait.
+         - It runs in `XeFG_Dx12::Present` right after the queued menu count, through `SetInterpolatedFrameCount`: never from the menu, never `Deactivate()`, never a ceiling-patch rewrite per change.
+         - While it runs, the slider is only the ceiling and must not write `FGXeFGInterpolationCount`: `Dispatch` would apply the ceiling for a frame. Turning it off queues the fixed count.
+         - The `XeFGPacing::SetOutputCapFps(FpsLimitSync::OutputCapFps(...))` line in `Present` stays as it is; the controller computes the cap itself.
+       - Open, not caused by these features: with Source=OptiScaler, Extra Pacing loses some FPS, and OptiScaler's FPS limit stutters where RTSS does not (doc section 7.1). The Source=Game fixes hold.
+       - Documentation: `docs/issues/FG/FG-XEMFG-OPTISCALER-SOURCE-CONTROLS.md`. Associated tests: `tests/xemfg_off_switch_unit.cpp`, `tests/xemfg_ui_recomposition_unit.cpp`, `tests/xemfg_dynamic_mfg_unit.cpp`.
      - **Upscaler GPU-Time Read Chosen by Feature Type (verified in-game, Metro 2033 Redux)**:
        - `LocalPresent` (`wrapped_swapchain.cpp`) and `FGHooks::FGPresent` must pick the argument of `IFeature::ReadUpscalerTime` / `ReadDetailedGpuTimes` through `FgGpuTimeSource::Classify` + `Resolve` (`OptiScaler/hooks/FgGpuTimeSource.h`): native D3D12 features get the D3D12 queue, D3D11 features the D3D11 context, the `Dx11wDx12` / `VkwDx12` wrappers whichever exists, anything else skips the read. Never choose by swapchain interop: a game with D3D12 NGX and a D3D11 swapchain (Metro Redux) gets a native D3D12 feature on a `Dx11wDx12` swapchain, and a D3D11 context passed to it crashed inside `d3d11` after the intro.
        - Read once per present: the GPU-time rings advance on every read.
@@ -478,6 +498,9 @@ description: Architecture, frame generation, and safety rules for OptiScaler
        - `tests/reflex_fg_count_flap_unit.cpp` (Tests 1–5)
        - `tests/fps_limit_dxvk_owner_unit.cpp` (Tests 1–3)
        - `tests/xell_game_context_limit_unit.cpp` (Tests 1–5)
+       - `tests/xemfg_off_switch_unit.cpp` (Tests 1–6)
+       - `tests/xemfg_ui_recomposition_unit.cpp` (Tests 1–7)
+       - `tests/xemfg_dynamic_mfg_unit.cpp` (Tests 1–10)
 
 9. **Linux / Proton: Vulkan Menu Overlay and Swapchain Wrapping (verified in-game, Metro 2033 Redux on Linux, v0.9.87-pre5 / pre6)**:
    - On Proton, D3D games present through DXVK / vkd3d-proton, so OptiScaler's Vulkan hooks (`Vulkan_Hooks.cpp`, `MenuOverlayVk`) also see D3D games' presents, from DXVK's / vkd3d-proton's own threads. A window resize (F11, alt-tab) reaches the window long before those layers recreate their Vulkan swapchains.

@@ -490,6 +490,14 @@ bool Config::Reload(std::filesystem::path iniPath)
             if (!XeMfgExtraPacing.has_value())
                 XeMfgExtraPacing.set_from_config(readBool("XeFG", "ExtraPacing"));
 
+            XeMfgForceUiRecomposition.set_from_config(readBool("XeMFG", "ForceUIRecomposition"));
+
+            XeMfgDynamic.set_from_config(readBool("XeMFG", "DynamicMFG"));
+            XeMfgDynamicTargetFps.set_from_config(readFloat("XeMFG", "DynamicTargetFps"));
+            if (XeMfgDynamicTargetFps.has_value() &&
+                !(XeMfgDynamicTargetFps.value() >= 0.0f && XeMfgDynamicTargetFps.value() <= 1000.0f))
+                XeMfgDynamicTargetFps.reset();
+
             auto xemfgForceBorderless = readBool("XeMFG", "ForceBorderless");
             if (xemfgForceBorderless.has_value())
                 FGXeFGForceBorderless.set_from_config(xemfgForceBorderless);
@@ -1498,6 +1506,11 @@ bool Config::SaveIni(std::filesystem::path destination)
         ini.SetValue("XeMFG", "MaxInterpolatedFrames",
                      GetIntValue(Instance()->XeMfgMaxFrames.value_for_config()).c_str());
         ini.SetValue("XeMFG", "ExtraPacing", GetBoolValue(Instance()->XeMfgExtraPacing.value_for_config()).c_str());
+        ini.SetValue("XeMFG", "ForceUIRecomposition",
+                     GetBoolValue(Instance()->XeMfgForceUiRecomposition.value_for_config()).c_str());
+        ini.SetValue("XeMFG", "DynamicMFG", GetBoolValue(Instance()->XeMfgDynamic.value_for_config()).c_str());
+        ini.SetValue("XeMFG", "DynamicTargetFps",
+                     GetFloatValue(Instance()->XeMfgDynamicTargetFps.value_for_config()).c_str());
         ini.SetValue("XeMFG", "ForceBorderless",
                      GetBoolValue(Instance()->FGXeFGForceBorderless.value_for_config()).c_str());
     }

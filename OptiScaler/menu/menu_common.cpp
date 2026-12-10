@@ -11,6 +11,7 @@
 #include <misc/HagsPolicy.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
 #include <framegen/xefg/XeMfgLoader.h>
+#include <framegen/xefg/XeMfgOffPolicy.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
 #include <nvapi/NvApiHooks.h>
 
@@ -4455,7 +4456,13 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 liveMultiplier = config->XeMfgMaxFrames.value_or(3);
             }
 
-            if (liveMultiplier > 0)
+            if (xeActive && XeMfgLoader::IsSourceOptiScaler() && !config->FGEnabled.value_or_default())
+            {
+                ImGui::TextDisabled("In-Game Multiplier: Off (turned off below)");
+                ShowHelpMarker("Frame generation is off for this session. Move the multiplier slider to 1 or higher "
+                               "to turn it back on.");
+            }
+            else if (liveMultiplier > 0)
             {
                 if (isVulkan)
                 {
@@ -4487,26 +4494,173 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
             }
 
             // MaxInterpolatedFrames slider
-            int maxFrames = config->XeMfgMaxFrames.value_or(3);
-            const char* xeFrameLabels[] = { "1 (2X FG)", "2 (3X FG)", "3 (4X FG) [Default]", "4 (5X FG)", "5 (6X FG)" };
-            const char* currentLabel =
-                (maxFrames >= 1 && maxFrames <= 5) ? xeFrameLabels[maxFrames - 1] : xeFrameLabels[2];
-            if (ImGui::SliderInt("Max Interpolated Frames##xemfg", &maxFrames, 1, 5, currentLabel))
+            // With Source=OptiScaler the slider starts at "Off" (session only, XeMfgOffPolicy.h).
+            const bool ownsOnOff = xeActive && XeMfgLoader::IsSourceOptiScaler();
+            const bool dynamicOn = XeMfgLoader::DynamicForSession();
+            const int savedFrames = config->XeMfgMaxFrames.value_or(XeMfgOffPolicy::DefaultFrames);
+            int sliderFrames =
+                XeMfgOffPolicy::SliderValue(ownsOnOff, config->FGEnabled.value_or_default(), savedFrames);
+            const char* xeFrameLabels[] = { "Off",       "1 (2X FG)", "2 (3X FG)", "3 (4X FG) [Default]",
+                                            "4 (5X FG)", "5 (6X FG)" };
+            if (ImGui::SliderInt("Max Interpolated Frames##xemfg", &sliderFrames, XeMfgOffPolicy::SliderMin(ownsOnOff),
+                                 XeMfgOffPolicy::MaxFrames, xeFrameLabels[sliderFrames]))
             {
-                config->XeMfgMaxFrames = maxFrames;
-                config->FGXeFGInterpolationCount = maxFrames;
-                if (XeMfgLoader::IsEnabled())
-                    XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(maxFrames));
-                if (state.currentFG != nullptr && !state.currentFG->IsPassthrough())
-                    state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(maxFrames));
+                const auto change = XeMfgOffPolicy::OnSliderChange(ownsOnOff, sliderFrames, savedFrames);
+
+                if (ownsOnOff && config->FGEnabled.value_or_default() != change.fgEnabled)
+                {
+                    LOG_INFO("XeMFG: frame generation turned {} from the menu", change.fgEnabled ? "on" : "off");
+                    config->FGEnabled.set_volatile_value(change.fgEnabled);
+                }
+
+                // With Dynamic MFG the slider is only the ceiling: the present thread picks the count, and writing
+                // FGXeFGInterpolationCount here would make Dispatch apply the ceiling for a frame.
+                config->XeMfgMaxFrames = change.savedFrames;
+                if (!dynamicOn)
+                    config->FGXeFGInterpolationCount = change.savedFrames;
+                if (change.setCeiling && XeMfgLoader::IsEnabled())
+                    XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(change.savedFrames));
+                if (change.requestCount && !dynamicOn && state.currentFG != nullptr &&
+                    !state.currentFG->IsPassthrough())
+                    state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(change.savedFrames));
             }
             ShowHelpMarker("Number of interpolated frames generated per real rendered frame (allowed in XeFG and "
                            "advertised to Streamline).\n"
+                           "With Dynamic MFG on, this is the most frames it may pick.\n"
+                           "Off = no frame generation (Source=OptiScaler only; lasts until the game exits)\n"
                            "1 = 2X FG (1 interpolated frame)\n"
                            "2 = 3X FG (2 interpolated frames)\n"
                            "3 = 4X FG (3 interpolated frames, default)\n"
                            "4 = 5X FG (4 interpolated frames)\n"
                            "5 = 6X FG (5 interpolated frames)");
+
+            // Dynamic MFG (Source=OptiScaler, XeMfgDynamicPolicy.h). The menu only stores the settings: the count is
+            // chosen in XeFG_Dx12::Present on the game's present thread (rule §8).
+            if (XeMfgLoader::IsSourceOptiScaler())
+            {
+                bool dynamicMfg = config->XeMfgDynamic.value_or_default();
+                if (ImGui::Checkbox("Dynamic MFG##xemfg", &dynamicMfg))
+                {
+                    config->XeMfgDynamic = dynamicMfg;
+
+                    // Back to the slider's fixed count when turned off.
+                    if (!dynamicMfg)
+                    {
+                        const int fixedFrames = XeMfgOffPolicy::ClampFrames(savedFrames);
+                        config->FGXeFGInterpolationCount = fixedFrames;
+                        if (state.currentFG != nullptr && !state.currentFG->IsPassthrough())
+                            state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(fixedFrames));
+                    }
+                }
+                ShowHelpMarker("Picks the number of generated frames by itself to reach the target FPS,\n"
+                               "using the fewest frames that get there (up to the multiplier above).\n"
+                               "Fewer generated frames mean less latency and fewer artifacts.\n\n"
+                               "Target 0 = the display refresh rate. An OptiScaler FPS limit lowers the target\n"
+                               "to the limit. Under a limit, fewer frames are tried now and then and kept only\n"
+                               "if the target is still reached.");
+
+                if (dynamicMfg)
+                {
+                    ImGui::Indent();
+
+                    float targetFps = config->XeMfgDynamicTargetFps.value_or_default();
+                    ImGui::PushItemWidth(150.0f * menuScale);
+                    if (ImGui::SliderFloat("Target FPS##xemfg_dynamic", &targetFps, 0.0f, 360.0f,
+                                           targetFps <= 0.0f ? "Display refresh" : "%.0f fps"))
+                        config->XeMfgDynamicTargetFps = std::clamp(targetFps, 0.0f, 1000.0f);
+                    ImGui::PopItemWidth();
+                    ShowHelpMarker("0 = the refresh rate of the display the game is on.\n"
+                                   "Ctrl+click to type a value.");
+
+                    const double lastTarget = XeMfgLoader::LastDynamicTarget();
+                    const int liveFrames = state.currentFG != nullptr && !state.currentFG->IsPassthrough()
+                                               ? static_cast<int>(state.currentFG->GetInterpolatedFrameCount())
+                                               : 0;
+                    if (dynamicOn && lastTarget > 0.0 && liveFrames > 0)
+                    {
+                        const char* source = XeMfgLoader::LastDynamicTargetFromCap()           ? " (FPS limit)"
+                                             : XeMfgLoader::LastDynamicTargetFromRefreshRate() ? " (display refresh)"
+                                                                                               : "";
+                        StatusTextWrapped(menuScale, "Dynamic: %dX now, target %.0f fps%s", liveFrames + 1, lastTarget,
+                                          source);
+                    }
+                    else if (dynamicOn)
+                    {
+                        ImGui::TextDisabled("Dynamic: waiting for XeFG");
+                    }
+
+                    ImGui::Unindent();
+                }
+            }
+
+            // Force UI Recomposition (Source=OptiScaler, XeMfgUiPolicy.h). The menu only stores the setting: the
+            // game thread applies it in XeFG_Dx12::EvaluateState (rule §8: the menu never calls into XeFG).
+            if (XeMfgLoader::IsSourceOptiScaler())
+            {
+                const auto uiBlock = XeMfgLoader::UiRecompositionBlock();
+                const bool uiBlocked = xeActive && uiBlock != XeMfgUiPolicy::Block::None &&
+                                       uiBlock != XeMfgUiPolicy::Block::NotOptiScalerSource;
+                bool forceUi = config->XeMfgForceUiRecomposition.value_or_default();
+
+                ImGui::BeginDisabled(uiBlocked && !forceUi);
+                if (ImGui::Checkbox("Force UI Recomposition##xemfg", &forceUi))
+                    config->XeMfgForceUiRecomposition = forceUi;
+                ImGui::EndDisabled();
+                ShowHelpMarker("Keeps the HUD / UI out of frame interpolation, like DLSS-G preset B.\n"
+                               "HUDFix captures the picture before the UI is drawn (hudless), and XeFG\n"
+                               "draws the real UI from the game frame over every generated frame.\n"
+                               "Reduces UI flicker, most at low base framerates.\n\n"
+                               "Works only where HUDFix finds a hudless image in this game.\n"
+                               "HUDFix might cause crashes in some games.");
+
+                if (uiBlock == XeMfgUiPolicy::Block::HudfixDisabled && xeActive)
+                {
+                    StatusTextWrapped(menuScale, "Not available: HUDFix is disabled for this game.");
+                }
+                else if (uiBlock == XeMfgUiPolicy::Block::SwapchainInterop && xeActive)
+                {
+                    StatusTextWrapped(menuScale, "Not available: HUDFix does not run on DirectX 11 games.");
+                }
+                else if (forceUi && xeActive)
+                {
+                    ImGui::Indent();
+
+                    const bool usingHudless = state.currentFG != nullptr && state.currentFG->IsUsingHudlessAny();
+                    switch (XeMfgUiPolicy::Status(XeMfgLoader::UiRecompositionForced(), usingHudless))
+                    {
+                    case XeMfgUiPolicy::HudlessStatus::Captured:
+                        ImGui::TextColored(toneMapColor(ImVec4(0.2f, 0.9f, 0.2f, 1.0f)),
+                                           "Hudless: captured (UI recomposed)");
+                        break;
+                    case XeMfgUiPolicy::HudlessStatus::Searching:
+                        ImGui::TextColored(toneMapColor(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)),
+                                           "Hudless: not found yet (UI not recomposed)");
+                        ShowHelpMarker("HUDFix has not found a hudless image in this game yet.\n"
+                                       "Try a higher Limit below.");
+                        break;
+                    case XeMfgUiPolicy::HudlessStatus::Off:
+                        ImGui::TextDisabled("Hudless: starting");
+                        break;
+                    }
+
+                    ImGui::PushItemWidth(95.0f * menuScale);
+                    int hudFixLimit = config->FGHUDLimit.value_or_default();
+                    if (ImGui::InputInt("Limit##xemfg_hudfix", &hudFixLimit))
+                        config->FGHUDLimit = std::clamp(hudFixLimit, 1, 999);
+                    ImGui::PopItemWidth();
+                    ShowHelpMarker("Which matching picture HUDFix takes as hudless (1 = first).\n"
+                                   "Raise it if the UI still flickers; high values might cause crashes!");
+
+                    // No "Extended" here: it crashed the game and nearly the whole system in testing, so forced
+                    // recomposition keeps it off (XeMfgLoader::SyncUiRecomposition).
+                    ImGui::SameLine(0.0f, 16.0f);
+                    if (ImGui::Button("Res##xemfg_hudfix"))
+                        _showHudlessWindow = !_showHudlessWindow;
+                    ShowHelpMarker("Shows the captured hudless candidates.");
+
+                    ImGui::Unindent();
+                }
+            }
 
             bool fgDV = config->FGXeFGDebugView.value_or_default();
             if (ImGui::Checkbox("Debug Markers (Corners)##xemfg", &fgDV))

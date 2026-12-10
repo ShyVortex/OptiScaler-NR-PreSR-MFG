@@ -10,6 +10,7 @@
 #include <scanner/scanner.h>
 
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <vector>
 
@@ -169,6 +170,85 @@ bool IsSourceOptiScaler()
         return false;
     return config->XeMfgSourceValue() == XeMfgSource::OptiScaler;
 }
+
+static std::atomic<bool> g_uiRecompositionForced { false };
+
+XeMfgUiPolicy::Block UiRecompositionBlock()
+{
+    auto config = Config::Instance();
+    if (!config)
+        return XeMfgUiPolicy::Block::NotOptiScalerSource;
+
+    const auto& state = State::Instance();
+    return XeMfgUiPolicy::BlockReason(SrEnabledForSession() && !state.externalFrameGeneration,
+                                      config->FGDisableHUDFix.value_or_default(),
+                                      state.swapchainInteropApi != SwapchainInteropApi::None);
+}
+
+bool UiRecompositionForced() { return g_uiRecompositionForced.load(std::memory_order_relaxed); }
+
+void SyncUiRecomposition()
+{
+    auto config = Config::Instance();
+    if (!config)
+        return;
+
+    const auto block = UiRecompositionBlock();
+    const bool wantForce = XeMfgUiPolicy::ShouldForce(config->XeMfgForceUiRecomposition.value_or_default(), block);
+
+    switch (XeMfgUiPolicy::Sync(wantForce, UiRecompositionForced()))
+    {
+    case XeMfgUiPolicy::Action::Force:
+        config->FGHUDFix.set_volatile_value(true);
+        config->FGXeFGUIComposition.set_volatile_value(true);
+        // HUDFix "Extended" crashed the game in testing (and nearly the system): never with forced recomposition.
+        config->FGHUDFixExtended.set_volatile_value(false);
+        g_uiRecompositionForced.store(true, std::memory_order_relaxed);
+        LOG_INFO("XeMFG: Force UI Recomposition on (HUDFix hudless capture + XeFG UI composition)");
+        break;
+
+    case XeMfgUiPolicy::Action::Restore:
+        // value_for_config() is the user's own value while a volatile one is set; both defaults are false.
+        config->FGHUDFix.set_volatile_value(config->FGHUDFix.value_for_config().value_or(false));
+        config->FGXeFGUIComposition.set_volatile_value(config->FGXeFGUIComposition.value_for_config().value_or(false));
+        config->FGHUDFixExtended.set_volatile_value(config->FGHUDFixExtended.value_for_config().value_or(false));
+        g_uiRecompositionForced.store(false, std::memory_order_relaxed);
+        LOG_INFO("XeMFG: Force UI Recomposition off (block reason {}), HUDFix={} UIComposition={}",
+                 static_cast<int>(block), config->FGHUDFix.value_or_default(),
+                 config->FGXeFGUIComposition.value_or_default());
+        break;
+
+    case XeMfgUiPolicy::Action::None:
+        return;
+    }
+
+    // Same as the OptiFG HUDFix checkbox: drop captured hudless candidates and restart FG cleanly.
+    auto& state = State::Instance();
+    state.clearCapturedHudlesses = true;
+    state.fgChanged = true;
+}
+
+static std::atomic<double> g_dynamicTarget { 0.0 };
+static std::atomic<bool> g_dynamicTargetFromRefresh { false };
+static std::atomic<bool> g_dynamicTargetFromCap { false };
+
+bool DynamicForSession()
+{
+    auto config = Config::Instance();
+    return config != nullptr && SrEnabledForSession() && !State::Instance().externalFrameGeneration &&
+           config->XeMfgDynamic.value_or_default();
+}
+
+void NoteDynamicTarget(double targetFps, bool fromRefreshRate, bool fromCap)
+{
+    g_dynamicTarget.store(targetFps, std::memory_order_relaxed);
+    g_dynamicTargetFromRefresh.store(fromRefreshRate, std::memory_order_relaxed);
+    g_dynamicTargetFromCap.store(fromCap, std::memory_order_relaxed);
+}
+
+double LastDynamicTarget() { return g_dynamicTarget.load(std::memory_order_relaxed); }
+bool LastDynamicTargetFromRefreshRate() { return g_dynamicTargetFromRefresh.load(std::memory_order_relaxed); }
+bool LastDynamicTargetFromCap() { return g_dynamicTargetFromCap.load(std::memory_order_relaxed); }
 
 bool Pending()
 {
