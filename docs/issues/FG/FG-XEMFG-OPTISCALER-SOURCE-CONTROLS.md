@@ -12,7 +12,7 @@
   `fd79ff63` (Dynamic MFG), `a71ef121` (test build v0.10.9-pre4).
 - **Status**: in-game check by the maintainer on v0.10.9-pre4 (section 7). Force UI Recomposition: partial
   (flicker reduced, not gone). Dynamic MFG: works in the one game tested. HUDFix "Extended" removed from the
-  section after it crashed the game. Off: not reported on yet.
+  section after it crashed the game. Off: works.
 
 All three features apply only while XeMFG runs this session with `Source=OptiScaler` (`FGInput::Upscaler`). With
 `Source=Game` the game owns the multiplier, its on/off switch and its hudless tags, and nothing changes there.
@@ -165,7 +165,7 @@ Regression sweep, 44 tests, all PASS:
 - **HUDFix "Extended"** (offered in pre4 under this section): crashed the game, and nearly the whole system.
   Removed from the section and forced off while recomposition is forced.
 - **Dynamic MFG**: works in the one game tested.
-- **Off**: not reported on.
+- **Off**: works.
 
 ### 7.1 Unrelated issues found during the test (not caused by these features; open)
 
