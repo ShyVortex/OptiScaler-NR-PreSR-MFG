@@ -29,6 +29,7 @@
 // 12. A pre-310 game DLSS-G runtime (Remnant 2 ships 3.7.10, DLSS Unlocked #61) makes the headline "not running for
 //     this game" only on sdli1995 0.4.1+ with the mod loaded; a loader error keeps priority; details show the version.
 // 13. The menu shows the alternatives line only for a refused runtime, after the headline.
+// 14. A running headline too wide for the status width breaks before "(mod version)", never inside the version.
 
 using AmpereMfgLoader::ModVariant;
 using AmpereMfgLoader::Status;
@@ -242,6 +243,27 @@ int main()
     assert(headline < refusedLine && refusedLine < alternativesLine);
     std::puts("Test 13 PASS: the menu adds the alternatives under the headline for a refused runtime");
 
-    std::puts("All Ampere MFG status text tests passed (13/13).");
+    // Test 14
+    {
+        using namespace AmpereMfgStatusText;
+        assert(BreakBeforeModName("RTX 20/30 frame generation unlock: running (sdli1995 v0.4.3-bugfix2)") ==
+               "RTX 20/30 frame generation unlock: running\n(sdli1995 v0.4.3-bugfix2)");
+        assert(BreakBeforeModName("RTX 20/30 frame generation unlock: starting...") ==
+                   "RTX 20/30 frame generation unlock: starting..." &&
+               "no version part: unchanged");
+        assert(BreakBeforeModName("") == "");
+        assert(BreakBeforeModName("(x)") == "(x)" && "nothing before the bracket: unchanged");
+
+        AmpereMfgLoader::Status st;
+        st.DllFound = true;
+        st.DllLoaded = true;
+        st.ModName = "sdli1995 v0.4.3-bugfix2";
+        const std::string broken = BreakBeforeModName(HeadlineText(st));
+        assert(broken.find("\n(sdli1995 v0.4.3-bugfix2)") != std::string::npos);
+        assert(broken.find('\n') == broken.rfind('\n') && "one break only");
+    }
+    std::puts("Test 14 PASS: the running headline breaks before the mod version, never inside it");
+
+    std::puts("All Ampere MFG status text tests passed (14/14).");
     return 0;
 }

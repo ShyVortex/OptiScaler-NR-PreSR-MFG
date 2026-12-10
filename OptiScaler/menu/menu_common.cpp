@@ -3710,7 +3710,16 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     : headline == AmpereMfgStatusText::Headline::NotRunning ? ImVec4(1.f, 0.4f, 0.4f, 1.f)
                                                                             : ImVec4(1.f, 0.75f, 0.2f, 1.f);
                 ImGui::PushStyleColor(ImGuiCol_Text, toneMapColor(headlineColor));
-                StatusTextWrapped(menuScale, "%s", AmpereMfgStatusText::HeadlineText(status).c_str());
+                auto headlineText = AmpereMfgStatusText::HeadlineText(status);
+                if (headline == AmpereMfgStatusText::Headline::Running)
+                {
+                    const float cursorX = ImGui::GetCursorPosX();
+                    const float wrapWidth =
+                        MenuLayout::StatusWrapPosX(cursorX, ImGui::GetContentRegionAvail().x, menuScale) - cursorX;
+                    if (ImGui::CalcTextSize(headlineText.c_str()).x > wrapWidth)
+                        headlineText = AmpereMfgStatusText::BreakBeforeModName(headlineText);
+                }
+                StatusTextWrapped(menuScale, "%s", headlineText.c_str());
                 ImGui::PopStyleColor();
                 const auto details = AmpereMfgStatusText::DetailsText(status, AmpereMfgLoader::ResolveRouter());
                 ShowHelpMarker(details.c_str());
