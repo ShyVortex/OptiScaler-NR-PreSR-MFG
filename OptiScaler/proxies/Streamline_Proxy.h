@@ -10,6 +10,8 @@
 #include <proxies/StreamlineSessionPolicy.h>
 #include <hooks/Streamline_Hooks.h>
 
+#include <mutex>
+
 #include <sl.h>
 #include <sl_pcl.h>
 #include <sl_dlss_g.h>
@@ -336,6 +338,8 @@ class StreamlineProxy
 
     static bool InitWithD3D12(ID3D12Device* device)
     {
+        std::lock_guard<std::recursive_mutex> initLock(_initMutex);
+
         if (_isD3D12Inited)
             return true;
 
@@ -459,6 +463,8 @@ class StreamlineProxy
     // Shuts down only the D3D12 session this proxy created (never one it did not make, never a null export)
     static void ShutdownD3D12()
     {
+        std::lock_guard<std::recursive_mutex> initLock(_initMutex);
+
         if (!StreamlineSessionPolicy::MayShutdown(_ownsD3D12Session, _slShutdown != nullptr))
             return;
 
@@ -471,6 +477,8 @@ class StreamlineProxy
 
     static bool InitWithD3D11(ID3D11Device* device)
     {
+        std::lock_guard<std::recursive_mutex> initLock(_initMutex);
+
         if (_isD3D11Inited)
             return true;
 
@@ -548,6 +556,11 @@ class StreamlineProxy
 
   private:
     inline static HMODULE _dll = nullptr;
+    // slInit and the interposer's plugin startup are not re-entrant: the D3D12 device can appear on the
+    // swapchain path and on the D3D11->D3D12 interop path at the same time, and two callers that both pass the
+    // _isD3D12Inited check make Streamline start every plugin twice. One recursive mutex serialises the hosted
+    // Streamline boot; recursive because ShutdownD3D12 is reached from inside InitWithD3D12 on the same thread.
+    inline static std::recursive_mutex _initMutex {};
     inline static feature_version _slVersion {};
     inline static bool _isInited = false;
     inline static bool _isD3D11Inited = false;
