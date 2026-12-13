@@ -9,7 +9,7 @@
 - **Branch**: `merge-upstream`, v0.10.11-pre1 (port), v0.10.11-pre2 (early stop, section "Calibration Never Ended"),
   v0.10.11-pre3 (progress, plateau note and "Stop and keep best", section "Long Calibrations")
 - **Status**: ported; MSVC build passes; presets and calibrator confirmed in game on pre1 (The Last of Us Part II,
-  Windows); early-stop fix confirmed on pre2; pre3 in-game check pending.
+  Windows); early-stop fix confirmed on pre2; progress, plateau note and "Stop and keep best" confirmed on pre3.
 
 ## Goal
 Step 3 of the port of upstream's NR work up to v0.10.2. Step 1 (small fixes) merged through
@@ -180,7 +180,7 @@ So the user chose (2026-12-13) to be told, and to decide, instead.
   text, `Finish` keeping the best values, and no automatic stop.
 - `tests/nr_presets_menu_unit.cpp`: the button and the amber note.
 
-### In-game check (pending)
+### In-game check (confirmed on pre3, 2026-12-13)
 1. Calibrate to a preset the current settings are far from.
    - Expected: the status counts measurements, with a time left that shrinks.
 2. Wait for a plateau, or click "Stop and keep best" at any point.
@@ -210,7 +210,7 @@ Also:
   `nr_halo_dx12_unit`, `nr_motion_scale_unit`, `nr_finished_picture_gate_unit`, `nr_driver_gate_unit`,
   `nr_game_native_unit`, `nr_format_bouncing_unit`, `nr_memory_release_unit`, `nr_reapply_unit`.
 
-## In-Game Check (presets and calibrator confirmed on pre1; early stop confirmed on pre2)
+## In-Game Check (presets and calibrator confirmed on pre1; early stop on pre2; progress and stop on pre3)
 Any DX12 game with OptiScaler's NR. The steps are under DLSS Neural Rendering → "NR presets and calibration".
 
 1. **Save a preset.** Type a name and click "Save as new preset".
