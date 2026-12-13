@@ -655,6 +655,9 @@ class Solver
         Point low = Lowest, high = Highest;
         bool skin = false;      // also search SkinDetail .. Guard; otherwise they stay at their starting values
         unsigned budget = 2500; // measurements at most
+        // A loss at or below this ends the run: the picture is as close to the goal as it can be told apart (the
+        // first values may be there already). 0: never; the run goes on to the end of its search.
+        double enough = 0;
     };
 
     void Start(const Point& start, const Options& choices)
@@ -670,12 +673,14 @@ class Solver
         bestLoss = firstLoss = 0;
         trials = modelTrials = 0;
         first = true;
-        done = false;
+        done = matched = false;
         stage = Stage::Model;
         BeginInner();
     }
 
     bool Done() const { return done; }
+    // The run ended because a loss reached Options::enough.
+    bool Matched() const { return matched; }
     const Point& Trial() const { return inner.Trial(); } // the values to measure next
     const Point& Best() const { return best; }
     double BestLoss() const { return bestLoss; }
@@ -700,6 +705,11 @@ class Solver
         if (first)
             firstLoss = loss;
         first = false;
+        if (options.enough > 0 && bestLoss <= options.enough)
+        {
+            done = matched = true;
+            return;
+        }
         inner.Report(loss);
         if (!inner.Done() && trials < options.budget)
             return;
@@ -732,7 +742,7 @@ class Solver
     Point best {};
     double bestLoss = 0, firstLoss = 0;
     unsigned trials = 0, modelTrials = 0;
-    bool first = true, done = false;
+    bool first = true, done = false, matched = false;
     Stage stage = Stage::Model;
 
     void BeginInner()

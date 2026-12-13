@@ -403,6 +403,63 @@ void SolverChecks()
               "goal, flat response, small budget, fixed sliders, skin settings, masked search");
 }
 
+// ---- Early stop (fork) ----------------------------------------------------------------------------------------
+// A start that matches the goal already, or a search that reaches it, ends once the loss is at Options::enough
+// (TLOU2 report: calibrating to a preset equal to the settings in use ran for minutes without a result).
+void EnoughChecks()
+{
+    const Model model(7);
+    const Point target = Five(0.8f, 1.2f, 0.6f, 1.3f, 1.5f);
+    const Picture goal = model.Render(target);
+    const auto measure = [&](const Point& values) { return Difference(model.Render(values), goal); };
+
+    // Without the option a perfect start still searches every range (what the report saw).
+    {
+        const auto out = Solve(target, Solver::Options {}, measure);
+        expect(out.trials > 100, "without enough, a perfect start was expected to keep searching");
+    }
+    // With it: one measurement, start kept, Matched.
+    {
+        Solver::Options options;
+        options.enough = 1e-6;
+        Solver solver;
+        solver.Start(target, options);
+        solver.Report(measure(solver.Trial()));
+        expect(solver.Done() && solver.Matched() && solver.Trials() == 1, "a perfect start did not end at once");
+        expect(solver.Best() == target && solver.BestLoss() == 0, "a perfect start did not keep its values");
+    }
+    // A start within the noise of the goal (here a loss of 1e-7) also ends at once.
+    {
+        Solver::Options options;
+        options.enough = 1e-6;
+        Solver solver;
+        solver.Start(Five(1, 1, 1, 1, 1), options);
+        solver.Report(1e-7);
+        expect(solver.Done() && solver.Matched() && solver.Trials() == 1, "a start within the noise did not end");
+    }
+    // A reachable goal from elsewhere stops early, at or below the level, and sooner than a full search.
+    {
+        const auto full = Solve(Five(1, 1, 1, 1, 1), Solver::Options {}, measure);
+        Solver::Options options;
+        options.enough = 1e-4; // 40 dB
+        const auto early = Solve(Five(1, 1, 1, 1, 1), options, measure);
+        expect(early.loss <= options.enough && early.trials < full.trials, "a reachable goal did not stop early");
+        std::printf("  early stop at 40 dB: %u measurements instead of %u (%.1f dB)\n", early.trials, full.trials,
+                    Decibels(early.loss));
+    }
+    // A goal it cannot reach is not cut short: Matched stays false.
+    {
+        Solver::Options options;
+        options.enough = 1e-6;
+        Solver solver;
+        solver.Start(Five(1, 1, 1, 1, 1), options);
+        while (!solver.Done())
+            solver.Report(0.25);
+        expect(!solver.Matched(), "a flat, distant response was reported as matched");
+    }
+    std::puts("PASS early stop: perfect start ends after one measurement, noise-level start, reachable goal stops "
+              "early, unreachable goal unchanged");
+}
 } // namespace
 
 int main()
@@ -412,6 +469,7 @@ int main()
         PictureChecks();
         ReaderChecks();
         SolverChecks();
+        EnoughChecks();
     }
     catch (const std::exception& error)
     {

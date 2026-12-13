@@ -75,6 +75,15 @@ int main()
            "the session settings are restored");
     expect(Has(calibrate, "Presets::Apply(config, run.working);"), "a run without a result restores the settings");
 
+    // 4b. Early stop: the run ends once NR's picture is as close to the goal as can be measured, and a start that
+    //     matches already changes nothing (TLOU2 report, v0.10.11-pre1).
+    expect(Has(calibrate, "options.enough = std::max(kEnoughLoss, run.floor);") &&
+               Has(calibrate, "constexpr double kEnoughLoss = 1e-6;"),
+           "the solver gets the early-stop level");
+    expect(Has(calibrate, "if (run.solver.Matched() && run.solver.Trials() == 1)") && Has(calibrate, "already matches"),
+           "a start that matches already ends at once");
+    expect(Has(calibrate, "): nothing was changed.\""), "the already-matches report");
+
     // 5. The capture hands a reader its pictures instead of writing files, and keeps its buffers for the next one.
     expect(Has(capture, "std::function<void(const DlssNr::ReadbackImage&)> reader_;") && Has(capture, "bool Rearm()") &&
                Has(capture, "bool spent_ = false;"),

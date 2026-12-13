@@ -40,6 +40,8 @@ void Publish(bool active, std::string text)
 constexpr unsigned kSettleModel = 10, kSettleBlend = 2;
 // NR frames without a picture before the run gives up.
 constexpr unsigned kPatience = 900;
+// The smallest difference the calibrator asks for: a likeness of 60 dB.
+constexpr double kEnoughLoss = 1e-6;
 
 // The NR thread's own state.
 struct Run
@@ -220,6 +222,9 @@ void Measured(Config& config, capture::FrameCapture& frames)
         Presets::Apply(config, run.working);
         NrCalibrate::Solver::Options options; // the sliders' own ranges
         options.skin = run.skin;
+        // Stop once NR's picture is as close to the goal as two of the goal's own pictures are to each other (never
+        // asking for more than 60 dB): without it a start that matches already searched every range to the end.
+        options.enough = std::max(kEnoughLoss, run.floor);
         run.solver.Start(run.start, options);
         run.phase = Run::Phase::Working;
         // Allow the working preset's history to settle again after measuring the goal.
@@ -236,6 +241,10 @@ void Measured(Config& config, capture::FrameCapture& frames)
                    "settings (do both run NR at the same place and size?). The settings are as they were.",
                    nullptr);
     run.solver.Report(loss);
+    if (run.solver.Trials() == 1)
+        LOG_INFO("NR calibration: pass {} with the current values: likeness {} (two pictures of the preset to match: "
+                 "{}; enough at {})",
+                 run.pass + 1, Likeness(loss), Likeness(run.floor), Likeness(std::max(kEnoughLoss, run.floor)));
     if (!run.solver.Done())
     {
         ApplyTrial(config);
@@ -244,6 +253,11 @@ void Measured(Config& config, capture::FrameCapture& frames)
                                   Likeness(run.solver.FirstLoss())));
         return;
     }
+    if (run.solver.Matched() && run.solver.Trials() == 1)
+        return End(config, frames,
+                   std::format("Pass {} already matches \"{}\" (likeness {}): nothing was changed.", run.pass + 1,
+                               run.goalName, Likeness(run.solver.FirstLoss())),
+                   nullptr);
     const auto& best = run.solver.Best();
     auto text = std::format("Calibrated pass {} to \"{}\" with {} measurements: likeness {} before, {} after",
                             run.pass + 1, run.goalName, run.solver.Trials(), Likeness(run.solver.FirstLoss()),
@@ -251,6 +265,8 @@ void Measured(Config& config, capture::FrameCapture& frames)
     if (run.floor >= 0)
         text += std::format(" (two frames of the preset to match: {})", Likeness(run.floor));
     text += ".";
+    if (run.solver.Matched())
+        text += " Stopped early: NR's picture is as close to the preset's as can be measured.";
     const unsigned count = run.solver.Sliders();
     for (unsigned i = 0; i < count; ++i)
         text += std::format(" {} {:.2f} -> {:.2f}{}", NrCalibrate::Names[i], run.start[i], best[i],

@@ -6,8 +6,9 @@
 - **Driver**: NVIDIA 580.196.07 (checked 2026-12-13 with `uname -r`, `/etc/os-release`, `nvidia-smi`)
 - **Upstream commit**: `e468b65d` (wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass, 2026-11-20, on
   `codex/release-v0.10.2`), plus the comment wording of `b2552f62`.
-- **Branch**: `merge-upstream`, v0.10.11-pre1
-- **Status**: ported; g++ unit tests pass; MSVC build and in-game check pending.
+- **Branch**: `merge-upstream`, v0.10.11-pre1 (port), v0.10.11-pre2 (early stop, section "Calibration Never Ended")
+- **Status**: ported; MSVC build passes; presets and calibrator confirmed in game on pre1 (The Last of Us Part II,
+  Windows); early-stop fix on pre2, in-game check pending.
 
 ## Goal
 Step 3 of the port of upstream's NR work up to v0.10.2. Step 1 (small fixes) merged through
@@ -77,6 +78,59 @@ Upstream's commit adds two features:
 - `NR calibration: Calibration cancelled: the settings are as they were.`
 - `NR calibration: Calibration stopped: <why> The settings are as they were.`
 
+## Calibration Never Ended When the Pass Already Matched the Preset (v0.10.11-pre2)
+
+### Reported symptom
+The maintainer tested in The Last of Us Part II on Windows, v0.10.11-pre1, with the edit pass's settings already
+equal to the chosen preset. Their words: "starting calibration on that preset may lead to an infinite cycle of no
+improvements."
+- In `OptiScaler_infinite-calibration.log`, the run lasted from 10:26:13 until Cancel at 10:30:35. It did 58 model
+  rebuilds and gave no result.
+- A normal run on the same day (`OptiScaler.log`) ended after 889 measurements, going from 20.10 dB to 43.87 dB.
+
+### Validity and cause
+This is a genuine defect, and upstream has it too: `256b5551` only changes how the pictures settle.
+- The solver is bounded (2500 measurements, 120 sets of model values) but had no stop for "as close as it can
+  get".
+- From a perfect start nothing beats the first loss. The solver still scanned every slider's whole range twice and
+  then refined.
+- Every model-slider trial rebuilds the NR model and waits 10 frames. The run therefore takes many minutes, with a
+  status line that never improves.
+
+### Fix
+- **Solver** (`NrCalibrate::Solver::Options::enough`): a loss at or below this level ends the run, also right
+  after the first measurement. `Solver::Matched()` says that is why the run ended. The default is 0, which means
+  never, so upstream's behaviour and checks are unchanged.
+- **Level:** the calibrator sets it to `max(1e-6, floor)`. 1e-6 is a likeness of 60 dB. `floor` is the
+  difference between two pictures of the preset to match, so the solver never chases noise it cannot measure.
+- **Matching start:** a run that ends on its first measurement reports `Pass N already matches "<preset>"
+  (likeness X dB): nothing was changed.` and restores the settings exactly as they were. It does not write the
+  rounded start values.
+- **Early stop later in a run:** the result line ends with "Stopped early: NR's picture is as close to the preset's
+  as can be measured."
+- **New log line:** `NR calibration: pass N with the current values: likeness X dB (two pictures of the preset to
+  match: Y; enough at Z)`. It shows how close the first measurement was.
+- **Remaining risk:** the solver rounds the start to two decimals. If the sliders hold more decimals, the first
+  measurement can miss the 60 dB level, and the run then goes on as a normal run. That new log line shows when this
+  happens.
+
+### Tests
+- `tests/nr_calibrate_unit.cpp`, `EnoughChecks`:
+  - without the level, a perfect start still searches more than 100 times, as the report saw;
+  - with it, a perfect start, or a start within the noise, ends after one measurement with its values kept;
+  - a reachable goal with a 40 dB level stops after 139 measurements instead of 669;
+  - an unreachable goal is never reported as matched.
+
+  The test does not compile against the old solver.
+- `tests/nr_calibrate_wiring_unit.cpp` checks the calibrator side.
+
+### In-game check (pending)
+1. Load a preset, then calibrate pass 1 to that same preset.
+   - Expected: within seconds, `Pass 1 already matches "<name>" ... nothing was changed.`
+   - Expected: no slider moves.
+2. Calibrate to a different preset.
+   - Expected: a normal result, as on pre1.
+
 ## Fork Invariants Left Unchanged (rule §6)
 - The `altSurfaces` format-bouncing cache, the contextual post-SR driver error, `TuningMatchesFeature`.
 - Halo suppression / `passClamp`, MatchGuides / RenderMotionScale.
@@ -100,7 +154,7 @@ Also:
   `nr_halo_dx12_unit`, `nr_motion_scale_unit`, `nr_finished_picture_gate_unit`, `nr_driver_gate_unit`,
   `nr_game_native_unit`, `nr_format_bouncing_unit`, `nr_memory_release_unit`, `nr_reapply_unit`.
 
-## In-Game Check (pending)
+## In-Game Check (presets and calibrator confirmed on pre1; early stop pending)
 Any DX12 game with OptiScaler's NR. The steps are under DLSS Neural Rendering → "NR presets and calibration".
 
 1. **Save a preset.** Type a name and click "Save as new preset".
