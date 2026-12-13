@@ -1799,6 +1799,8 @@
     <ClInclude Include="dlssnr\DlssNr_MenuOverlay.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="dlssnr\DlssNr_MenuSections.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="dlssnr\NrCalibrate.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="dlssnr\DlssNr_Presets.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="dlssnr\DlssNr_Presets.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="dlssnr\DlssNr_Pipeline_Dx12.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="dlssnr\DlssNr_Pipeline_Dx12.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="dlssnr\DlssNr_Proxy.cpp"><Filter>Source Files</Filter></ClCompile>
