@@ -181,6 +181,12 @@ So the user chose (2026-12-13) to be told, and to decide, instead.
 - `tests/nr_presets_menu_unit.cpp`: the button and the amber note.
 
 ### In-game check (confirmed on pre3, 2026-12-13)
+Log of the pre3 check (The Last of Us Part II, Windows):
+- A matching start ended at once (120 dB). A close goal stopped early after 18 measurements (26.32 → 62.84 dB).
+- A far goal reached 53.07 dB at measurement 90 and gained nothing after it. The plateau warning came at
+  measurement 390, and "Stop and keep best" ended the run at 569 with 53.07 dB kept. That is about 1 min 40 s from
+  the last gain to the warning.
+
 1. Calibrate to a preset the current settings are far from.
    - Expected: the status counts measurements, with a time left that shrinks.
 2. Wait for a plateau, or click "Stop and keep best" at any point.
