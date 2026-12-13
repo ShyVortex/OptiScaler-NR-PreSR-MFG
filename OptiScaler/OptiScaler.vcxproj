@@ -988,9 +988,15 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="dlssnr\DlssNr_GpuSubmission.h" />
     <ClInclude Include="dlssnr\DlssNr_HoldParameters_Dx12.h" />
     <ClCompile Include="dlssnr\DlssNr_MenuControls.cpp" />
+    <ClCompile Include="dlssnr\DlssNr_MenuPresets.cpp" />
     <ClCompile Include="dlssnr\DlssNr_MenuOverlay.cpp" />
     <ClInclude Include="dlssnr\DlssNr_MenuOverlay.h" />
     <ClInclude Include="dlssnr\DlssNr_MenuSections.h" />
+    <ClInclude Include="dlssnr\NrCalibrate.h" />
+    <ClInclude Include="dlssnr\DlssNr_Presets.h" />
+    <ClCompile Include="dlssnr\DlssNr_Presets.cpp" />
+    <ClInclude Include="dlssnr\DlssNr_Calibrate.h" />
+    <ClCompile Include="dlssnr\DlssNr_Calibrate.cpp" />
     <ClCompile Include="dlssnr\DlssNr_Pipeline_Dx12.cpp" />
     <ClInclude Include="dlssnr\DlssNr_Pipeline_Dx12.h" />
     <ClInclude Include="dlssnr\DlssNr_Upscaler.h" />

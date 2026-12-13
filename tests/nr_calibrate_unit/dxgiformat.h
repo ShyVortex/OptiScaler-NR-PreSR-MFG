@@ -1,0 +1,15 @@
+﻿#pragma once
+// The DXGI formats NrCalibrate.h names, with the values of the Windows SDK, for building its test with g++.
+enum DXGI_FORMAT
+{
+    DXGI_FORMAT_UNKNOWN = 0x0,
+    DXGI_FORMAT_R32G32B32A32_FLOAT = 0x2,
+    DXGI_FORMAT_R16G16B16A16_FLOAT = 0xa,
+    DXGI_FORMAT_R10G10B10A2_UNORM = 0x18,
+    DXGI_FORMAT_R11G11B10_FLOAT = 0x1a,
+    DXGI_FORMAT_R8G8B8A8_UNORM = 0x1c,
+    DXGI_FORMAT_R8G8B8A8_UNORM_SRGB = 0x1d,
+    DXGI_FORMAT_R8_UNORM = 0x3d,
+    DXGI_FORMAT_B8G8R8A8_UNORM = 0x57,
+    DXGI_FORMAT_B8G8R8A8_UNORM_SRGB = 0x5b,
+};

@@ -8,6 +8,8 @@ auto DlssNr_Dx12::State::Run(ID3D12GraphicsCommandList* cmdList, ID3D12Resource*
     if (evaluatedModel)
         *evaluatedModel = false;
     std::lock_guard<std::recursive_mutex> nrLock(mutex);
+    // The slider calibrator changes the settings between frames, here, before this frame reads them.
+    DlssNr::Calibrate::Tick(*Config::Instance(), captureFrames);
     const Config& cfg = *Config::Instance();
     nr.spatialActive = false;
 
@@ -787,6 +789,7 @@ auto DlssNr_Dx12::State::Run(ID3D12GraphicsCommandList* cmdList, ID3D12Resource*
             captureFrames.record(cmdList, device, nr.colorCopy, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, target,
                                  targetState);
         }
+        DlssNr::Calibrate::Composed();
     }
     else if (result != NVSDK_NGX_Result_Success)
     {
