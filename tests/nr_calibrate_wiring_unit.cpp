@@ -84,6 +84,20 @@ int main()
            "a start that matches already ends at once");
     expect(Has(calibrate, "): nothing was changed.\""), "the already-matches report");
 
+    // Long runs without a gain: a note, a warning in the log and "Stop and keep best", never an automatic stop.
+    expect(Has(calibrate, "constexpr unsigned kStallWarn = 300;") && Has(calibrate, "since >= kStallWarn"),
+           "the plateau note after 300 measurements without a gain");
+    expect(Has(calibrate, "LOG_WARN(\"NR calibration: no gain of 0.1 dB") && Has(calibrate, "run.warned = true;"),
+           "one log warning per plateau");
+    expect(Has(calibrate, "LOG_INFO(\"NR calibration: measurement {}: likeness {}\""), "each gain is logged");
+    expect(Has(calibrate, "measurement {} of at most {} (at most {} left)"), "the status shows the measurement count");
+    expect(Has(calibrate, "Publish(true, Progress(), stalled);"), "the status carries the plateau flag");
+    expect(Has(calibrate, "void Finish()") && Has(calibrate, "Finished(config, frames, true);") &&
+               Has(calibrate, "Stopped by the user: the best values found so far were kept."),
+           "Stop and keep best ends the run with the best values");
+    expect(Has(calibrate, "finish = finishWanted;\n        finishWanted = false;"), "a stop request is consumed");
+    expect(!Has(calibrate, "SinceGain() >= kStallWarn)\n        return"), "a plateau ends the run on its own");
+
     // 5. The capture hands a reader its pictures instead of writing files, and keeps its buffers for the next one.
     expect(Has(capture, "std::function<void(const DlssNr::ReadbackImage&)> reader_;") && Has(capture, "bool Rearm()") &&
                Has(capture, "bool spent_ = false;"),

@@ -460,6 +460,41 @@ void EnoughChecks()
     std::puts("PASS early stop: perfect start ends after one measurement, noise-level start, reachable goal stops "
               "early, unreachable goal unchanged");
 }
+
+// ---- Gain counters (fork) ------------------------------------------------------------------------------------
+// The calibrator tells the user when the likeness has not risen by 0.1 dB for a long while, and logs each gain.
+// It never stops on its own: real searches gain 10-30 dB after plateaus of 150-350 measurements.
+void GainChecks()
+{
+    Solver::Options options;
+    Solver solver;
+    solver.Start(Five(1, 1, 1, 1, 1), options);
+    expect(solver.Budget() == 2500, "the measurement budget is not 2500");
+    solver.Report(1e-2); // 20 dB: the first measurement is a gain
+    expect(solver.Improved() && solver.SinceGain() == 0, "the first measurement did not count as a gain");
+    solver.Report(0.98e-2); // +0.09 dB: a better loss, but no gain
+    expect(!solver.Improved() && solver.SinceGain() == 1, "a rise under 0.1 dB counted as a gain");
+    solver.Report(0.97e-2); // +0.13 dB from the last gain: counts, though each step alone was under 0.1 dB
+    expect(solver.Improved() && solver.SinceGain() == 0, "rises adding up to 0.1 dB were not a gain");
+    expect(solver.BestLoss() == 0.97e-2, "the best loss was not kept");
+    for (int i = 0; i < 300; ++i)
+        solver.Report(0.5); // worse every time
+    expect(!solver.Improved() && solver.SinceGain() == 300, "measurements without a gain were not counted");
+    expect(!solver.Done(), "the solver stopped on a plateau of its own");
+    solver.Report(1e-3); // 30 dB
+    expect(solver.Improved() && solver.SinceGain() == 0, "a gain after a plateau reset nothing");
+
+    // The counters never change the search.
+    const Model model(7);
+    const Picture goal = model.Render(Five(0.8f, 1.2f, 0.6f, 1.3f, 1.5f));
+    const auto measure = [&](const Point& values) { return Difference(model.Render(values), goal); };
+    Solver::Options coarse;
+    coarse.gainDb = 5;
+    const auto a = Solve(Five(1, 1, 1, 1, 1), Solver::Options {}, measure);
+    const auto b = Solve(Five(1, 1, 1, 1, 1), coarse, measure);
+    expect(a.trials == b.trials && a.best == b.best && a.loss == b.loss, "the gain threshold changed the search");
+    std::puts("PASS gain counters: first measurement, 0.1 dB threshold, plateau count, no stop of their own");
+}
 } // namespace
 
 int main()
@@ -470,6 +505,7 @@ int main()
         ReaderChecks();
         SolverChecks();
         EnoughChecks();
+        GainChecks();
     }
     catch (const std::exception& error)
     {

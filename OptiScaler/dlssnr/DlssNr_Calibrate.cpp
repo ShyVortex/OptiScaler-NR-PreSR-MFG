@@ -10,6 +10,7 @@
 
 #include <Config.h>
 
+#include <chrono>
 #include <format>
 #include <mutex>
 #include <optional>
@@ -27,13 +28,13 @@ struct Request
     bool skin = false;
 };
 std::optional<Request> wanted;
-bool cancelWanted = false;
+bool cancelWanted = false, finishWanted = false;
 Report published;
 
-void Publish(bool active, std::string text)
+void Publish(bool active, std::string text, bool stalled = false)
 {
     std::lock_guard lock(shared);
-    published = { active, std::move(text) };
+    published = { active, std::move(text), stalled };
 }
 
 // A model slider restarts temporal history. Let it settle before measuring the new settings.
@@ -42,6 +43,10 @@ constexpr unsigned kSettleModel = 10, kSettleBlend = 2;
 constexpr unsigned kPatience = 900;
 // The smallest difference the calibrator asks for: a likeness of 60 dB.
 constexpr double kEnoughLoss = 1e-6;
+// Measurements without a 0.1 dB gain before the status suggests "Stop and keep best". Never an automatic stop:
+// searches gain 10-30 dB after plateaus of 150-350 measurements
+// (docs/issues/NR/NR-UPSTREAM-PRESETS-CALIBRATOR-PORT.md).
+constexpr unsigned kStallWarn = 300;
 
 // The NR thread's own state.
 struct Run
@@ -68,6 +73,8 @@ struct Run
     double floor = -1; // difference of two frames of the preset to match
     unsigned settle = 0, measure = 0, measured = 0, quiet = 0;
     bool waiting = false;
+    bool warned = false;                         // the current plateau was logged
+    std::chrono::steady_clock::time_point began; // the first slider measurement was asked for
 };
 Run run;
 
@@ -212,6 +219,28 @@ void Begin(Config& config, const Request& request)
 
 std::string Likeness(double difference) { return std::format("{:.2f} dB", NrCalibrate::Decibels(difference)); }
 
+void Finished(Config& config, capture::FrameCapture& frames, bool byUser);
+
+// The status while slider values are measured: how far the run is, an upper bound of the time left from this run's
+// own pace, and a note once the likeness stopped rising.
+std::string Progress()
+{
+    const unsigned done = run.solver.Trials(), budget = run.solver.Budget();
+    const double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - run.began).count();
+    const double left = done ? spent / done * (budget > done ? budget - done : 0) : 0;
+    const std::string time =
+        left < 60 ? std::string("under a minute") : std::format("~{} min", unsigned((left + 59) / 60));
+    auto text = std::format("Calibrating pass {}: measurement {} of at most {} (at most {} left), likeness {} "
+                            "(started at {}).",
+                            run.pass + 1, done, budget, time, Likeness(run.solver.BestLoss()),
+                            Likeness(run.solver.FirstLoss()));
+    if (const unsigned since = run.solver.SinceGain(); since >= kStallWarn)
+        text += std::format(" No gain of 0.1 dB in the last {} measurements: \"Stop and keep best\" keeps the best "
+                            "values found so far (the search can still improve after a long plateau).",
+                            since);
+    return text;
+}
+
 // A picture arrived and enough frames were measured: the goal is done, or a set of values was judged.
 void Measured(Config& config, capture::FrameCapture& frames)
 {
@@ -231,6 +260,7 @@ void Measured(Config& config, capture::FrameCapture& frames)
         SetValues(config, run.pass, run.solver.Trial());
         run.applied = run.solver.Trial();
         Measure(1, true);
+        run.began = std::chrono::steady_clock::now();
         Publish(true, "Calibrating: measuring the current slider values...");
         return;
     }
@@ -245,12 +275,24 @@ void Measured(Config& config, capture::FrameCapture& frames)
         LOG_INFO("NR calibration: pass {} with the current values: likeness {} (two pictures of the preset to match: "
                  "{}; enough at {})",
                  run.pass + 1, Likeness(loss), Likeness(run.floor), Likeness(std::max(kEnoughLoss, run.floor)));
+    if (run.solver.Improved() && run.solver.Trials() > 1)
+    {
+        LOG_INFO("NR calibration: measurement {}: likeness {}", run.solver.Trials(), Likeness(run.solver.BestLoss()));
+        run.warned = false;
+    }
+    const unsigned since = run.solver.SinceGain();
+    const bool stalled = since >= kStallWarn;
+    if (stalled && !run.warned && !run.solver.Done())
+    {
+        run.warned = true;
+        LOG_WARN("NR calibration: no gain of 0.1 dB in the last {} measurements (likeness {}, measurement {} of at "
+                 "most {}); \"Stop and keep best\" keeps the best values found so far",
+                 since, Likeness(run.solver.BestLoss()), run.solver.Trials(), run.solver.Budget());
+    }
     if (!run.solver.Done())
     {
         ApplyTrial(config);
-        Publish(true, std::format("Calibrating pass {}: {} model settings tried, likeness {} (started at {}).",
-                                  run.pass + 1, run.solver.ModelTrials(), Likeness(run.solver.BestLoss()),
-                                  Likeness(run.solver.FirstLoss())));
+        Publish(true, Progress(), stalled);
         return;
     }
     if (run.solver.Matched() && run.solver.Trials() == 1)
@@ -258,6 +300,12 @@ void Measured(Config& config, capture::FrameCapture& frames)
                    std::format("Pass {} already matches \"{}\" (likeness {}): nothing was changed.", run.pass + 1,
                                run.goalName, Likeness(run.solver.FirstLoss())),
                    nullptr);
+    Finished(config, frames, false);
+}
+
+// Ends a run with the best values found. `byUser`: "Stop and keep best" ended it before the search did.
+void Finished(Config& config, capture::FrameCapture& frames, bool byUser)
+{
     const auto& best = run.solver.Best();
     auto text = std::format("Calibrated pass {} to \"{}\" with {} measurements: likeness {} before, {} after",
                             run.pass + 1, run.goalName, run.solver.Trials(), Likeness(run.solver.FirstLoss()),
@@ -265,7 +313,9 @@ void Measured(Config& config, capture::FrameCapture& frames)
     if (run.floor >= 0)
         text += std::format(" (two frames of the preset to match: {})", Likeness(run.floor));
     text += ".";
-    if (run.solver.Matched())
+    if (byUser)
+        text += " Stopped by the user: the best values found so far were kept.";
+    else if (run.solver.Matched())
         text += " Stopped early: NR's picture is as close to the preset's as can be measured.";
     const unsigned count = run.solver.Sliders();
     for (unsigned i = 0; i < count; ++i)
@@ -282,6 +332,7 @@ void Start(const std::string& goalPreset, unsigned pass, bool skin)
     std::lock_guard lock(shared);
     wanted = Request { goalPreset, pass, skin };
     cancelWanted = false;
+    finishWanted = false;
     published = { true, "Calibrating: waiting for the next NR frame..." };
 }
 
@@ -290,6 +341,12 @@ void Cancel()
     std::lock_guard lock(shared);
     cancelWanted = true;
     wanted.reset();
+}
+
+void Finish()
+{
+    std::lock_guard lock(shared);
+    finishWanted = true;
 }
 
 Report Read()
@@ -307,13 +364,15 @@ void Composed()
 void Tick(Config& config, capture::FrameCapture& frames)
 {
     std::optional<Request> request;
-    bool cancel = false;
+    bool cancel = false, finish = false;
     {
         std::lock_guard lock(shared);
         request = std::move(wanted);
         wanted.reset();
         cancel = cancelWanted;
         cancelWanted = false;
+        finish = finishWanted;
+        finishWanted = false;
     }
     const bool idle = run.phase == Run::Phase::Idle;
     if (cancel)
@@ -322,6 +381,15 @@ void Tick(Config& config, capture::FrameCapture& frames)
             Publish(false, "Calibration cancelled: nothing was changed.");
         else
             End(config, frames, "Calibration cancelled: the settings are as they were.", nullptr);
+        return;
+    }
+    if (finish && !idle)
+    {
+        if (run.phase == Run::Phase::Working && run.solver.Trials() > 0)
+            Finished(config, frames, true);
+        else
+            End(config, frames, "Calibration stopped before the first measurement: the settings are as they were.",
+                nullptr);
         return;
     }
     if (request && idle)

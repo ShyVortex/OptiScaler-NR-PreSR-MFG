@@ -156,9 +156,27 @@ void RenderPresets(Config* config)
         if (!dx12)
             ImGui::TextDisabled("NR must be running with Direct3D 12.");
     }
-    else if (ImGui::Button("Cancel calibration"))
-        Calibrate::Cancel();
+    else
+    {
+        if (ImGui::Button("Cancel calibration"))
+            Calibrate::Cancel();
+        // (After a button, never at the column's edge: rule 10.)
+        ImGui::SameLine();
+        if (ImGui::Button("Stop and keep best"))
+            Calibrate::Finish();
+        HelpMarker("Ends the calibration now and keeps the best values found so far. Cancel puts the settings back "
+                   "as they were.");
+    }
     if (const auto report = Calibrate::Read(); !report.text.empty())
+    {
+        if (report.stalled) // amber, as the NR section's other warnings
+        {
+            const auto textColor = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(textColor.x, textColor.y * 0.8f, 0.0f, textColor.w));
+        }
         ImGui::TextWrapped("%s", report.text.c_str());
+        if (report.stalled)
+            ImGui::PopStyleColor();
+    }
 }
 } // namespace DlssNr::MenuSections

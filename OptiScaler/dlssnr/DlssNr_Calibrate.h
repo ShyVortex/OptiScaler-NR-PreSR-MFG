@@ -21,11 +21,15 @@ struct Report
 {
     bool active = false;
     std::string text; // progress while active; the last result otherwise (empty before the first run)
+    // Active and the likeness has not risen by 0.1 dB for a long while: Finish() is worth suggesting.
+    bool stalled = false;
 };
 
 // From the menu.
 void Start(const std::string& goalPreset, unsigned pass, bool skin);
 void Cancel();
+// Ends a run with the best values found so far (Cancel before the first measurement).
+void Finish();
 Report Read();
 
 // From the D3D12 NR path, on its thread, for the top-level NR instance only.

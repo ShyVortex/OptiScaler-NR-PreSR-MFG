@@ -6,9 +6,10 @@
 - **Driver**: NVIDIA 580.196.07 (checked 2026-12-13 with `uname -r`, `/etc/os-release`, `nvidia-smi`)
 - **Upstream commit**: `e468b65d` (wilsjo2/OptiScaler-DLSSNR-PreSR-Multipass, 2026-11-20, on
   `codex/release-v0.10.2`), plus the comment wording of `b2552f62`.
-- **Branch**: `merge-upstream`, v0.10.11-pre1 (port), v0.10.11-pre2 (early stop, section "Calibration Never Ended")
+- **Branch**: `merge-upstream`, v0.10.11-pre1 (port), v0.10.11-pre2 (early stop, section "Calibration Never Ended"),
+  v0.10.11-pre3 (progress, plateau note and "Stop and keep best", section "Long Calibrations")
 - **Status**: ported; MSVC build passes; presets and calibrator confirmed in game on pre1 (The Last of Us Part II,
-  Windows); early-stop fix on pre2, in-game check pending.
+  Windows); early-stop fix confirmed on pre2; pre3 in-game check pending.
 
 ## Goal
 Step 3 of the port of upstream's NR work up to v0.10.2. Step 1 (small fixes) merged through
@@ -77,6 +78,8 @@ Upstream's commit adds two features:
   followed by every slider's old and new value.
 - `NR calibration: Calibration cancelled: the settings are as they were.`
 - `NR calibration: Calibration stopped: <why> The settings are as they were.`
+- From pre3: `NR calibration: measurement M: likeness X dB` at each gain of 0.1 dB or more, and one
+  `[W] NR calibration: no gain of 0.1 dB in the last N measurements ...` per plateau of 300 measurements.
 
 ## Calibration Never Ended When the Pass Already Matched the Preset (v0.10.11-pre2)
 
@@ -124,12 +127,65 @@ This is a genuine defect, and upstream has it too: `256b5551` only changes how t
   The test does not compile against the old solver.
 - `tests/nr_calibrate_wiring_unit.cpp` checks the calibrator side.
 
-### In-game check (pending)
+### In-game check (confirmed on pre2)
 1. Load a preset, then calibrate pass 1 to that same preset.
    - Expected: within seconds, `Pass 1 already matches "<name>" ... nothing was changed.`
    - Expected: no slider moves.
 2. Calibrate to a different preset.
    - Expected: a normal result, as on pre1.
+
+## Long Calibrations: Progress, a Plateau Note and "Stop and Keep Best" (v0.10.11-pre3)
+
+### Request
+The user asked for an early stop with a warning when "after too many consecutive attempts no further improvement is
+seen in terms of dB likeliness".
+
+Real numbers from their pre2 log (The Last of Us Part II, Windows): 671 measurements took 2 min 58 s (about 0.27 s
+each) for 22.32 → 55.33 dB. At that pace the 2500-measurement cap is about 11 minutes.
+
+### Why there is no automatic stop
+The solver gains most of its likeness after long plateaus. Probes on the unit-test model (seeds 7, 11, 23, 99, the
+starts of `SolverChecks`):
+- Successful runs have stretches of 150–343 measurements without a 0.1 dB gain, and still improve afterwards.
+- Stopping after 100 measurements without a gain ends at 33–41 dB, where the full runs reach 59–72 dB.
+- Stopping after 150–250 still loses a lot (from the defaults: 43.1 dB instead of 59.4 dB; with the skin
+  settings: 33.7 dB instead of 54.5 dB).
+- Only about 350 kept the full results, and at that patience it saves little time.
+
+So the user chose (2026-12-13) to be told, and to decide, instead.
+
+### What changed
+- **Status**: `Calibrating pass N: measurement M of at most 2500 (at most ~X min left), likeness ... (started at
+  ...)`.
+  - The time is an upper bound, from the run's own average pace.
+  - Before, the status showed "model settings tried", which stops at 120 while the measurements go on.
+- **Plateau note**: after 300 measurements without a 0.1 dB gain, the status adds an amber note suggesting "Stop and
+  keep best", and the log gets one `LOG_WARN` per plateau.
+- **"Stop and keep best"** (beside "Cancel calibration"): ends the run with the best values found so far and the
+  usual result line, plus "Stopped by the user: the best values found so far were kept." Before the first slider
+  measurement it acts as Cancel.
+- **Log of each gain**: `NR calibration: measurement M: likeness X dB`, so later logs show the real plateaus.
+- **Solver** (`NrCalibrate.h`):
+  - `SinceGain()`, `Improved()` and `Budget()` are new. The gain threshold is `Options::gainDb`, 0.1 dB.
+  - Small rises add up: a gain is counted against the best likeness at the last gain.
+  - The counters never change the search.
+
+### Tests
+- `tests/nr_calibrate_unit.cpp` `GainChecks`:
+  - the first measurement counts as a gain;
+  - a rise under 0.1 dB does not, but rises adding up to 0.1 dB do;
+  - a plateau is counted, and the solver never stops on it;
+  - the threshold leaves the search unchanged.
+- `tests/nr_calibrate_wiring_unit.cpp`: the 300-measurement note, one warning per plateau, the gain log, the status
+  text, `Finish` keeping the best values, and no automatic stop.
+- `tests/nr_presets_menu_unit.cpp`: the button and the amber note.
+
+### In-game check (pending)
+1. Calibrate to a preset the current settings are far from.
+   - Expected: the status counts measurements, with a time left that shrinks.
+2. Wait for a plateau, or click "Stop and keep best" at any point.
+   - Expected: the result line ends with "Stopped by the user", and the sliders keep the best values.
+   - Expected: the log has `measurement M: likeness` lines (and a `[W] ... no gain` line if a plateau was reached).
 
 ## Fork Invariants Left Unchanged (rule §6)
 - The `altSurfaces` format-bouncing cache, the contextual post-SR driver error, `TuningMatchesFeature`.
@@ -154,7 +210,7 @@ Also:
   `nr_halo_dx12_unit`, `nr_motion_scale_unit`, `nr_finished_picture_gate_unit`, `nr_driver_gate_unit`,
   `nr_game_native_unit`, `nr_format_bouncing_unit`, `nr_memory_release_unit`, `nr_reapply_unit`.
 
-## In-Game Check (presets and calibrator confirmed on pre1; early stop pending)
+## In-Game Check (presets and calibrator confirmed on pre1; early stop confirmed on pre2)
 Any DX12 game with OptiScaler's NR. The steps are under DLSS Neural Rendering → "NR presets and calibration".
 
 1. **Save a preset.** Type a name and click "Save as new preset".

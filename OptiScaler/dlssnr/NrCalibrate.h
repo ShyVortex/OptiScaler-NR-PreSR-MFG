@@ -658,6 +658,8 @@ class Solver
         // A loss at or below this ends the run: the picture is as close to the goal as it can be told apart (the
         // first values may be there already). 0: never; the run goes on to the end of its search.
         double enough = 0;
+        // The smallest rise of the best likeness that counts as a gain for SinceGain() / Improved().
+        double gainDb = 0.1;
     };
 
     void Start(const Point& start, const Options& choices)
@@ -671,8 +673,10 @@ class Solver
         outer.Start(start, model);
         best = outer.Best();
         bestLoss = firstLoss = 0;
-        trials = modelTrials = 0;
+        trials = modelTrials = gainTrial = 0;
+        gainLoss = 0;
         first = true;
+        improved = false;
         done = matched = false;
         stage = Stage::Model;
         BeginInner();
@@ -687,6 +691,11 @@ class Solver
     double FirstLoss() const { return firstLoss; } // the loss of the starting values
     unsigned Trials() const { return trials; }
     unsigned ModelTrials() const { return modelTrials; } // sets of model slider values judged so far
+    unsigned Budget() const { return options.budget; }   // measurements at most
+    // Measurements since the best likeness last rose by Options::gainDb or more (0 right after a gain or the first).
+    unsigned SinceGain() const { return trials - gainTrial; }
+    // The last Report raised the best likeness by Options::gainDb or more (or was the first).
+    bool Improved() const { return improved; }
     bool Skin() const { return options.skin; }
     // Sliders in use: the first five, or all.
     unsigned Sliders() const { return options.skin ? unsigned(Count) : BasicCount; }
@@ -701,6 +710,12 @@ class Solver
         {
             bestLoss = loss;
             best = inner.Trial();
+        }
+        improved = first || Decibels(bestLoss) >= Decibels(gainLoss) + options.gainDb;
+        if (improved)
+        {
+            gainLoss = bestLoss;
+            gainTrial = trials;
         }
         if (first)
             firstLoss = loss;
@@ -740,9 +755,9 @@ class Solver
     Options options;
     Search outer, inner;
     Point best {};
-    double bestLoss = 0, firstLoss = 0;
-    unsigned trials = 0, modelTrials = 0;
-    bool first = true, done = false, matched = false;
+    double bestLoss = 0, firstLoss = 0, gainLoss = 0; // gainLoss: the best loss at the last gain
+    unsigned trials = 0, modelTrials = 0, gainTrial = 0;
+    bool first = true, done = false, matched = false, improved = false;
     Stage stage = Stage::Model;
 
     void BeginInner()

@@ -75,6 +75,9 @@ int main()
                Has(presets, "ImGui::BeginDisabled(calibrating);"),
            "load, save, rename and the skin option are disabled while calibrating");
     expect(Has(presets, "Calibrate::Cancel();"), "a run can be cancelled");
+    expect(Has(presets, "if (ImGui::Button(\"Stop and keep best\"))\n            Calibrate::Finish();"),
+           "a run can be stopped with the best values");
+    expect(Has(presets, "if (report.stalled)"), "the plateau note is drawn amber");
     expect(Has(presets, "ImGui::BeginDisabled(goal.empty() || !dx12);"), "Calibrate needs a goal and D3D12 NR");
 
     // 4. Rule 10: nothing placed after a line that may reach the column edge, no right alignment.
