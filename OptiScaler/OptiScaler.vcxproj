@@ -991,6 +991,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClCompile Include="dlssnr\DlssNr_MenuOverlay.cpp" />
     <ClInclude Include="dlssnr\DlssNr_MenuOverlay.h" />
     <ClInclude Include="dlssnr\DlssNr_MenuSections.h" />
+    <ClInclude Include="dlssnr\NrCalibrate.h" />
     <ClCompile Include="dlssnr\DlssNr_Pipeline_Dx12.cpp" />
     <ClInclude Include="dlssnr\DlssNr_Pipeline_Dx12.h" />
     <ClInclude Include="dlssnr\DlssNr_Upscaler.h" />
