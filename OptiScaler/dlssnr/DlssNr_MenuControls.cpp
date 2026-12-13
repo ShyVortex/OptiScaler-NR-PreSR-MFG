@@ -321,7 +321,7 @@ void RenderModel(Config* config)
         config->DlssNrPasses = std::clamp(config->DlssNrPasses.value_or_default(), 1u, unlockPasses ? 10u : 2u);
     }
 
-    static unsigned selectedPass = 0;
+    unsigned& selectedPass = EditPass();
     const auto selectedLabel = std::format("Pass {}", selectedPass + 1);
     if (ImGui::BeginCombo("Edit pass", selectedLabel.c_str()))
     {
