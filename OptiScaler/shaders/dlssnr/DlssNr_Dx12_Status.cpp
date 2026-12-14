@@ -18,6 +18,16 @@ auto DlssNr_Dx12::State::RetryAfterFailure() -> void
 {
     deferredSr.ReleaseResources();
     denoiseFirst.ReleaseResources();
+    // Retry reaches the nested independent stages too (upstream wilsjo2 b16dc70b).
+    for (auto& pass : independentPasses)
+        if (pass)
+        {
+            for (auto& model : pass->_state->nr.models)
+                model.RetryAfterFailure();
+            std::fill(std::begin(pass->_state->nr.passCreateFailed), std::end(pass->_state->nr.passCreateFailed),
+                      false);
+            pass->_state->RetryAfterFailure();
+        }
     ReleaseEnlarger();
     enlargementStatus.clear();
     nr.failed = false;
@@ -58,6 +68,9 @@ auto DlssNr_Dx12::State::ConsumeControls() -> void
 auto DlssNr_Dx12::State::Publish() -> void
 {
     std::string spatialStatus = "Off";
+    if (independentActive)
+        spatialStatus =
+            independentSpatialStatus.empty() ? "Preparing independent pass profiles" : independentSpatialStatus;
     if (nr.spatialLayout.requested)
     {
         if (!nr.spatialLayout.active)
@@ -71,9 +84,11 @@ auto DlssNr_Dx12::State::Publish() -> void
     }
     const bool hasReason = (nr.reason != nullptr && nr.reason[0] != '\0');
     DlssNr::PublishStatus(&shader, DlssNr::Backend::Dx12,
-                          { !nr.failed && modelRunning && enlargementStatus.empty(),
-                            hasReason ? nr.reason : enlargementStatus, lastGpuTime, frames, spatialStatus,
-                            nr.spatialActive });
+                          { !nr.failed && modelRunning && enlargementStatus.empty() && independentStatus.empty(),
+                            hasReason                    ? std::string(nr.reason)
+                            : !independentStatus.empty() ? independentStatus
+                                                         : enlargementStatus,
+                            lastGpuTime, frames, spatialStatus, nr.spatialActive });
 }
 
 void DlssNr_Dx12::State::EndGpuTiming(ID3D12GraphicsCommandList* cmdList)

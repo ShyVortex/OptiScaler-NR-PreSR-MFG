@@ -46,19 +46,34 @@ int main()
     expect(!run.empty() && !calibrate.empty(), "run the test from the repository root");
 
     // 1. Run: the calibrator changes the settings before this frame reads them, and counts frames after the
-    //    picture was written and captured.
+    //    picture was written and captured. Only the owner ticks and reports: a nested independent stage
+    //    (passConfig, step 4 of the v0.10.2 port) never does (upstream e468b65d's guards).
     {
-        const auto tick = At(run, "DlssNr::Calibrate::Tick(*Config::Instance(), captureFrames);");
-        const auto lock = At(run, "std::lock_guard<std::recursive_mutex> nrLock(mutex);");
-        const auto cfg = At(run, "const Config& cfg = *Config::Instance();");
-        expect(tick != std::string::npos && lock < tick && tick < cfg,
-               "Tick runs under the NR lock, before cfg is read");
-        const auto record = At(run, "captureFrames.record(cmdList, device, nr.colorCopy");
-        const auto composed = At(run, "DlssNr::Calibrate::Composed();");
+        const auto runStart = At(run, "auto DlssNr_Dx12::State::Run(");
+        const auto tick =
+            run.find("if (!passConfig)\n        DlssNr::Calibrate::Tick(*Config::Instance(), captureFrames);");
+        const auto lock = run.find("std::lock_guard<std::recursive_mutex> nrLock(mutex);", runStart);
+        const auto cfg = run.find("const Config& cfg = RunConfig();", runStart);
+        expect(runStart != std::string::npos && tick != std::string::npos && lock < tick && tick < cfg,
+               "Tick runs under the NR lock, only for the owner, before cfg is read");
+        const auto record = run.find("captureFrames.record(cmdList, device, nr.colorCopy", runStart);
+        const auto composed = run.find("if (!passConfig)\n            DlssNr::Calibrate::Composed();", runStart);
         expect(composed != std::string::npos && record < composed, "Composed comes after the capture is recorded");
-        expect(run.find("DlssNr::Calibrate::Tick", tick + 1) == std::string::npos &&
-                   run.find("DlssNr::Calibrate::Composed", composed + 1) == std::string::npos,
-               "Tick and Composed are called once each");
+        const auto independentRecord = At(run, "captureFrames.record(cmd, encoded.device, nr.colorCopy");
+        const auto independentComposed =
+            At(run, "if (composed && !passConfig)\n            DlssNr::Calibrate::Composed();");
+        expect(independentComposed != std::string::npos && independentRecord < independentComposed &&
+                   independentComposed < runStart,
+               "the independent chain reports its composed picture once, for the owner only");
+        const auto count = [&](const char* what)
+        {
+            size_t calls = 0;
+            for (auto at = run.find(what); at != std::string::npos; at = run.find(what, at + 1))
+                ++calls;
+            return calls;
+        };
+        expect(count("DlssNr::Calibrate::Tick") == 1 && count("DlssNr::Calibrate::Composed") == 2,
+               "Tick is called once, Composed once per chain");
         expect(Has(state, "#include <dlssnr/DlssNr_Calibrate.h>"), "DlssNr_Dx12_State.h includes the calibrator");
     }
 

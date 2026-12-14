@@ -95,7 +95,11 @@ int main()
     Check(encode.find("DlssNr_Common::SetQualityConstants(resolveParams, cfg);") != std::string::npos,
           "Test 5: DX12 resolve constants carry the quality settings");
 
-    const std::string run = Read("OptiScaler/shaders/dlssnr/DlssNr_Dx12_Run.cpp");
+    // The shared chain's Run; the independent chain (RunIndependentPasses, step 4 of the v0.10.2 port) comes first in
+    // the file and runs its own halo pass once on the cumulative answer.
+    const std::string runFile = Read("OptiScaler/shaders/dlssnr/DlssNr_Dx12_Run.cpp");
+    const auto runStart = runFile.find("auto DlssNr_Dx12::State::Run(");
+    const std::string run = runStart == std::string::npos ? std::string() : runFile.substr(runStart);
     const auto halo = run.find("halo.Mode = DlssNrMode_SuppressHalo;");
     Check(halo != std::string::npos && run.find("DlssNr_Common::HaloRuns(cfg)") < halo &&
               run.find("ngxTime->End(cmdList);") < halo && run.find("nr.reset = clampFailed") > halo,

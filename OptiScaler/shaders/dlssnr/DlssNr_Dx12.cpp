@@ -608,15 +608,33 @@ bool DlssNr_Dx12::Dispatch(ID3D12GraphicsCommandList* cmd, ID3D12Resource* colou
                            ID3D12Resource* motion, ID3D12Resource* output, const DlssNrFrameInfo& frame,
                            ID3D12CommandQueue* queue)
 {
+    return DispatchConfigured(cmd, colour, depth, motion, output, frame, queue, nullptr);
+}
+
+bool DlssNr_Dx12::DispatchConfigured(ID3D12GraphicsCommandList* cmd, ID3D12Resource* colour, ID3D12Resource* depth,
+                                     ID3D12Resource* motion, ID3D12Resource* output, const DlssNrFrameInfo& frame,
+                                     ID3D12CommandQueue* queue, const Config* profile)
+{
     std::lock_guard ownersLock(nrOwnersMutex);
-    ActivateNrOwner(this);
+    if (!profile)
+        ActivateNrOwner(this);
     std::lock_guard stateLock(_state->mutex);
-    _state->ConsumeControls();
+    const auto* previous = _state->passConfig;
+    _state->passConfig = profile;
+    if (!profile)
+        _state->ConsumeControls();
     struct Publish
     {
         State& s;
-        ~Publish() { s.Publish(); }
-    } publish { *_state };
+        const Config* previous;
+        bool publish;
+        ~Publish()
+        {
+            s.passConfig = previous;
+            if (publish)
+                s.Publish();
+        }
+    } publish { *_state, previous, profile == nullptr };
     if (!_init || !cmd || !colour || !depth || !motion || !output)
         return false;
     auto info = frame;

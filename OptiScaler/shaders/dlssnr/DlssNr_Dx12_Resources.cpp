@@ -10,18 +10,25 @@ auto DlssNr_Dx12::State::ParkNrResource(ID3D12Resource*& resource) -> void
     lifetime.Retire([retired] { retired->Release(); });
 }
 
-auto DlssNr_Dx12::State::ReleaseSurfacesIfFormatChanged(DXGI_FORMAT modelFormat, DXGI_FORMAT nativeFormat) -> void
+auto DlssNr_Dx12::State::ReleaseSurfacesIfFormatChanged(DXGI_FORMAT modelFormat, DXGI_FORMAT nativeFormat,
+                                                        DXGI_FORMAT proxyFormat) -> void
 {
+    // An independent-pass owner keeps an RGBA16F encoded proxy in colorCopy beside the native hdrCopy
+    // (upstream wilsjo2 b16dc70b); otherwise both are native. The cache below is keyed by all three formats.
+    if (proxyFormat == DXGI_FORMAT_UNKNOWN)
+        proxyFormat = nativeFormat;
     const auto currentModelFormat = nr.output ? nr.output->GetDesc().Format : DXGI_FORMAT_UNKNOWN;
-    const auto currentNativeFormat = nr.colorCopy ? nr.colorCopy->GetDesc().Format : DXGI_FORMAT_UNKNOWN;
+    const auto currentNativeFormat = nr.hdrCopy ? nr.hdrCopy->GetDesc().Format : DXGI_FORMAT_UNKNOWN;
+    const auto currentProxyFormat = nr.colorCopy ? nr.colorCopy->GetDesc().Format : DXGI_FORMAT_UNKNOWN;
 
     if (nr.output == nullptr || (currentModelFormat == modelFormat && nr.colorCopy && nr.hdrCopy &&
-                                 currentNativeFormat == nativeFormat && nr.hdrCopy->GetDesc().Format == nativeFormat))
+                                 currentProxyFormat == proxyFormat && currentNativeFormat == nativeFormat))
         return;
 
-    LOG_INFO("DLSS-NR adapting surfaces: model format {} -> {}, frame format {} -> {}",
+    LOG_INFO("DLSS-NR adapting surfaces: model format {} -> {}, frame format {} -> {}, proxy format {} -> {}",
              static_cast<uint32_t>(currentModelFormat), static_cast<uint32_t>(modelFormat),
-             static_cast<uint32_t>(currentNativeFormat), static_cast<uint32_t>(nativeFormat));
+             static_cast<uint32_t>(currentNativeFormat), static_cast<uint32_t>(nativeFormat),
+             static_cast<uint32_t>(currentProxyFormat), static_cast<uint32_t>(proxyFormat));
 
     // Notice: model features are NOT retried here! modelRunning remains untouched.
     // The NGX feature is extent/tuning-dependent and does not depend on intermediate surface format.
@@ -29,8 +36,9 @@ auto DlssNr_Dx12::State::ReleaseSurfacesIfFormatChanged(DXGI_FORMAT modelFormat,
 
     // Check if we have cached surfaces matching the requested format and current dimensions
     if (nr.altSurfaces.modelFormat == modelFormat && nr.altSurfaces.nativeFormat == nativeFormat &&
-        nr.altSurfaces.width == nr.width && nr.altSurfaces.height == nr.height &&
-        nr.altSurfaces.workWidth == nr.workWidth && nr.altSurfaces.workHeight == nr.workHeight)
+        nr.altSurfaces.proxyFormat == proxyFormat && nr.altSurfaces.width == nr.width &&
+        nr.altSurfaces.height == nr.height && nr.altSurfaces.workWidth == nr.workWidth &&
+        nr.altSurfaces.workHeight == nr.workHeight)
     {
         std::swap(nr.output, nr.altSurfaces.output);
         std::swap(nr.passScratch, nr.altSurfaces.passScratch);
@@ -42,6 +50,7 @@ auto DlssNr_Dx12::State::ReleaseSurfacesIfFormatChanged(DXGI_FORMAT modelFormat,
         std::swap(nr.outputNative, nr.altSurfaces.outputNative);
         nr.altSurfaces.modelFormat = currentModelFormat;
         nr.altSurfaces.nativeFormat = currentNativeFormat;
+        nr.altSurfaces.proxyFormat = currentProxyFormat;
     }
     else
     {
@@ -56,6 +65,7 @@ auto DlssNr_Dx12::State::ReleaseSurfacesIfFormatChanged(DXGI_FORMAT modelFormat,
 
         nr.altSurfaces.modelFormat = currentModelFormat;
         nr.altSurfaces.nativeFormat = currentNativeFormat;
+        nr.altSurfaces.proxyFormat = currentProxyFormat;
         nr.altSurfaces.width = nr.width;
         nr.altSurfaces.height = nr.height;
         nr.altSurfaces.workWidth = nr.workWidth;
@@ -272,6 +282,7 @@ void DlssNr_Dx12::State::ReleaseSupersamplers()
 auto DlssNr_Dx12::State::ReleaseResources() -> void
 {
     std::lock_guard<std::recursive_mutex> nrLock(mutex);
+    ReleaseIndependentPasses();
     ReleaseEnlarger();
     enlargementStatus.clear();
     deferredSr.ReleaseResources();
