@@ -3,6 +3,8 @@
 #include "DlssNr_MenuPresets.h"
 #include "DlssNr_Placement.h"
 #include "DlssNr_Status.h"
+#include "DlssNr_Upscaler.h"
+#include "PassProfiles.h"
 #include <shaders/dlssnr/DlssNr_Spatial.h>
 #include <Config.h>
 #include <menu/menu_common.h>
@@ -70,28 +72,44 @@ static void ConstrainSpatialControls(Spatial::Settings& value, float scale)
     value.shiftY = std::clamp(std::isfinite(value.shiftY) ? value.shiftY : 0.0f, y.first, y.second);
 }
 
-static void RenderSpatial(Config* config)
+// presentationControls: the preview, status and outlines belong to the whole frame, so only the Input section shows
+// them; a pass's own "Resolution and upscaling" node edits only that pass's layout.
+static void RenderSpatial(Config* config, bool presentationControls)
 {
     Checkbox("Peripheral compression", config->DlssNrSpatialCompression);
     HelpMarker(
         "Keep more model detail in the centre and compress the edges. Model resolution still scales the whole image.");
-    bool preview = config->DlssNrDebugView.value_or_default() == 4;
-    if (ImGui::Checkbox("Preview", &preview))
-        config->DlssNrDebugView = preview ? 4u : 0u;
-    HelpMarker("Show the packed model input before spatial unpacking, scaled to fill the screen. "
-               "This is the same as the Compressed model input debug view. "
-               "Without active compression, shows the ordinary model input. Apply model must be enabled.");
+    if (presentationControls)
+    {
+        bool preview = config->DlssNrDebugView.value_or_default() == 4;
+        if (ImGui::Checkbox("Preview", &preview))
+            config->DlssNrDebugView = preview ? 4u : 0u;
+        HelpMarker("Show the packed model input before spatial unpacking, scaled to fill the screen. "
+                   "This is the same as the Compressed model input debug view. "
+                   "Without active compression, shows the ordinary model input. Apply model must be enabled.");
+    }
     if (!config->DlssNrSpatialCompression.value_or_default())
         return;
 
-    const auto feature = State::Instance().currentFeature;
-    const bool nativeVk = feature && feature->Api() == API::Vulkan && !feature->IsWithDx12();
-    const auto status = ReadStatus(nativeVk ? Backend::Vulkan : Backend::Dx12);
-    if (!status.spatialStatus.empty())
-        ImGui::TextWrapped("%s", status.spatialStatus.c_str());
+    if (presentationControls)
+    {
+        const auto feature = State::Instance().currentFeature;
+        const bool nativeVk = feature && feature->Api() == API::Vulkan && !feature->IsWithDx12();
+        const auto status = ReadStatus(nativeVk ? Backend::Vulkan : Backend::Dx12);
+        if (!status.spatialStatus.empty())
+            ImGui::TextWrapped("%s", status.spatialStatus.c_str());
+    }
 
-    static Spatial::Settings pending;
-    static bool editing = false;
+    // One pending edit per drawn layout (the Input section and each pass), keyed by its ImGui ID.
+    struct SpatialEdit
+    {
+        Spatial::Settings pending;
+        bool editing = false;
+    };
+    static std::unordered_map<ImGuiID, SpatialEdit> edits;
+    auto& edit = edits[ImGui::GetID("Spatial layout")];
+    auto& pending = edit.pending;
+    auto& editing = edit.editing;
     if (!editing)
         pending = Spatial::ReadSettings(*config);
     const float scale = config->DlssNrWorkingScale.value_or_default();
@@ -130,37 +148,45 @@ static void RenderSpatial(Config* config)
         StoreSpatial(config, pending);
         editing = false;
     }
-    Checkbox("Show centre outline", config->DlssNrSpatialShowCenter);
-    Checkbox("Show working region outline", config->DlssNrSpatialShowWork);
+    if (presentationControls)
+    {
+        Checkbox("Show centre outline", config->DlssNrSpatialShowCenter);
+        Checkbox("Show working region outline", config->DlssNrSpatialShowWork);
+    }
     ImGui::TextWrapped("Centre detail follows Model resolution. Strong edge compression can soften detail or shimmer "
                        "during movement.");
 }
 
-void RenderInput(Config* config)
+// Model resolution, downscaler, enlargement and peripheral compression of one profile: the global settings (pass 1)
+// or a pass's own copy (RenderPassResolution).
+static void RenderResolution(Config* config, bool presentationControls)
 {
     // Resolution changes rebuild model resources; commit only after releasing the slider.
-    static int pendingScale = -1;
+    static std::unordered_map<ImGuiID, int> pendingScales;
+    const ImGuiID scaleId = ImGui::GetID("Model resolution");
+    const auto pending = pendingScales.find(scaleId);
 
-    int scalePercent =
-        pendingScale >= 0 ? pendingScale : (int) lroundf(config->DlssNrWorkingScale.value_or_default() * 100.0f);
+    int scalePercent = pending != pendingScales.end()
+                           ? pending->second
+                           : (int) lroundf(Profiles::PassResolutionSettings(*config, 0).workingScale * 100.0f);
 
     if (ImGui::SliderInt("Model resolution", &scalePercent, 25, 200, "%d%%"))
-        pendingScale = scalePercent;
+        pendingScales[scaleId] = scalePercent;
 
-    if (ImGui::IsItemDeactivatedAfterEdit() && pendingScale >= 0)
+    if (ImGui::IsItemDeactivatedAfterEdit())
     {
-        config->DlssNrWorkingScale = std::clamp(pendingScale, 25, 200) / 100.0f;
+        config->DlssNrWorkingScale = std::clamp(scalePercent, 25, 200) / 100.0f;
         if (config->DlssNrSpatialCompression.value_or_default())
         {
             auto spatial = Spatial::ReadSettings(*config);
             ConstrainSpatialControls(spatial, config->DlssNrWorkingScale.value_or_default());
             StoreSpatial(config, spatial);
         }
-        pendingScale = -1;
+        pendingScales.erase(scaleId);
     }
 
     HelpMarker("50% halves width and height. 100% uses the full input size.");
-    RenderSpatial(config);
+    RenderSpatial(config, presentationControls);
 
     if (scalePercent > 100)
     {
@@ -180,22 +206,38 @@ void RenderInput(Config* config)
 
         ImGui::BeginDisabled(!reduced);
 
-        static const char* enlargeNames[] = {
-            "Classic",           "Matched residual",         "Matched residual + DLSS",
-            "Lighting + colour", "Lighting + colour + DLSS", "Edge-aware"
-        };
+        static const char* enlargeNames[] = { "Classic",
+                                              "Matched residual",
+                                              "Matched residual + private upscaler",
+                                              "Lighting + colour",
+                                              "Lighting + colour + private upscaler",
+                                              "Edge-aware" };
         int enlarge = (int) std::min(config->DlssNrTransfer.value_or_default(), 5u);
 
         if (ImGui::Combo("Enlargement", &enlarge, enlargeNames, IM_ARRAYSIZE(enlargeNames)))
             config->DlssNrTransfer = (uint32_t) enlarge;
 
-        ImGui::EndDisabled();
-
         HelpMarker("Below 100%: Lighting + colour resizes lighting gain and colour changes separately, then applies "
                    "them at full resolution. This can reduce resize halos; fully black pixels remain black. "
                    "Edge-aware uses the original picture's brightness to keep edits on the correct side of edges. "
-                   "DLSS modes require post-upscale DX12 processing.");
+                   "Private upscaler modes require post-upscale DX12 processing.");
+
+        if (enlarge == 2 || enlarge == 4)
+        {
+            // Same names and clamp as the "Private NR upscaler" combo (DlssNr_Menu.cpp); pass 1 shares its key.
+            int backend = (int) GetPrivateUpscaler(Profiles::PassResolutionSettings(*config, 0).privateUpscaler);
+            if (ImGui::Combo("Private upscaler", &backend, "DLSS\0FSR 2.2\0FSR (FidelityFX)\0XeSS\0"))
+                config->DlssNrPrivateUpscaler = backend;
+            HelpMarker("Upscaler this pass uses for the enlargement. FSR (FidelityFX) and XeSS need their runtimes. "
+                       "Unavailable on native Vulkan: choose a spatial enlargement mode there.");
+        }
+        ImGui::EndDisabled();
     }
+}
+
+void RenderInput(Config* config)
+{
+    RenderResolution(config, true);
     static const char* reversibleNames[] = { "Off (soft knee)", "Neutwo proxy + composed", "Neutwo proxy + replace",
                                              "Hybrid proxy + composed", "Hybrid proxy + replace" };
     int reversible = (int) config->DlssNrReversibleMode.value_or_default();
@@ -303,6 +345,56 @@ template <typename Option> static void NrModelCombo(Option* opt, bool allowInher
                "Changing the model rebuilds this pass and resets its history.");
 }
 
+// A pass's own "Resolution and upscaling" node. Pass 1 edits the global settings, which later passes inherit;
+// pass 2+ either inherits them or keeps its own Pass{N} resolution keys.
+static void RenderPassResolution(Config* config, unsigned int selectedPass)
+{
+    if (!ImGui::TreeNode("Resolution and upscaling"))
+        return;
+
+    if (selectedPass == 0)
+    {
+        ImGui::TextDisabled("Pass 1 also supplies defaults for later passes.");
+        RenderResolution(config, false);
+    }
+    else
+    {
+        auto& extra = config->DlssNrPassOverrides[selectedPass - 1];
+        bool independent = Profiles::HasPassResolutionOverride(extra);
+        if (ImGui::Checkbox("Independent resolution and upscaling", &independent))
+        {
+            if (independent)
+                Profiles::SetPassResolutionSettings(extra, Profiles::PassResolutionSettings(*config, selectedPass));
+            else
+                Profiles::ClearPassResolutionSettings(extra);
+        }
+        HelpMarker("Give this pass its own model resolution, enlargement, downsampling and peripheral compression. "
+                   "Each pass reconstructs the full input size before the next pass. "
+                   "Turning this off restores pass 1's sizing settings and keeps this pass's model tuning.");
+
+        if (independent)
+        {
+            const auto before = Profiles::PassResolutionSettings(*config, selectedPass);
+            Config values = *config;
+            Profiles::ApplyPassConfig(values, *config, selectedPass);
+            RenderResolution(&values, false);
+            const auto after = Profiles::PassResolutionSettings(values, 0);
+            if (!(before == after))
+                Profiles::SetPassResolutionSettings(extra, after);
+        }
+        else
+        {
+            const auto inherited = Profiles::PassResolutionSettings(*config, selectedPass);
+            // Wrapped: a long single line would widen the auto-resizing menu (rule 10).
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("Inherits pass 1: %.0f%% model resolution, peripheral compression %s.",
+                               inherited.workingScale * 100.0f, inherited.spatial.enabled ? "on" : "off");
+            ImGui::PopStyleColor();
+        }
+    }
+    ImGui::TreePop();
+}
+
 void RenderModel(Config* config)
 {
     bool unlockPasses = config->DlssNrUnlockPasses.value_or_default();
@@ -396,6 +488,9 @@ void RenderModel(Config* config)
         tuning(pass.intensity, pass.structure, pass.tone, pass.skin, pass.autoMask);
         ImGui::EndDisabled();
     }
+    // A re-applying pass runs no model, so it has no resolution of its own.
+    if (!Profiles::PassReapplies(*config, selectedPass))
+        RenderPassResolution(config, selectedPass);
     ImGui::PopID();
 }
 
