@@ -10,6 +10,7 @@
 #include "precompile/dlssnr_spatial_guides_Shader.h"
 #include "precompile/dlssnr_denoise_first_Shader.h"
 #include "precompile/dlssnr_reapply_Shader.h"
+#include "precompile/dlssnr_raw_residual_Shader.h"
 #include <dlssnr/DlssNr_OwnNr.h>
 
 namespace
@@ -166,6 +167,14 @@ bool DlssNr_Dx12::DispatchPass(ID3D12GraphicsCommandList* InCmdList, const DlssN
             CreateComputePipeline(_device, &_reapplyPipelineState, dlssnr_reapply_cso, sizeof(dlssnr_reapply_cso),
                                   nullptr);
         pipeline = _reapplyPipelineState;
+    }
+    else if (InConstants.Mode == DlssNrMode_RawResidual)
+    {
+        // Its own blob too, for the same reason (upstream wilsjo2 b16dc70b).
+        if (!_rawResidualPipelineState && _init)
+            CreateComputePipeline(_device, &_rawResidualPipelineState, dlssnr_raw_residual_cso,
+                                  sizeof(dlssnr_raw_residual_cso), nullptr);
+        pipeline = _rawResidualPipelineState;
     }
     return DispatchCompute(InCmdList, InConstants, pipeline, InSource, InModel, InOriginal, InMotion, InPrevEdit,
                            OutTarget, OutKeep, immutableSlot);
@@ -369,6 +378,8 @@ DlssNr_Dx12::~DlssNr_Dx12()
         _finishedColorPipelineState->Release();
     if (_reapplyPipelineState)
         _reapplyPipelineState->Release();
+    if (_rawResidualPipelineState)
+        _rawResidualPipelineState->Release();
     for (auto& buffer : _constantBuffers)
     {
         if (buffer != nullptr)

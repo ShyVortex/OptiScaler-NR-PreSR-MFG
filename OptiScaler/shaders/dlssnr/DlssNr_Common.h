@@ -32,7 +32,9 @@ enum DlssNrMode : uint32_t
     DlssNrMode_ResizePrivateGuides = 10,
     DlssNrMode_EncodeResizeField = 12,
     DlssNrMode_SuppressHalo = 13,
-    DlssNrMode_Reapply = 131 // Repeat the last model pass's change: WhitePoint carries the run's total gain.
+    DlssNrMode_RawResidual = 130, // Rebuild an encoded answer at full size for the next independent pass, no scene
+                                  // composition (dlssnr_raw_residual.hlsl, upstream wilsjo2 b16dc70b).
+    DlssNrMode_Reapply = 131      // Repeat the last model pass's change: WhitePoint carries the run's total gain.
 };
 
 inline bool DlssNrUsesDlssEnlargement(uint32_t transfer) { return transfer == 2 || transfer == 4; }
