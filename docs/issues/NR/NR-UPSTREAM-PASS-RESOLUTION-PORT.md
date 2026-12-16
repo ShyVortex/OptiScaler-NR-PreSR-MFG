@@ -9,8 +9,9 @@
   - the calibrator guards of `e468b65d`;
   - the preset keys of `e468b65d`.
 - **Branch**: `merge-upstream`, v0.10.12-pre1
-- **Status**: ported. The MSVC build passes for the D3D12 part (run 49247186551). The pre1 build covers the rest. Not yet
-  checked in game.
+- **Status**: ported; MSVC build passes (runs 49247186551 and 49248674363). The D3D12 chain is confirmed in game on
+  pre1, on Linux (Metro 2033 Redux, through the D3D12 bridge) and on Windows (The Last of Us Part II). Native Vulkan is
+  covered by unit tests only.
 
 ## Goal
 This is step 4 of the port of upstream's NR work up to v0.10.2. Earlier steps:
@@ -145,7 +146,19 @@ Extended tests:
 
 All 35 `tests/nr_*_unit.cpp` pass.
 
-## In-Game Check (pending, v0.10.12-pre1)
+## In-Game Check (D3D12 confirmed on v0.10.12-pre1, 2026-12-16)
+The maintainer ran the checks below in Metro 2033 Redux (CachyOS) and The Last of Us Part II (Windows) and reported
+that everything works. Both logs show the chain:
+- `DLSS-NR independent passes: configured 3, 0 re-applied (gain 0.810)`, then `DLSS-NR independent pass 2 start!` and
+  `independent pass 3 start!`, with each stage creating its own model at its own size (for example 853x480 and
+  1706x960 in Metro);
+- `... configured 3, 1 re-applied` once pass 3 re-applies;
+- `Pass N: waiting for model initialization` only while a stage's model is being created;
+- no NR error in either log.
+
+Neither game ran NR on native Vulkan (Metro on Linux uses the D3D12 bridge), so check 5 is still open.
+
+Checklist:
 1. **No regression with all keys at `auto`:** NR looks and costs the same as on v0.10.11. The log has no
    `independent passes` line.
 2. **Independent pass on D3D12:**
