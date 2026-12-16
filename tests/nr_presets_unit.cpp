@@ -54,7 +54,12 @@ void SetSample(Config& c)
     c.DlssNrExposureTrimAnchors = std::string("0.1:1.2;0.9:0.8");
     c.DlssNrPassOverrides[0].reapply = true;
     c.DlssNrPassOverrides[1].intensity = 0.3f;
-    c.DlssNrPassOverrides[28].preset = 1u; // Pass30Preset
+    c.DlssNrPassOverrides[28].preset = 1u;        // Pass30Preset
+    c.DlssNrPassOverrides[1].workingScale = 0.5f; // Pass3 at its own size
+    c.DlssNrPassOverrides[1].scalingDownscaler = Scaler::FSR1;
+    c.DlssNrPassOverrides[1].transfer = 2u;
+    c.DlssNrPassOverrides[1].privateUpscaler = 3;
+    c.DlssNrPassOverrides[1].spatialShiftY = -1.5f;
 }
 } // namespace
 
@@ -83,7 +88,7 @@ int main()
             const auto found = values.find(key);
             return found == values.end() ? std::string("(absent)") : found->second;
         };
-        expect(values.size() == 13, std::format("captured {} values, expected 13", values.size()));
+        expect(values.size() == 18, std::format("captured {} values, expected 18", values.size()));
         expect(at("RunBeforeSR") == "false", "bool as text");
         expect(at("DenoiseFirstStep") == "3", "int as text");
         expect(at("Preset") == "2", "uint as text");
@@ -93,6 +98,12 @@ int main()
         expect(at("Pass2Reapply") == "true", "Pass2Reapply");
         expect(at("Pass3Intensity") == "0.3", "Pass3Intensity");
         expect(at("Pass30Preset") == "1", "Pass30Preset: the model is saved for every pass (rule 6)");
+        expect(at("Pass3WorkingScale") == "0.5", "Pass3WorkingScale");
+        expect(at("Pass3ScalingDownscaler") == "0", "Pass3ScalingDownscaler as its number");
+        expect(at("Pass3Transfer") == "2", "Pass3Transfer");
+        expect(at("Pass3PrivateUpscaler") == "3", "Pass3PrivateUpscaler");
+        expect(at("Pass3SpatialShiftY") == "-1.5", "Pass3SpatialShiftY");
+        expect(at("Pass3SpatialCompression") == "(absent)", "an unset per-pass key was captured");
 
         Config d;
         d.DlssNrSkinDetail = 0.2f; // set before, absent from the preset: goes back to unset
@@ -101,6 +112,9 @@ int main()
         expect(!d.DlssNrSkinDetail.has_value(), "an option absent from the preset stayed set");
         expect(d.DlssNrScalingDownscaler == std::optional(Scaler::Kaiser3), "Scaler read back");
         expect(d.DlssNrPassOverrides[28].preset == std::optional(1u), "Pass30Preset read back");
+        expect(d.DlssNrPassOverrides[1].scalingDownscaler == std::optional(Scaler::FSR1),
+               "Pass3ScalingDownscaler read back");
+        expect(d.DlssNrPassOverrides[1].workingScale == std::optional(0.5f), "Pass3WorkingScale read back");
     }
 
     // 3. Values that cannot be read leave the option unset.
@@ -135,7 +149,12 @@ int main()
             expect(source.find(missing) == std::string::npos,
                    std::string("a preset names the unported option ") + missing);
         expect(source.find("if (i < 2)") == std::string::npos, "Pass{N}Preset is limited to passes 2 and 3");
-        expect(source.find("key(\"WorkingScale\")") == std::string::npos, "per-pass resolution keys (not in the fork)");
+        // Per-pass resolution (step 4) is saved, every key of it.
+        for (const char* key : { "WorkingScale", "ScalingDownscaler", "Transfer", "PrivateUpscaler",
+                                 "SpatialCompression", "SpatialCenterX", "SpatialCenterY", "SpatialWorkX",
+                                 "SpatialWorkY", "SpatialOffsetX", "SpatialOffsetY", "SpatialShiftX", "SpatialShiftY" })
+            expect(source.find(std::format("key(\"{}\")", key)) != std::string::npos,
+                   std::string("the per-pass key is not saved: ") + key);
     }
 
     // 5. Every field of the stand-in Config is declared the same way in OptiScaler/Config.h.

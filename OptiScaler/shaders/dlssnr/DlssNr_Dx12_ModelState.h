@@ -83,6 +83,7 @@ struct ModelStateDx12
     {
         DXGI_FORMAT modelFormat = DXGI_FORMAT_UNKNOWN;
         DXGI_FORMAT nativeFormat = DXGI_FORMAT_UNKNOWN;
+        DXGI_FORMAT proxyFormat = DXGI_FORMAT_UNKNOWN; // colorCopy's format: RGBA16F for independent passes
         unsigned int width = 0;
         unsigned int height = 0;
         unsigned int workWidth = 0;

@@ -33,6 +33,8 @@
 // pack 2, clamps 2, unpack 1, private enlargement 2 and resolve 1. Twelve queued frames need 132 slots.
 #define DLSSNR_NUM_OF_HEAPS 132
 
+class Config;
+
 class DlssNr_Dx12 : public Shader_Dx12, public DlssNr_Common
 {
   private:
@@ -68,7 +70,14 @@ class DlssNr_Dx12 : public Shader_Dx12, public DlssNr_Common
     ID3D12PipelineState* _spatialPipelineState = nullptr;
     ID3D12PipelineState* _spatialGuidesPipelineState = nullptr;
     ID3D12PipelineState* _denoiseFirstPipelineState = nullptr;
-    ID3D12PipelineState* _reapplyPipelineState = nullptr; // dlssnr_reapply.hlsl, DlssNrMode_Reapply
+    ID3D12PipelineState* _reapplyPipelineState = nullptr;     // dlssnr_reapply.hlsl, DlssNrMode_Reapply
+    ID3D12PipelineState* _rawResidualPipelineState = nullptr; // dlssnr_raw_residual.hlsl, DlssNrMode_RawResidual
+
+    // Dispatch with a private one-pass profile: a nested independent pass (upstream wilsjo2 b16dc70b). With a
+    // profile it is never the active owner, never consumes menu controls and never publishes the status.
+    bool DispatchConfigured(ID3D12GraphicsCommandList* cmd, ID3D12Resource* colour, ID3D12Resource* depth,
+                            ID3D12Resource* motion, ID3D12Resource* output, const DlssNrFrameInfo& frame,
+                            ID3D12CommandQueue* queue, const Config* profile);
 
     // Caller holds the owner and state locks. All NR compute shaders share this descriptor layout.
     bool DispatchCompute(ID3D12GraphicsCommandList* cmd, const DlssNrConstants& constants,

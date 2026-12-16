@@ -89,7 +89,7 @@ template <class Visitor> void Visit(Config& c, Visitor&& v)
     v("ExposureTrimAnchors", c.DlssNrExposureTrimAnchors);
     v("AutoExposureTrimAnchors", c.DlssNrAutoExposureTrimAnchors);
     // Passes 2..30: what each sets apart from pass 1. The model is saved for every pass (the fork offers the model
-    // choice on every pass). Upstream's per-pass resolution and borrow options are not in the fork.
+    // choice on every pass). Upstream's borrow options are not in the fork.
     for (unsigned i = 0; i < std::size(c.DlssNrPassOverrides); ++i)
     {
         auto& pass = c.DlssNrPassOverrides[i];
@@ -102,6 +102,20 @@ template <class Visitor> void Visit(Config& c, Visitor&& v)
         v(key("SkinStructure"), pass.skin);
         v(key("AutoMask"), pass.autoMask);
         v(key("Reapply"), pass.reapply);
+        // Its own resolution and reconstruction (upstream wilsjo2 b16dc70b); absent keys inherit pass 1.
+        v(key("WorkingScale"), pass.workingScale);
+        v(key("ScalingDownscaler"), pass.scalingDownscaler);
+        v(key("Transfer"), pass.transfer);
+        v(key("PrivateUpscaler"), pass.privateUpscaler);
+        v(key("SpatialCompression"), pass.spatialCompression);
+        v(key("SpatialCenterX"), pass.spatialCenterX);
+        v(key("SpatialCenterY"), pass.spatialCenterY);
+        v(key("SpatialWorkX"), pass.spatialWorkX);
+        v(key("SpatialWorkY"), pass.spatialWorkY);
+        v(key("SpatialOffsetX"), pass.spatialOffsetX);
+        v(key("SpatialOffsetY"), pass.spatialOffsetY);
+        v(key("SpatialShiftX"), pass.spatialShiftX);
+        v(key("SpatialShiftY"), pass.spatialShiftY);
     }
 }
 

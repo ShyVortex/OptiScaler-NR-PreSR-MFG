@@ -231,6 +231,15 @@ class Config
         CustomOptional<bool, NoDefault> autoMask;
         // Skip the model on this pass and repeat the last model pass's change (upstream wilsjo2 4016cd4b).
         CustomOptional<bool, NoDefault> reapply;
+        // Optional resolution/reconstruction profile, independent of model tuning (upstream wilsjo2 b16dc70b).
+        // Any value on an active later pass runs every pass at its own size (DlssNr::Profiles).
+        CustomOptional<float, NoDefault> workingScale;
+        CustomOptional<Scaler, NoDefault> scalingDownscaler;
+        CustomOptional<uint32_t, NoDefault> transfer;
+        CustomOptional<int, NoDefault> privateUpscaler;
+        CustomOptional<bool, NoDefault> spatialCompression;
+        CustomOptional<float, NoDefault> spatialCenterX, spatialCenterY, spatialWorkX, spatialWorkY;
+        CustomOptional<float, NoDefault> spatialOffsetX, spatialOffsetY, spatialShiftX, spatialShiftY;
     };
     NrPassOverrides DlssNrPassOverrides[29]; // Existing Pass2..Pass30 INI keys remain unchanged.
 };

@@ -63,6 +63,7 @@ struct MockModelState
     {
         DXGI_FORMAT modelFormat = DXGI_FORMAT_UNKNOWN;
         DXGI_FORMAT nativeFormat = DXGI_FORMAT_UNKNOWN;
+        DXGI_FORMAT proxyFormat = DXGI_FORMAT_UNKNOWN;
         unsigned int width = 0;
         unsigned int height = 0;
         unsigned int workWidth = 0;
@@ -98,19 +99,25 @@ struct MockModelState
         res = nullptr;
     }
 
-    void ReleaseSurfacesIfFormatChanged(DXGI_FORMAT modelFormat, DXGI_FORMAT nativeFormat)
+    // Mirrors DlssNr_Dx12_Resources.cpp: an independent-pass owner keeps an RGBA16F proxy in colorCopy beside the
+    // native hdrCopy, so the cache is keyed by model, native and proxy format (step 4 of the v0.10.2 port).
+    void ReleaseSurfacesIfFormatChanged(DXGI_FORMAT modelFormat, DXGI_FORMAT nativeFormat,
+                                        DXGI_FORMAT proxyFormat = DXGI_FORMAT_UNKNOWN)
     {
+        if (proxyFormat == DXGI_FORMAT_UNKNOWN)
+            proxyFormat = nativeFormat;
         const auto currentModelFormat = output ? output->format : DXGI_FORMAT_UNKNOWN;
-        const auto currentNativeFormat = colorCopy ? colorCopy->format : DXGI_FORMAT_UNKNOWN;
+        const auto currentNativeFormat = hdrCopy ? hdrCopy->format : DXGI_FORMAT_UNKNOWN;
+        const auto currentProxyFormat = colorCopy ? colorCopy->format : DXGI_FORMAT_UNKNOWN;
 
         if (output == nullptr || (currentModelFormat == modelFormat && colorCopy && hdrCopy &&
-                                  currentNativeFormat == nativeFormat && hdrCopy->format == nativeFormat))
+                                  currentProxyFormat == proxyFormat && currentNativeFormat == nativeFormat))
             return;
 
         // Check if we have cached surfaces matching the requested format and current dimensions
         if (altSurfaces.modelFormat == modelFormat && altSurfaces.nativeFormat == nativeFormat &&
-            altSurfaces.width == width && altSurfaces.height == height && altSurfaces.workWidth == workWidth &&
-            altSurfaces.workHeight == workHeight)
+            altSurfaces.proxyFormat == proxyFormat && altSurfaces.width == width && altSurfaces.height == height &&
+            altSurfaces.workWidth == workWidth && altSurfaces.workHeight == workHeight)
         {
             std::swap(output, altSurfaces.output);
             std::swap(passScratch, altSurfaces.passScratch);
@@ -122,6 +129,7 @@ struct MockModelState
             std::swap(outputNative, altSurfaces.outputNative);
             altSurfaces.modelFormat = currentModelFormat;
             altSurfaces.nativeFormat = currentNativeFormat;
+            altSurfaces.proxyFormat = currentProxyFormat;
             swapsCount++;
         }
         else
@@ -138,6 +146,7 @@ struct MockModelState
 
             altSurfaces.modelFormat = currentModelFormat;
             altSurfaces.nativeFormat = currentNativeFormat;
+            altSurfaces.proxyFormat = currentProxyFormat;
             altSurfaces.width = width;
             altSurfaces.height = height;
             altSurfaces.workWidth = workWidth;
@@ -343,6 +352,31 @@ int main()
     assert(state.colorCopy->format == DXGI_FORMAT_R11G11B10_FLOAT);
     assert(state.output->format == DXGI_FORMAT_R16G16B16A16_FLOAT);
     std::cout << "Test 6: Spatial mixed format caching verified." << std::endl;
+
+    // Test 7: spatial shared chain (model 10, proxy 26, native 26) against an independent-pass owner (model 10,
+    // proxy 10, native 26). Model and native formats match, so only the proxy format tells the sets apart.
+    state.ReleaseSurfacesIfFormatChanged(DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R11G11B10_FLOAT,
+                                         DXGI_FORMAT_R16G16B16A16_FLOAT);
+    assert(state.output == nullptr); // no cached set has a 10 proxy yet: never hand back the 26 proxy
+    assert(state.altSurfaces.proxyFormat == DXGI_FORMAT_R11G11B10_FLOAT);
+    state.output = state.CreateScratch(DXGI_FORMAT_R16G16B16A16_FLOAT, 1708, 960);
+    state.colorCopy = state.CreateScratch(DXGI_FORMAT_R16G16B16A16_FLOAT, 1708, 960);
+    state.hdrCopy = state.CreateScratch(DXGI_FORMAT_R11G11B10_FLOAT, 1708, 960);
+    const auto independentOutputId = state.output->id;
+    const auto retriesBefore = state.models[0].retries;
+    const auto allocsBefore = state.allocationsCount;
+    for (int i = 0; i < 10; ++i)
+    {
+        state.ReleaseSurfacesIfFormatChanged(DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R11G11B10_FLOAT);
+        assert(state.output->id == spatialOutputId && state.colorCopy->format == DXGI_FORMAT_R11G11B10_FLOAT);
+        state.ReleaseSurfacesIfFormatChanged(DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R11G11B10_FLOAT,
+                                             DXGI_FORMAT_R16G16B16A16_FLOAT);
+        assert(state.output->id == independentOutputId && state.colorCopy->format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+               state.hdrCopy->format == DXGI_FORMAT_R11G11B10_FLOAT);
+    }
+    assert(state.allocationsCount == allocsBefore);
+    assert(state.models[0].retries == retriesBefore);
+    std::cout << "Test 7: Independent-pass proxy format kept apart from the spatial set." << std::endl;
 
     std::cout << "PASS: nr_format_bouncing_unit (FF7 Rebirth camera cut format stability)" << std::endl;
     return 0;
