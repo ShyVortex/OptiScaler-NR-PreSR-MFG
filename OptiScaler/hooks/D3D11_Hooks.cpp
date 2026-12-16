@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "D3D11_Hooks.h"
+#include "DxgiSwapchainSizing.h"
 
 #include <Util.h>
 #include <Config.h>
@@ -356,7 +357,17 @@ static HRESULT hkD3D11CreateDeviceAndSwapChain(IDXGIAdapter* pAdapter, D3D_DRIVE
         }
     }
 
-    if (pSwapChainDesc != nullptr && pSwapChainDesc->BufferDesc.Height == 2 && pSwapChainDesc->BufferDesc.Width == 2)
+    DXGI_SWAP_CHAIN_DESC resolvedDesc {};
+    bool overlaySized = false;
+
+    if (pSwapChainDesc != nullptr)
+    {
+        resolvedDesc = *pSwapChainDesc;
+        ResolveWindowSizedSwapchain(resolvedDesc);
+        overlaySized = resolvedDesc.BufferDesc.Height < 100 || resolvedDesc.BufferDesc.Width < 100;
+    }
+
+    if (overlaySized)
     {
         LOG_WARN("Overlay call!");
 
