@@ -92,11 +92,22 @@ that cannot resolve to >= 100px are passed through.
 | OverlayMenu=auto + DxgiFactoryWrapping=true | FAIL, DXGI_ERROR_DEVICE_HUNG at same log point |
 | OverlayMenu=false, DLSS SR on, game DLSS-G off | PASS (stable) |
 | OverlayMenu=false, DLSS SR on, game DLSS-G on | PASS (DLSS-G feature created, no crash) |
+| Patched build (3f1cb9a), OverlayMenu=auto, DLSS SR on, game DLSS-G on | PASS (two consecutive sessions past the ~22 s crash point; DLSS-G feature created in both; zero exceptions in OptiScaler.log; no new crash dump) |
 
-The patched build itself still needs compile + in-game confirmation:
-run `.github/workflows/just_build.yml` via `workflow_dispatch` on the
-fix branch, take the unsigned `OptiScaler.dll` artifact as `dxgi.dll`,
-and repeat the Marvel Rivals rows with `OverlayMenu=auto`. The helper
+Patched-build verification (2026-12-15, same environment): compiled via
+`.github/workflows/just_build.yml` `workflow_dispatch` on the fix branch
+(Build step success; the run's later SignPath step fails on forks without
+a signing token, after the unsigned artifact is uploaded). The unsigned
+`OptiScaler.dll` artifact (ProductVersion `0.10.11-final (3f1cb9a)`) was
+installed as `dxgi.dll` with all other settings at their original values
+(`OverlayMenu=auto`, `DxgiFactoryWrapping=auto`, `AmpereMfgMode=External`,
+game DLSS SR + DLSS-G on). Both sessions passed the previous deterministic
+crash point with the 0x0 overlay call now passing through, and
+`dlssg_for_sm86` logged DLSS-G feature creation (`dlssg_creates=1`) in
+each. Scope note: lobby sessions; a full match-length soak is still
+worthwhile, and the SmoothMotion configuration is not covered here (it
+is mutually exclusive with the Ampere unlock in this configuration, and
+its dummy-swapchain handling lives at the factory layer). The helper
 `ResolveWindowSizedSwapchain` is already covered by
 `tests/dxgi_swapchain_sizing_unit.cpp`; no new unit test is added here
 because the defect is in this hook's gating, which only an in-game run
