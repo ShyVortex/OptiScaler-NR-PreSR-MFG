@@ -69,6 +69,12 @@ class StreamlineProxy
 
     static bool LoadStreamline()
     {
+        // Both callers (DLSSG_Dx12 constructor and D3D12_Hooks.cpp) call this before InitWithD3D12, outside that
+        // lock. Without it two threads race DisableChecks/EnableChecks and the _dll load: one can re-enable checks
+        // while the other loads, and a null second load overwrites _dll. Recursive, so the call from inside
+        // InitWithD3D12 keeps working.
+        std::lock_guard<std::recursive_mutex> initLock(_initMutex);
+
         if (_dll != nullptr)
             return true;
 

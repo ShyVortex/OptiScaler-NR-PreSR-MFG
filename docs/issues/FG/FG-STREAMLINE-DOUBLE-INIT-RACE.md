@@ -118,10 +118,15 @@ be changed by one thread at a time.
 The maintainer's concern: `slInit` loads the plugins while holding the new lock, so a second thread waiting on that
 lock *while it holds the loader lock* would deadlock. That inverted order does not exist for the current callers:
 
-- **Lock order is `_initMutex -> (loader lock)`.** `InitWithD3D12` takes `_initMutex`, then `LoadStreamline` calls
-  `NtdllProxy::LoadLibraryExW_Ldr`, which enters the loader lock. The lock is never held in the other order.
-- **A waiter holds nothing.** Thread B that blocks on `_initMutex` has not entered `LoadStreamline` yet: it is
-  blocked in `std::lock_guard` before the loader lock is touched. It cannot hold the loader lock while it waits.
+- **Lock order is `_initMutex -> (loader lock)`.** `InitWithD3D12` and `LoadStreamline` take `_initMutex` as their
+  first statement; `LoadStreamline` then calls `NtdllProxy::LoadLibraryExW_Ldr`, which enters the loader lock. The
+  lock is never held in the other order.
+- **A waiter holds nothing.** The two callers (`DLSSG_Dx12`'s constructor and `D3D12_Hooks.cpp`) call
+  `LoadStreamline()` before `InitWithD3D12`, outside the lock. A thread blocked on `_initMutex` can therefore be
+  waiting at the top of `LoadStreamline` **or** at the top of `InitWithD3D12`; in both cases it is waiting *before*
+  it enters `LoadLibraryExW_Ldr`, so it does not hold the loader lock. The loader lock is held only inside
+  `LoadLibrary...` and released when that call returns, so a waiter cannot hold the loader lock while blocking on
+  `_initMutex`: there is no `_initMutex -> loader lock` versus `loader lock -> _initMutex` cycle.
 - **No caller runs under the loader lock.** Both known call sites are device/swapchain work:
   `D3D12Hooks::HookDevice` from the game's `D3D12CreateDevice` hook, and `DLSSG_Dx12::CreateSwapchain` /
   `CreateSwapchain1` (and the device-change path in `DLSSG_Dx12.h`) from the present/swapchain path. Neither is
@@ -129,11 +134,12 @@ lock *while it holds the loader lock* would deadlock. That inverted order does n
   loader lock and then ask for `_initMutex`.
 - **`std::recursive_mutex`, not `std::mutex`.** `InitWithD3D12` reaches `ShutdownD3D12()` on the same thread when
   `StreamlineSessionPolicy::ReleaseAfterInit` reports a half-made session (and a later attempt re-enters
-  `InitWithD3D12`). A plain mutex would self-deadlock there.
+  `InitWithD3D12`); `InitWithD3D12` and `InitWithD3D11` also call `LoadStreamline()` on the same thread. A plain
+  mutex would self-deadlock there.
 
-If a future caller ever invokes `InitWithD3D12` while the loader lock is held (for example from `DllMain` or from a
-`LdrRegisterDllNotification` callback), this needs revisiting: the lock would have to be taken before the loader
-lock is entered or the load moved out of the critical section. That is not the case today.
+If a future caller ever invokes `LoadStreamline` or `InitWithD3D12` while the loader lock is held (for example from
+`DllMain` or from a `LdrRegisterDllNotification` callback), this needs revisiting: the lock would have to be taken
+before the loader lock is entered or the load moved out of the critical section. That is not the case today.
 
 ## 6. Fix
 
@@ -143,10 +149,13 @@ lock is entered or the load moved out of the critical section. That is not the c
 inline static std::recursive_mutex _initMutex {};
 ```
 
-locked as the first statement of `InitWithD3D11`, `InitWithD3D12` and `ShutdownD3D12`
-(`std::lock_guard<std::recursive_mutex> initLock(_initMutex);`). The second caller now waits for the first start to
-finish and then sees `_isD3D12Inited == true`, so `slInit` runs once. `ShutdownD3D12` takes the same lock so a
-shutdown cannot overlap a start either.
+locked as the first statement of `LoadStreamline`, `InitWithD3D11`, `InitWithD3D12` and `ShutdownD3D12`
+(`std::lock_guard<std::recursive_mutex> initLock(_initMutex);`). Locking `LoadStreamline` closes the earlier race
+window: `DLSSG_Dx12`'s constructor and `D3D12_Hooks.cpp` call `LoadStreamline()` before `InitWithD3D12`, outside
+that lock, so without it two threads could interleave `DisableChecks`/`EnableChecks` and `_dll = LoadLibraryExW_Ldr(...)`
+(one re-enabling checks while the other loads, and a second null load overwriting `_dll`). The second caller now
+waits for the first start to finish and then sees `_isD3D12Inited == true`, so `slInit` runs once. `ShutdownD3D12`
+takes the same lock so a shutdown cannot overlap a start either.
 
 Scope: this PR is only that lock (plus this document). The overlay changes it originally travelled with are in their
 own PR (`docs/issues/FG/FG-VK-OVERLAY-TWO-DEVICE-DEVICE-LOST.md`); no `AmpereMfgLoader::TrySetup` or RSYNC change
@@ -154,9 +163,10 @@ is included.
 
 ## 7. Tests
 
-- No dedicated unit test: the change is a lock around existing calls, and a test would only assert the presence of
-  the lock. The repository's source-assertion pattern was not used here because the same assertions lived in
-  `tests/fixes_regression_guard_unit.cpp` of the overlay PR and were removed when this change was split out.
+- `tests/streamline_init_lock_unit.cpp` (standalone source assertions, g++ `-std=c++20 -Wall -Wextra`): checks that
+  `_initMutex` is declared as `std::recursive_mutex`, and that
+  `std::lock_guard<std::recursive_mutex> ...(_initMutex)` is the first statement of `LoadStreamline`,
+  `InitWithD3D12`, `InitWithD3D11` and `ShutdownD3D12`. Passes.
 - `OptiScaler/proxies/Streamline_Proxy.h`: UTF-8 BOM preserved, `clang-format --dry-run --Werror` clean.
 - In game: still to be confirmed by the maintainer. The expected log after the fix is a single
   `StreamlineProxy::LoadStreamline Trying to load sl.interposer.dll` and a single
