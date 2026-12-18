@@ -89,7 +89,7 @@ template <class Visitor> void Visit(Config& c, Visitor&& v)
     v("ExposureTrimAnchors", c.DlssNrExposureTrimAnchors);
     v("AutoExposureTrimAnchors", c.DlssNrAutoExposureTrimAnchors);
     // Passes 2..30: what each sets apart from pass 1. The model is saved for every pass (the fork offers the model
-    // choice on every pass). Upstream's borrow options are not in the fork.
+    // choice on every pass).
     for (unsigned i = 0; i < std::size(c.DlssNrPassOverrides); ++i)
     {
         auto& pass = c.DlssNrPassOverrides[i];
@@ -102,6 +102,10 @@ template <class Visitor> void Visit(Config& c, Visitor&& v)
         v(key("SkinStructure"), pass.skin);
         v(key("AutoMask"), pass.autoMask);
         v(key("Reapply"), pass.reapply);
+        // Pass borrowing (upstream wilsjo2 4016cd4b, step 5).
+        v(key("BorrowTransformer"), pass.borrowTransformer);
+        v(key("BorrowBelow"), pass.borrowBelow);
+        v(key("BorrowLevel"), pass.borrowLevel);
         // Its own resolution and reconstruction (upstream wilsjo2 b16dc70b); absent keys inherit pass 1.
         v(key("WorkingScale"), pass.workingScale);
         v(key("ScalingDownscaler"), pass.scalingDownscaler);
