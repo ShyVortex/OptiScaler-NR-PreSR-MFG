@@ -91,6 +91,35 @@ inline bool HasPassResolutionOverrides(const Config& cfg, unsigned int requested
     return false;
 }
 
+// The borrow tick-boxes of a network pass. NrPassBorrow::ChooseCut turns them into a cut; re-apply wins over both.
+struct BorrowChoice
+{
+    bool transformer = false, below = false;
+    unsigned int level = 32;
+};
+
+inline BorrowChoice PassBorrow(const Config& cfg, unsigned int pass)
+{
+    if (pass == 0 || pass > std::size(cfg.DlssNrPassOverrides) || PassReapplies(cfg, pass))
+        return {};
+    const auto& extra = cfg.DlssNrPassOverrides[pass - 1];
+    return { extra.borrowTransformer.value_or(false), extra.borrowBelow.value_or(false),
+             extra.borrowLevel.value_or(32u) };
+}
+
+inline bool PassBorrows(const Config& cfg, unsigned int pass)
+{
+    const auto choice = PassBorrow(cfg, pass);
+    return choice.transformer || choice.below;
+}
+
+// Borrowing needs every pass at the same size: with independent resolution (any later pass with its own size) the
+// frame never borrows, and each pass runs its whole model.
+inline bool BorrowBlockedByPassResolution(const Config& cfg, unsigned int requestedPasses)
+{
+    return HasPassResolutionOverrides(cfg, requestedPasses);
+}
+
 // Every absent field inherits pass 1, independently of the model-tuning overrides.
 inline ResolutionSettings PassResolutionSettings(const Config& cfg, unsigned int pass)
 {

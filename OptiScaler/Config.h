@@ -338,6 +338,10 @@ class Config
         CustomOptional<bool, NoDefault> autoMask;
         // Skip the model on this pass and repeat the last model pass's change (upstream wilsjo2 4016cd4b).
         CustomOptional<bool, NoDefault> reapply;
+        // Run the model but take its transformer, or every block at 1/borrowLevel size and below, from the frame's
+        // first evaluation (upstream wilsjo2 4016cd4b; NrPassBorrow). Re-apply wins over both.
+        CustomOptional<bool, NoDefault> borrowTransformer, borrowBelow;
+        CustomOptional<uint32_t, NoDefault> borrowLevel;
         // Optional resolution/reconstruction profile, independent of model tuning (upstream wilsjo2 b16dc70b).
         // Any value on an active later pass runs every pass at its own size (DlssNr::Profiles).
         CustomOptional<float, NoDefault> workingScale;
