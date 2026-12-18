@@ -632,6 +632,16 @@ class StreamlineProxy
 
     inline static void slLogCallback(sl::LogType type, const char* msg)
     {
+        if (type == sl::LogType::eError && State::Instance().isRunningOnLinux &&
+            (std::strstr(msg, "RSYNC: setDynamicMFGParams failed") != nullptr ||
+             std::strstr(msg, "RSYNC: setReflexTiming failed") != nullptr))
+        {
+            static std::atomic<uint32_t> s_linuxRsyncErrors { 0 };
+            const uint32_t count = s_linuxRsyncErrors.fetch_add(1, std::memory_order_relaxed);
+            if (count >= 5)
+                return;
+        }
+
         size_t len = std::strlen(msg) - 1;
 
         switch (type)
