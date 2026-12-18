@@ -113,8 +113,21 @@ static void TestWiring()
     const auto overlay = ReadFile("OptiScaler/menu/menu_overlay_vk.cpp");
     const auto hooks = ReadFile("OptiScaler/hooks/Vulkan_Hooks.cpp");
 
-    CHECK(Has(hooks, "MenuOverlayVk::RecordDeviceQueues(_device, &localCreteInfo);"));
+    CHECK(Has(hooks, "MenuOverlayVk::RecordDeviceQueues(*pDevice, &localCreteInfo);"));
     CHECK(Has(overlay, "_queueFamilies.Record(queue, info.queueFamilyIndex);"));
+    // vkd3d-proton creates the DX12 FG device while ScopedSkipVulkanHooks is active; its queue families must
+    // still be recorded or MenuOverlayVk::QueuePresent skips every DX12 swapchain present.
+    const auto overlayGate =
+        hooks.find("if (result == VK_SUCCESS && Config::Instance()->OverlayMenu.value_or_default())");
+    const auto recordQueues = hooks.find("MenuOverlayVk::RecordDeviceQueues(*pDevice, &localCreteInfo);");
+    const auto skipGuard = hooks.find("if (!State::Instance().vulkanSkipHooks)", overlayGate);
+    CHECK(overlayGate != std::string::npos && recordQueues != std::string::npos && skipGuard != std::string::npos &&
+          recordQueues < skipGuard);
+
+    // Menu/FPS drawing must only be delayed on the Off -> On transition. DLSSG_Dx12::Dispatch calls
+    // applyMenuDlssgInterlock every frame; resetting the delay every frame hides the FPS overlay forever.
+    const auto streamline = ReadFile("OptiScaler/hooks/Streamline_Hooks.cpp");
+    CHECK(Has(streamline, "state.dlssgLastSetMode == sl::DLSSGMode::eOff"));
     CHECK(Has(overlay, "MenuOverlayVkPolicy::SubmitQueueFor(queue, presentFamily, _ImVulkan_Info.Queue"));
     CHECK(Has(overlay, "if (submitChoice == MenuOverlayVkPolicy::SubmitQueue::Skip)"));
     CHECK(Has(overlay, "vkQueueSubmit(submitQueue, 1, &submit_info, fd->Fence)"));

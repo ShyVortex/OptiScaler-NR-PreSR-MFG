@@ -2027,7 +2027,7 @@ void StreamlineHooks::applyMenuDlssgInterlock(sl::DLSSGOptions& options, bool po
     auto& state = State::Instance();
     if (state.externalFrameGeneration || (state.swapchainApi != API::Vulkan && !state.menuOverlayIsVulkan))
         return;
-    if (potentiallyActive && !MenuOverlayBase::IsVisible())
+    if (potentiallyActive && !MenuOverlayBase::IsVisible() && state.dlssgLastSetMode == sl::DLSSGMode::eOff)
         state.delayMenuRenderBy = 10;
     if (MenuOverlayBase::IsVisible())
     {

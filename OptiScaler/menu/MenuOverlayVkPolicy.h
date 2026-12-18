@@ -34,6 +34,9 @@ constexpr bool ShouldDraw(Handle presentedSwapchain, Handle overlaySwapchain, ui
 // swapchain or device goes away, the overlay would otherwise stay on a swapchain that never presents again and
 // the menu would be gone for the rest of the session. The DX overlay releases its window the same way
 // (MenuWindowOwnerPolicy, 1 s; docs/issues/FG/FG-MENU-SECONDARY-WINDOW-WNDPROC-RECURSION.md).
+// Exception: DXVK's hidden real11 swapchain is 1x1 and recreated every present. During a loading stall the visible
+// owner can look stale; letting that hidden 1x1 swapchain take over makes the menu/FPS overlay draw invisibly on
+// it until the next visible swapchain creation. Never hand a larger owner to a 1x1 candidate.
 constexpr bool ShouldTakeOver(bool hasObjects, bool sameDevice, uint64_t candidateArea, uint64_t overlayArea,
                               bool ownerStale = false)
 {
@@ -42,6 +45,9 @@ constexpr bool ShouldTakeOver(bool hasObjects, bool sameDevice, uint64_t candida
 
     if (candidateArea >= overlayArea)
         return true;
+
+    if (candidateArea <= 1)
+        return false;
 
     return ownerStale;
 }

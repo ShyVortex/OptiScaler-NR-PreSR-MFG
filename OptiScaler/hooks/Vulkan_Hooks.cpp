@@ -245,6 +245,13 @@ static VkResult hkvkCreateDevice(VkPhysicalDevice physicalDevice, const VkDevice
 
     if (result == VK_SUCCESS && Config::Instance()->OverlayMenu.value_or_default())
     {
+        // Record queue families for every device whose swapchain the overlay may hook. vkd3d-proton creates the
+        // DX12 FG device while ScopedSkipVulkanHooks is active (WithDx12 interop); skipping only the spoof/hook
+        // capture must not skip this table, or QueuePresent cannot identify that device's present queue and skips
+        // drawing the menu/FPS overlay on the visible DX12 swapchain.
+        if (pDevice != nullptr && *pDevice != VK_NULL_HANDLE)
+            MenuOverlayVk::RecordDeviceQueues(*pDevice, &localCreteInfo);
+
         if (!State::Instance().vulkanSkipHooks)
         {
             // Disabled to prevent unnecessary object release
@@ -255,7 +262,6 @@ static VkResult hkvkCreateDevice(VkPhysicalDevice physicalDevice, const VkDevice
             _device = *pDevice;
             LOG_DEBUG("_device captured: {0:X}", (UINT64) _device);
             HookDevice(_device);
-            MenuOverlayVk::RecordDeviceQueues(_device, &localCreteInfo);
         }
 
         ScopedSkipSpoofingGlobal skipSpoofingGlobal {};
