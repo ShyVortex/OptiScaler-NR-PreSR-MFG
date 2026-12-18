@@ -19,6 +19,11 @@
 
 #pragma comment(lib, "Version.lib")
 
+namespace AmpereMfgLoader
+{
+void TrySetup();
+}
+
 class StreamlineProxy
 {
   public:
@@ -349,6 +354,12 @@ class StreamlineProxy
         if (_isD3D12Inited)
             return true;
 
+        // Ampere MFG internal mode: the sideloaded dlssg_sm86 mod must install its LdrLoadDll hook and own the
+        // first nvngx_dlssg.dll load before slInit evaluates feature 11. The getGpuInfo worker can run late (or
+        // stall in D3D12 capability probing), so load it synchronously here. TrySetup is idempotent and self-gating.
+        if (State::Instance().ampereMfgInternalActive)
+            AmpereMfgLoader::TrySetup();
+
         if (!StreamlineProxy::LoadStreamline())
             return false;
 
@@ -487,6 +498,9 @@ class StreamlineProxy
 
         if (_isD3D11Inited)
             return true;
+
+        if (State::Instance().ampereMfgInternalActive)
+            AmpereMfgLoader::TrySetup();
 
         if (!StreamlineProxy::LoadStreamline())
             return false;
