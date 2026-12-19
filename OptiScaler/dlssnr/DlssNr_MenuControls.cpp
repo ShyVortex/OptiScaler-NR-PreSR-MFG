@@ -7,6 +7,7 @@
 #include "PassProfiles.h"
 #include "DlssNrFeature_Dx12.h"
 #include "NrPassBorrow.h"
+#include "NrPassBorrowMenuText.h"
 #include <shaders/dlssnr/DlssNr_Spatial.h>
 #include <Config.h>
 #include <menu/menu_common.h>
@@ -400,11 +401,14 @@ static void RenderPassBorrow(Config* config, unsigned int selectedPass)
     ImGui::Unindent();
     ImGui::EndDisabled();
 
-    // Wrapped: the status names the runtime and the reason, which can be long (rule 10).
+    // Wrapped: the status names the runtime and the reason, which can be long (rule 10). When this pass does not run
+    // or borrows nothing, the run never arms borrowing, so say that instead of the stale runtime status.
     char status[192] {};
     NrPassBorrow::Status(status, sizeof(status));
+    const auto text = NrPassBorrowMenu::StatusText(
+        selectedPass, runPasses, pass.borrowTransformer.value_or(false) || pass.borrowBelow.value_or(false), status);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("%s", status);
+    ImGui::TextWrapped("%s", text.c_str());
     ImGui::PopStyleColor();
     ImGui::TreePop();
 }

@@ -10,8 +10,11 @@
 // 3. The level combo shows the level the run uses: ChooseCut's Below2..Below32 map to "1/2".."1/32" and back.
 // 4. The status line wraps (rule 10): never TextDisabled("%s", status) on one long line.
 // 5. The node writes only this pass's three borrow keys.
+// 6. The status says why nothing borrows: a pass beyond Passes, or a pass with no box ticked, never shows the stale
+//    "Waiting for a borrowing frame" (Metro 2033 Redux on Linux, v0.10.16-pre1); otherwise the runtime status.
 
 #include "NrPassBorrow.h"
+#include "NrPassBorrowMenuText.h"
 
 #include <cstdio>
 #include <cstring>
@@ -111,7 +114,7 @@ int main()
     {
         CHECK(Has(node, "NrPassBorrow::Status(status, sizeof(status));"));
         CHECK(Has(node, "ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));\n"
-                        "    ImGui::TextWrapped(\"%s\", status);\n    ImGui::PopStyleColor();"));
+                        "    ImGui::TextWrapped(\"%s\", text.c_str());\n    ImGui::PopStyleColor();"));
         CHECK(!Has(node, "TextDisabled(\"%s\", status)"));
         std::puts("Test 4 done");
     }
@@ -131,12 +134,29 @@ int main()
         CHECK(writes == 3);
         std::puts("Test 5 done");
     }
+    // 6
+    {
+        CHECK(Has(node, "NrPassBorrowMenu::StatusText(\n        selectedPass, runPasses, "
+                        "pass.borrowTransformer.value_or(false) || pass.borrowBelow.value_or(false), status);"));
+        const char* waiting = "Waiting for a borrowing frame";
+        // Pass 2 edited, Passes = 1 (the pre1 report): the pass does not run.
+        const auto notRun = NrPassBorrowMenu::StatusText(1, 1, true, waiting);
+        CHECK(notRun == "Pass 2 does not run: Passes is 1. Set Passes to 2 or more to borrow on this pass.");
+        CHECK(NrPassBorrowMenu::StatusText(3, 2, false, waiting).rfind("Pass 4 does not run: Passes is 2.", 0) == 0);
+        // Runs, but no box ticked.
+        CHECK(NrPassBorrowMenu::StatusText(1, 2, false, waiting) == "Pass 2 borrows nothing: tick a box above.");
+        // Runs and borrows: the runtime status, unchanged.
+        CHECK(NrPassBorrowMenu::StatusText(1, 2, true, waiting) == waiting);
+        CHECK(NrPassBorrowMenu::StatusText(2, 3, true, "Off: runtime not audited") == "Off: runtime not audited");
+        CHECK(NrPassBorrowMenu::StatusText(1, 2, true, nullptr).empty());
+        std::puts("Test 6 done");
+    }
 
     if (failures)
     {
         std::printf("FAILED: %d check(s)\n", failures);
         return 1;
     }
-    std::puts("ALL PASS (5 tests)");
+    std::puts("ALL PASS (6 tests)");
     return 0;
 }

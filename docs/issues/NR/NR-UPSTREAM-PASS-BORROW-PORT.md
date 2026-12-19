@@ -179,9 +179,8 @@ All 40 `tests/nr_*_unit.cpp` pass, and the NvAPI tests (`nvapi_cumodule_bridge_u
 `nvapi_arch_caller_unit`, `linux_flipconfig_policy_unit`, `dlssg_preset_drs_unit`) still pass.
 
 ## In-Game Check (open)
-Setup: two NR passes on a D3D12 game. Make sure OptiScaler's NR loads an audited runtime: in Metro on Linux, move the
-game-root `nvngx_dlssnr.dll` aside so the Streamline copy (`2bc19bc0…`) is used, and check the hash of the file named
-in the log.
+Setup: two NR passes on a D3D12 game, and an audited runtime that can create NR on the GPU (see the first result
+below: on Ampere the audited 310.9.16 build cannot). Check the hash of the file named in the log.
 
 1. **No regression with all Borrow keys at `auto`:** NR looks and costs the same as on v0.10.15. No
    `DLSS-NR pass borrowing` line in the log.
@@ -195,3 +194,25 @@ in the log.
 5. **Presets:** save a preset with borrowing, change it, then load the preset.
 6. **No side effects:** DLSS SR and DLSS-G (if the game has them) behave as on v0.10.15.
 7. **Windows** (The Last of Us Part II): steps 1 and 2 with the runtime the game loads.
+
+### First result: Metro 2033 Redux on Linux, v0.10.16-pre1 (2026-12-19)
+Environment: CachyOS, kernel 7.3.9-1-cachyos-eac, NVIDIA GeForce RTX 3080 Ti Laptop GPU (Ampere), driver 620.85.02.
+
+1. **With the game-root runtime (`cdfa6c1e…`):** the menu showed "Waiting for a borrowing frame..." and never changed.
+   - The log has `NrPassBorrow: runtime not audited for pass borrowing, SHA-256 cdfa6c1e…` (from `CreateCuFunction`).
+   - It has no `DLSS-NR pass borrowing:` line, so the run never armed borrowing. NR ran 2 passes for only 6 s
+     (`model passes: configured 2` at 16:08:19, back to 1 at 16:08:25), and no Borrow key was saved. Borrowing was set on
+     pass 2 while Passes was 1.
+   - Menu defect: the status kept the initial runtime text, which reads as if borrowing were about to start. Fixed:
+     the node now says `Pass N does not run: Passes is M. ...` or `Pass N borrows nothing: tick a box above.`
+     (`NrPassBorrowMenuText.h`, `tests/nr_pass_borrow_menu_unit.cpp` test 6).
+2. **With the audited runtime (`2bc19bc0…`, copied from `OptiScaler/streamline/` into the game folder):** NR is never
+   created. The runtime's own `CreateFeature(18)` returns `0xBAD00001` on every try (the driver path first returns
+   `0xBAD0000B`). The game-root build creates NR on the same machine. Upstream recorded `2bc19bc0…` on an RTX 5090
+   (`standalone/NrCapture/MODEL-B-ANALYSIS.md`, the RTX Encore download). That build does not create NR on Ampere here,
+   so it cannot be used to test borrowing on RTX 30.
+   - Both builds have the same 295 NR kernel name strings (`cc_vit`, `_16h_`, ... `_1h_32`).
+   - At run time the template is matched launch by launch (kernel id and parameter size) against upstream's tables. The
+     hash is a second gate on top of that.
+   - Restore the game-root `nvngx_dlssnr.dll` after this test: the game's own NR loads it too.
+
