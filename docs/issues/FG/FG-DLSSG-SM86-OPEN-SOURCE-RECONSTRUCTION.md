@@ -178,6 +178,13 @@ Genuine integration/process gaps verified from source, binaries, and builds:
 - Submodule release artifacts built with msvc-wine; `build_windows_artifacts_msvc_wine.sh`, portable
   tests (`102` native + `34` Python), and Windows MSVC/Wine tests (`105 passed, 0 failed`) pass
   after `5074e27`.
+- PowerShell validation (PowerShell 7.7.1): `[System.Management.Automation.Language.Parser]::ParseFile`
+  passes for `package_release.ps1`, `package_sm86_srrr_addon.ps1`, and `get_sm86_assets.ps1`.
+  Running `get_sm86_assets.ps1 -Destination ... -Archive dlssg-release-0.4.3-bugfix2-x64.zip`
+  verified archive SHA-256 and extracted only `kernels/fg_kernels.dll`, `sr/sr_kernels.dll`,
+  `rr/rr_kernels.dll`, `xefg/xefg_kernels.dll` with matching pinned hashes (no closed-source
+  proxy/backend extracted). Native Windows execution of `package_release.ps1` remains the
+  `package_release.yml` CI gate.
 
 ## 6. Limitations / Follow-Up
 
