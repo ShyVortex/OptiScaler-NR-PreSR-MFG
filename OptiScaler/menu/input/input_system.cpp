@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "input_system_internal.h"
 
+#include <State.h>
 #include <include/imgui/imgui.h>
 
 namespace OptiInput
@@ -64,6 +65,25 @@ bool ShouldBlockKeyboardInputLocked() { return ShouldApplyBlockingPolicyLocked()
 bool ShouldBlockMouseInputLocked() { return ShouldApplyBlockingPolicyLocked() && _state.BlockMouse; }
 
 bool ShouldBlockCursorInputLocked() { return ShouldApplyBlockingPolicyLocked() && _state.BlockCursor; }
+
+bool IsAssettoCorsaPolledMenuKeyLocked(int vk)
+{
+    // Assetto Corsa/CSP synthesises legacy key messages by polling virtual keys. Only that game gets its
+    // configured menu shortcut (and required modifiers) left visible while the overlay is open; everywhere else
+    // the overlay keeps keyboard state hidden from the game.
+    if (!(State::Instance().gameQuirks & GameQuirk::AssettoCorsaPolledMenuInput))
+        return false;
+
+    const auto* config = Config::Instance();
+    if (vk == config->ShortcutKey.value_or_default())
+        return true;
+    if (config->ShortcutKeyRequireCtrl.value_or_default() &&
+        (vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL))
+        return true;
+    if (config->ShortcutKeyRequireAlt.value_or_default() && (vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU))
+        return true;
+    return false;
+}
 
 void HandleBlockingFocusGainLocked()
 {
@@ -412,6 +432,13 @@ bool PollMouseButtonLocked(int vk, int button, DWORD time)
 
     if (wasDown)
     {
+        // Do not let GetAsyncKeyState's "up" erase a message-driven down that ImGui has not consumed yet.
+        // Assetto Corsa/CSP pumps WM_*BUTTONDOWN on a different schedule from Present and its GetAsyncKeyState
+        // reports up while the message-driven press is still waiting for FeedImGui; the fallback poll still runs
+        // for games whose input never arrives as messages.
+        if (_state.MenuVisible && _state.MouseButtons[button].MessageDownUnconsumed)
+            return false;
+
         SetMouseUpStateOnly(button, time);
         return true;
     }
@@ -698,28 +725,19 @@ void PollInputFallbackLocked()
         }
     }
 
-    // Do not merge GetAsyncKeyState with Win32 button/key messages when the
-    // input window is subclassed. Assetto Corsa/CSP pumps those messages on a
-    // different schedule from Present; polling the same controls here can
-    // overwrite a real down/up transition before ImGui consumes it. Cursor
-    // position remains polled above because it is an absolute value, not an
-    // edge-triggered button state.
-    if (!_state.WndProcSubclassed)
+    _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_LBUTTON, 0, time);
+    _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_RBUTTON, 1, time);
+    _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_MBUTTON, 2, time);
+    _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_XBUTTON1, 3, time);
+    _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_XBUTTON2, 4, time);
+
+    for (int vk = 0; vk < 256; ++vk)
     {
-        _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_LBUTTON, 0, time);
-        _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_RBUTTON, 1, time);
-        _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_MBUTTON, 2, time);
-        _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_XBUTTON1, 3, time);
-        _state.PolledMouseUsedThisFrame |= PollMouseButtonLocked(VK_XBUTTON2, 4, time);
+        const bool wasDown = _state.Keys[vk].Down;
+        PollVirtualKeyLocked(vk, time);
 
-        for (int vk = 0; vk < 256; ++vk)
-        {
-            const bool wasDown = _state.Keys[vk].Down;
-            PollVirtualKeyLocked(vk, time);
-
-            if (_state.Keys[vk].Down != wasDown || _state.Keys[vk].Pressed || _state.Keys[vk].Released)
-                _state.PolledKeyboardUsedThisFrame = true;
-        }
+        if (_state.Keys[vk].Down != wasDown || _state.Keys[vk].Pressed || _state.Keys[vk].Released)
+            _state.PolledKeyboardUsedThisFrame = true;
     }
 
     if (_state.PolledMouseUsedThisFrame)
@@ -1201,6 +1219,9 @@ void FeedImGui(bool menuVisible)
         // This is for virtual mouse mode
         UpdateImGuiMouseDrawCursorLocked(io);
 
+        for (auto& button : _state.MouseButtons)
+            button.MessageDownUnconsumed = false;
+
         io.ClearEventsQueue();
         io.ClearInputKeys();
         io.ClearInputMouse();
@@ -1223,6 +1244,8 @@ void FeedImGui(bool menuVisible)
     if (!_state.Focused)
     {
         UpdateImGuiMouseDrawCursorLocked(io);
+        for (auto& button : _state.MouseButtons)
+            button.MessageDownUnconsumed = false;
         io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
 
         io.KeyCtrl = false;
@@ -1298,6 +1321,10 @@ void FeedImGui(bool menuVisible)
     io.AddMouseButtonEvent(2, _state.MouseButtons[2].Down);
     io.AddMouseButtonEvent(3, _state.MouseButtons[3].Down);
     io.AddMouseButtonEvent(4, _state.MouseButtons[4].Down);
+
+    // ImGui has now received the message-driven button state; later polling may release it normally.
+    for (auto& button : _state.MouseButtons)
+        button.MessageDownUnconsumed = false;
 
     AddKey(ImGuiKey_Tab, VK_TAB);
     AddKey(ImGuiKey_LeftArrow, VK_LEFT);
@@ -1449,14 +1476,20 @@ bool ShouldBlockCursor()
 
 bool ShouldBlockVirtualKey(int vk)
 {
-    // Assetto Corsa/CSP derives its legacy mouse-button and Insert messages by
-    // polling these virtual keys. Hiding them here prevents the messages that
-    // OptiInput itself needs from ever being produced. The resulting Win32
-    // messages are still consumed while the overlay is visible.
-    if (IsMouseVirtualKey(vk) || vk == VK_INSERT)
-        return false;
-
     std::unique_lock lock(_state.Mutex);
+
+    if (IsMouseVirtualKey(vk))
+    {
+        // Assetto Corsa/CSP derives legacy mouse-button messages by polling these virtual keys. Keep them visible
+        // only for that quirk so its WndProc messages reach OptiInput; other games see normal blocking.
+        if (State::Instance().gameQuirks & GameQuirk::AssettoCorsaPolledMenuInput)
+            return false;
+
+        return ShouldBlockMouseInputLocked();
+    }
+
+    if (IsAssettoCorsaPolledMenuKeyLocked(vk))
+        return false;
 
     return ShouldBlockKeyboardInputLocked();
 }

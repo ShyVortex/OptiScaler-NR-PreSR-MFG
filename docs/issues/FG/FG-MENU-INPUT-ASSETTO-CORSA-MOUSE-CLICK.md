@@ -40,14 +40,17 @@
 
 Genuine OptiInput defect, not a game or user configuration error:
 
-1. **Merging edge-polling with message state**: `PollInputFallbackLocked` polled `GetAsyncKeyState` for all five mouse
-   buttons and all 256 virtual keys every frame even when the input HWND was subclassed and receiving Win32 messages.
-   `PollMouseButtonLocked` treats `wasDown == true && down == false` as a release and clears the state, so a message
-   down could be erased before ImGui saw it. Absolute cursor position polling is safe and still needed for hover.
+1. **Merging edge-polling with message state**: `PollInputFallbackLocked` keeps polling `GetAsyncKeyState` for all
+   five mouse buttons and all 256 virtual keys on every frame because some games deliver input only through polling
+   (DirectInput / engine polling, parent-window pumps, raw-input readers). The bug was in `PollMouseButtonLocked`
+   itself: it treated `wasDown == true && down == false` as a release and called `SetMouseUpStateOnly`, clearing a
+   press that had just come from a `WM_*BUTTONDOWN` message before `FeedImGui` could deliver it to ImGui. The fix
+   must protect that pending message down without removing the polling fallback.
 2. **Hiding synthetic-input virtual keys**: blocking `VK_LBUTTON..VK_XBUTTON2` and `VK_INSERT` in
    `GetAsyncKeyState` / `GetKeyState` / `GetKeyboardState` prevents AC/CSP's custom input path from generating the
-   legacy messages that feed the menu. The generated Win32 messages are still consumed from the queue before
-   `DispatchMessage`, so the game WndProc does not receive them while the overlay is open.
+   legacy messages that feed the menu. That visibility exception is only needed for Assetto Corsa (`acs.exe`) and
+   must not apply globally, or every game that polls input would see clicks/keys used in the overlay. The menu key
+   must follow `[Menu] ShortcutKey` (plus its Ctrl/Alt requirements), not a hard-coded `VK_INSERT`.
 3. **Prior regression source in reference base**: earlier forks sampled `RealGetAsyncKeyStateSafe` again at the ImGui
    handoff, which can overwrite accumulated raw/message button state. This build already hands off
    `_state.MouseButtons[n].Down`; the regression test locks that in.
@@ -56,23 +59,37 @@ Genuine OptiInput defect, not a game or user configuration error:
 
 Files changed:
 
+- `OptiScaler/menu/input/input_system_internal.h`
+  - `ButtonState::MessageDownUnconsumed` marks a window/queue mouse-down that ImGui has not consumed yet.
 - `OptiScaler/menu/input/input_system.cpp`
-  - `PollInputFallbackLocked`: button and virtual-key `GetAsyncKeyState` polling now runs only inside
-    `if (!_state.WndProcSubclassed)`. Cursor-position polling stays outside and runs for every window. This also
-    removes the 256-key polling loop on the normal subclassed Win32 path (more efficient while fixing the clobber).
-  - `ShouldBlockVirtualKey`: returns `false` early for mouse virtual keys and `VK_INSERT` before taking
-    `_state.Mutex` (slightly more efficient than taking the lock first), leaving other keyboard blocking intact.
+  - `PollInputFallbackLocked` keeps polling buttons and virtual keys for subclassed and unsubclassed windows.
+  - `PollMouseButtonLocked`: when a polled async-key "up" arrives while the menu is visible and the button is down
+    with `MessageDownUnconsumed`, it returns without calling `SetMouseUpStateOnly`. Once `FeedImGui` has handed the
+    down to ImGui, the flag clears and later polling releases work normally.
+  - `IsAssettoCorsaPolledMenuKeyLocked`: returns true only for the `acs.exe` quirk
+    (`GameQuirk::AssettoCorsaPolledMenuInput`) and only for `Config::ShortcutKey.value_or_default()` (plus Ctrl/Alt
+    keys when `ShortcutKeyRequireCtrl` / `ShortcutKeyRequireAlt` is set).
+  - `ShouldBlockVirtualKey`: mouse virtual keys and the configured menu key are only left visible for that quirk;
+    all other games keep the original mouse/keyboard blocking behavior.
+  - `FeedImGui`: clears `MessageDownUnconsumed` after handing button state to ImGui, on menu-invisible frames and on
+    unfocused frames.
 - `OptiScaler/menu/input/input_system_messages.cpp`
-  - `hkGetKeyboardState`: keeps `VK_INSERT` and mouse virtual keys visible while zeroing other keyboard state; removed
-    the second block that zeroed `VK_LBUTTON..VK_XBUTTON2`.
-  - Added debug logs for overlay mouse down/up and Insert down/up messages, matching the reference commit.
-- `tests/menu_input_assetto_unit.cpp`: source + model assertions covering the polling gate, cursor poll preservation,
-  virtual-key visibility, ImGui handoff, `IsKeyReleased`, and the old-vs-fixed polling clobber replay.
+  - `HandleWindowMessage`: marks `MessageDownUnconsumed` on mouse-down messages; `SetMouseUp` and
+    `ResetButtonBlockedStateLocked` clear it (also on menu hide/focus loss).
+  - `hkGetKeyboardState`: quirk-gated preservation of mouse virtual keys and the configured menu key/modifiers;
+    non-quirk games still have mouse keys zeroed when `shouldBlockMouse` is true and all other keys zeroed normally.
+  - Removed the four redundant `overlay mouse message ...` / `overlay Insert ...` `LOG_DEBUG` lines; the existing
+    `OPTIINPUT_LOG_VERBOSE` diagnostics remain.
+- `OptiScaler/misc/Quirks.h` / `OptiScaler/dllmain.cpp`
+  - Added `GameQuirk::AssettoCorsaPolledMenuInput` and `QUIRK_ENTRY("acs.exe", ...)`; `printQuirks` reports it.
+- `tests/menu_input_assetto_unit.cpp`: rewritten assertions/model covering fallback polling preservation, the
+  message-down/polled-up guard, FeedImGui handoff and clearing, quirk gating, configured shortcut + modifiers,
+  removal of redundant debug logs, and normal blocking for non-ACS games.
 
-Trade-off: while the overlay is visible, a game that directly polls `GetAsyncKeyState` / `GetKeyState` /
-`GetKeyboardState` can still see mouse buttons and `VK_INSERT` (required for AC/CSP to synthesize messages). The
-generated Win32 mouse/Insert messages remain consumed from the queue before the game WndProc, and all other keys stay
-hidden. No other input paths (raw input, DirectInput, XInput, GameInput) were changed.
+Trade-off: only `acs.exe` keeps mouse virtual keys and its configured menu shortcut modifiers visible while the
+overlay is open; all other games block them as before. The generated Win32 mouse/menu-key messages are still
+consumed from the queue before the game WndProc, and other keys stay hidden. No other input paths (raw input,
+DirectInput, XInput, GameInput) were changed.
 
 ## 5. Verification
 
@@ -81,9 +98,11 @@ hidden. No other input paths (raw input, DirectInput, XInput, GameInput) were ch
   → exit code `0`, no compile errors.
 - Unit test:
   `g++ -std=c++20 -Wall -Wextra -o /tmp/menu_input_assetto_unit tests/menu_input_assetto_unit.cpp && /tmp/menu_input_assetto_unit`
-  → all checks passed.
+  → all checks passed (including fallback polling preservation, pending message-down guard, quirk gating, and
+  configured shortcut key).
 - Regression suites: `tests/wndproc_lost_chain_unit.cpp`, `tests/menu_window_owner_unit.cpp`,
-  `tests/fixes_regression_guard_unit.cpp` passed (see PR checks).
+  `tests/fixes_regression_guard_unit.cpp` passed.
 - In-game: built `OptiScaler.dll` deployed as `/home/nassar/Games/Assetto Corsa/version.dll`; the reporter manually
-  tested opening the menu and clicking toggles in Assetto Corsa and confirmed it works. Log shows paired
-  `overlay mouse message down button:0 ... blocked:1` / `up ... blockedDown:1` messages while the menu is visible.
+  tested opening the menu and clicking toggles in Assetto Corsa and confirmed it works on the earlier branch revision.
+  This revision keeps the same click path without the global polling gate/key exposure; re-check in Assetto Corsa on
+  Windows and Linux after the review changes is recommended (not performed on this Linux build host).
