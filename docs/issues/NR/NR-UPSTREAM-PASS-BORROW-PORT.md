@@ -179,7 +179,7 @@ Extended tests:
 All 40 `tests/nr_*_unit.cpp` pass, and the NvAPI tests (`nvapi_cumodule_bridge_unit`, `nvapi_header_order_unit`,
 `nvapi_arch_caller_unit`, `linux_flipconfig_policy_unit`, `dlssg_preset_drs_unit`) still pass.
 
-## In-Game Check (open)
+## In-Game Check (Linux done; Windows open)
 Setup: two NR passes on a D3D12 game, and an audited runtime that can create NR on the GPU (see the first result
 below: on Ampere the audited 310.9.16 build cannot). Check the hash of the file named in the log.
 
@@ -221,4 +221,13 @@ Environment: CachyOS, kernel 7.3.9-1-cachyos-eac, NVIDIA GeForce RTX 3080 Ti Lap
    matched against the audited tables before anything is skipped, so a build whose kernels differ runs unchanged. The log
    reads `runtime 310.9.16 build cdfa6c1e… accepted for pass borrowing (...)`. Test: `tests/nr_pass_borrow_alias_unit.cpp`.
    The in-game check above now runs with the game-root runtime; the `2bc19bc0…` copy is not needed.
+
+### Second result: Metro 2033 Redux on Linux, 3aedb856 (2026-12-19): borrowing works
+Same environment as above, game-folder runtime `cdfa6c1e…` restored.
+- Log: `runtime 310.9.16 build cdfa6c1e… accepted for pass borrowing (...)`, then with 2 passes
+  `DLSS-NR pass borrowing: Borrowing: transformer (Model B, 310.9.16)`, `1/32 and below`, `1/16 and below`,
+  `1/8 and below`, `1/4 and below`, `1/2 and below`. No `Off after failure` and no dropped evaluation.
+- The maintainer saw a real performance gain, and the menu status fix (Task 9) in game.
+- Open: Windows (The Last of Us Part II), Model A, and the other in-game steps (presets, independent resolution,
+  re-apply).
 
