@@ -18,8 +18,16 @@ on:
         required: false
         default: false
         type: boolean
+      sm86_source:
+        description: 'RTX 20/30 MFG source: sdli1995 release zip (default) or OpenSource submodule build (opt-in)'
+        required: false
+        default: 'sdli1995'
+        type: choice
+        options:
+        - sdli1995
+        - OpenSource
       build_sm86_srrr_addon:
-        description: 'Also build the RTX 20/30 SR/RR add-on zip (open-source dlssg_sm86 sr/ + rr/, needs Accept RTX 20/30 Licenses)'
+        description: 'Also build the RTX 20/30 SR/RR add-on zip (matches sm86_source; needs Accept RTX 20/30 Licenses)'
         required: false
         default: false
         type: boolean
@@ -66,8 +74,49 @@ jobs:
     - name: Setup MSBuild
       uses: microsoft/setup-msbuild@v2
 
-    - name: Prepare RTX 20/30 (SM75/SM86) kernel assets
-      if: ${{ inputs.include_ampere_mfg || inputs.build_sm86_srrr_addon }}
+    - name: Ensure RTX 20/30 (SM75/SM86) files are present (sdli1995 default)
+      if: ${{ inputs.include_ampere_mfg && inputs.sm86_source == 'sdli1995' }}
+      shell: powershell
+      run: |
+        $requiredFiles = @(
+            "dlssg_for_sm86\version.dll",
+            "dlssg_for_sm86\dlssg_sm86\backend\sm86_backend.dll",
+            "dlssg_for_sm86\dlssg_sm86\kernels\fg_kernels.dll",
+            "dlssg_for_sm86\dlssg_sm86\runtime\nvngx_dlssg.dll"
+        )
+        $needsAcquire = $false
+        foreach ($file in $requiredFiles) {
+            if (-not (Test-Path $file)) {
+                $needsAcquire = $true
+                break
+            }
+        }
+        if ($needsAcquire) {
+            # Fixed DLLs of a bugfix release are only in its release zip (the git tags keep the previous build), so
+            # download the zip and check it against the SHA-256 pinned here and in package_release.ps1.
+            $sm86ModVersion = '0.4.3-bugfix2'
+            $sm86ReleaseSha256 = '032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860'
+            Write-Host "dlssg_for_sm86 modular files not complete in working copy; downloading the sdli1995 $sm86ModVersion release zip..."
+            $ProgressPreference = 'SilentlyContinue'
+            $sm86Zip = Join-Path $env:RUNNER_TEMP "dlssg-release-$sm86ModVersion-x64.zip"
+            Invoke-WebRequest -UseBasicParsing -OutFile $sm86Zip `
+                -Uri "https://github.com/sdli1995/dlssg_for_sm86/releases/download/$sm86ModVersion/dlssg-release-$sm86ModVersion-x64.zip"
+            $sm86ZipHash = (Get-FileHash -LiteralPath $sm86Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($sm86ZipHash -ne $sm86ReleaseSha256) { throw "SM75/SM86 $sm86ModVersion release zip SHA-256 mismatch: expected $sm86ReleaseSha256, got $sm86ZipHash" }
+            Write-Host "SM75/SM86 release zip verified: $sm86ZipHash"
+            & 7z x "-odlssg_for_sm86" -y $sm86Zip | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "7z extraction of the SM75/SM86 release failed with exit code $LASTEXITCODE" }
+        }
+        foreach ($file in $requiredFiles) {
+            if (-not (Test-Path $file)) {
+                Write-Error "Failed to acquire required dlssg_for_sm86 0.4.3-bugfix2 file: $file"
+                exit 1
+            }
+        }
+        Write-Host "dlssg_for_sm86 0.4.3-bugfix2 modular files verified."
+
+    - name: Prepare RTX 20/30 (SM75/SM86) kernel assets (OpenSource opt-in)
+      if: ${{ inputs.sm86_source == 'OpenSource' && (inputs.include_ampere_mfg || inputs.build_sm86_srrr_addon) }}
       shell: powershell
       run: |
         if (-not (Test-Path "external\dlssg_sm86\scripts\build_release_windows.ps1")) {
@@ -155,6 +204,7 @@ jobs:
         PACKAGE_VERSION: ${{ inputs.version }}
         NVSMOOTH30_REPOSITORY: ${{ inputs.nvsmooth30_repository }}
         NVSMOOTH30_REF: ${{ inputs.nvsmooth30_ref }}
+        SM86_SOURCE: ${{ inputs.sm86_source }}
       run: |
         $params = @{
             Version = $env:PACKAGE_VERSION
@@ -162,7 +212,10 @@ jobs:
         }
         if ("${{ inputs.include_ampere_mfg }}" -eq "true") {
             $params["IncludeAmpereMfg"] = $true
-            $params["Sm86KernelsSource"] = "external\dlssg_sm86\dlssg_sm86"
+            $params["Sm86Source"] = $env:SM86_SOURCE
+            if ($env:SM86_SOURCE -eq "OpenSource") {
+                $params["Sm86KernelsSource"] = "external\dlssg_sm86\dlssg_sm86"
+            }
         }
         if ("${{ inputs.accept_ampere_mfg_licenses }}" -eq "true") {
             $params["AcceptAmpereMfgLicenses"] = $true
@@ -191,17 +244,21 @@ jobs:
             exit $LASTEXITCODE
         }
 
-    # Separate zip: the open-source dlssg_sm86 SR/RR route files (NVIDIA snippets + kernel packs), built through the
-    # pinned submodule release builder. The main package above never contains them.
+    # Separate zip: RTX 20/30 SR/RR route files (NVIDIA snippets + kernel packs), matching sm86_source. The main
+    # package above never contains them.
     - name: Package RTX 20/30 SR/RR add-on
       if: ${{ inputs.build_sm86_srrr_addon }}
       shell: powershell
       env:
         PACKAGE_VERSION: ${{ inputs.version }}
+        SM86_SOURCE: ${{ inputs.sm86_source }}
       run: |
         $params = @{
             Version = $env:PACKAGE_VERSION
-            Sm86KernelsSource = "external\dlssg_sm86\dlssg_sm86"
+            Sm86Source = $env:SM86_SOURCE
+        }
+        if ($env:SM86_SOURCE -eq "OpenSource") {
+            $params["Sm86KernelsSource"] = "external\dlssg_sm86\dlssg_sm86"
         }
         if ("${{ inputs.accept_ampere_mfg_licenses }}" -eq "true") {
             $params["AcceptAmpereMfgLicenses"] = $true

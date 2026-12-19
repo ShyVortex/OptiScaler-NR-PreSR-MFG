@@ -197,6 +197,25 @@ counsel or the licensing contact listed in NVIDIA's RTX licence.
 Checksums and valid signatures establish provenance and detect modification, not that software is
 bug-free or guaranteed free of malware. Keep Windows Security enabled and scan downloads normally.
 
+## RTX 20/30 open-source reconstruction (opt-in)
+
+Release packaging keeps the pinned sdli1995 0.4.3-bugfix2 release zip as the default while in-game parity
+testing runs. Build the open-source `dlssg_sm86` reconstruction from the pinned `external/dlssg_sm86` submodule
+with `package_release.ps1 -IncludeAmpereMfg -Sm86Source OpenSource` (workflow input `sm86_source=OpenSource`),
+after staging the hash-pinned NVIDIA kernel packs with `get_sm86_assets.ps1`. OptiScaler reports it with its own
+identity (`dlssg_sm86-open-source v0.4.3-bugfix2`) in logs, the menu and bug reports.
+
+Switches for one-to-one comparison with the original binary:
+
+- `[DLSSG] AmpereMfgSpoofArchValue` (`default` / `auto` / `ada` / `blackwell`; also **Arch Spoof Value** in the
+  RTX 20/30 menu) writes `[Compatibility] SpoofArchValue` to the companion INI when set. `default` omits the key;
+  `auto` restores sdli1995's Turing -> Blackwell / Ampere -> Ada mapping.
+- `[DLSSG] LinuxCuModuleBridge=false` disables the open-source proxy's own vkd3d-proton CuModule bridge and Cubin
+  retarget wrapper (default on); OptiScaler's own bridge/plain dxvk-nvapi can then handle the calls.
+  `DXVK_NVAPI_CUBIN_RETARGET_SM=0` disables only the Cubin wrapper.
+
+See `docs/issues/FG/FG-DLSSG-SM86-OPEN-SOURCE-RECONSTRUCTION.md` for the full list of deliberate differences.
+
 ## Internal mode (experimental)
 
 `[DLSSG] AmpereMfgMode=Internal` changes what the sideloaded dlssg_sm86 mod (the RTX 20/30 MFG
@@ -209,8 +228,8 @@ experimental and startup-only: change it, save settings, restart.
 Requirements:
 
 - The RTX 20/30 unlocker enabled (`MfgUnlock=true`, `MfgUnlocker=auto` or `turing-ampere`) with the mod DLL at
-  `OptiScaler\dlssg_sm86\dlssg_sm86.dll` (open-source `dlssg_sm86` reconstruction build, bundled factory 310.9.16
-  DLSS-G runtime).
+  `OptiScaler\dlssg_sm86\dlssg_sm86.dll` (sdli1995 release by default; opt-in open-source `dlssg_sm86` reconstruction
+  via `-Sm86Source OpenSource`, bundled factory 310.9.16 DLSS-G runtime).
 - `[FrameGen] External=false`, `Enabled=true` and `FGOutput=dlssg`. The FG Nvngx replacement is
   forced to `None` in this mode; any replacement masquerades as `nvngx_dlssg.dll` itself and
   defeats the mod's substitution.

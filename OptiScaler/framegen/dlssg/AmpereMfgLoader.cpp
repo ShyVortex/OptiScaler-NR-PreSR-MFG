@@ -372,10 +372,10 @@ std::string GenerateIniContent(bool hasSm75Support, bool is3101Runtime, bool has
              maxFrames, optimized, preset, router, spoofArch, logLevel, dynamicMfg, dynamicTargetFps, hasSm75Support,
              is3101Runtime, hasDynamicMfgSupport, IdentifyGpu::getPrimaryGpu().name);
 
-    return FormatIniContent030(maxFrames, optimized, preset, kernelImg, hwBilinear, router, logLevel, spoofArch,
-                               dynamicMfg, dynamicTargetFps, hasDynamicMfgSupport,
-                               State::Instance().ampereMfgInternalActive,
-                               static_cast<uint32_t>(gpu.nvidiaArchInfo.architecture_id));
+    return FormatIniContent030(
+        maxFrames, optimized, preset, kernelImg, hwBilinear, router, logLevel, spoofArch, dynamicMfg, dynamicTargetFps,
+        hasDynamicMfgSupport, State::Instance().ampereMfgInternalActive,
+        static_cast<uint32_t>(gpu.nvidiaArchInfo.architecture_id), cfg->FGDLSSGAmpereMfgSpoofArchValue.value_or(""));
 }
 
 // sdli1995 0.4.3+ keys (AmpereMfgSdli043.h). Older builds would refuse the new values, so they get the INI unchanged.
@@ -419,7 +419,10 @@ static std::string WithSdli043Keys(const std::string& ini, const Status& status)
              options.FgKernelMode, options.SrMode, options.RrMode, options.DebugHud,
              options.ToggleOfficialKey.empty() ? "none" : options.ToggleOfficialKey, files.Sr, files.Rr);
 
-    return AmpereMfgSdli043::AppendSections(ini, options);
+    std::string out = AmpereMfgSdli043::AppendSections(ini, options);
+    if (status.Variant == ModVariant::DlssgSm86OpenSource)
+        out = AppendLinuxCuModuleBridgeKey(out, cfg->FGDLSSGLinuxCuModuleBridge.value_or_default());
+    return out;
 }
 
 std::string GenerateIniContent(bool hasSm75Support, bool is3101Runtime)

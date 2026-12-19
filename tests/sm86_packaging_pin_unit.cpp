@@ -7,23 +7,21 @@
 #include <sstream>
 #include <string>
 
-// The RTX 20/30 MFG unlocker is the open-source reconstruction (A7mdwassa/dlssg_sm86) pinned as the
-// external/dlssg_sm86 submodule. Release packaging builds its proxy and backend from that source instead of
-// downloading the closed-source release binaries. NVIDIA's runtime DLLs and binary kernel packs are not part of
-// either source tree; get_sm86_assets.ps1 extracts only the pinned kernel packs, and both packaging scripts invoke
-// the submodule's release builder.
+// The RTX 20/30 MFG unlocker has two packaging sources selected by -Sm86Source:
+// - sdli1995 (default, until open-source parity testing passes): pinned sdli1995 release zip, SHA-256 checked.
+// - OpenSource (opt-in): builds the pinned external/dlssg_sm86 submodule via its release builder (ENABLE_KERNELS=1),
+//   with NVIDIA kernel packs isolated in get_sm86_assets.ps1.
 //
 // Validates:
 // 1. The external/dlssg_sm86 submodule is declared with the expected URL and its MIT licence/builder are present.
-// 2. package_release.ps1 builds from the submodule with ENABLE_KERNELS=1, never downloads the closed-source release,
-//    keeps modular verification and sr/ + xefg/ pruning, and stages licence/notices/README/docs from the submodule.
-// 3. package_sm86_srrr_addon.ps1 builds through the submodule builder, verifies the four SR/RR asset hashes, stages
-//    only sr/ + rr/ with notices/licence, and requires the licence switch.
-// 4. get_sm86_assets.ps1 pins the NVIDIA kernel asset bundle and the four kernel pack hashes, extracts only those
-//    kernel packs, and never extracts the closed-source proxy/backend.
-// 5. package_release.yml uses checkout@v6 with submodules, prepares the kernel assets, passes Sm86KernelsSource to
-//    both packaging paths with hashtable splatting, and no longer references the closed-source download flow.
-// 6. All three scripts target the same 0.4.3-bugfix2 identity.
+// 2. package_release.ps1 defaults to sdli1995 (release zip pin, hash before extraction, UpdateAmpereMfg, 310.1), and
+//    its OpenSource branch builds the submodule, keeps modular verification/pruning, and stages licence/notices/docs.
+// 3. package_sm86_srrr_addon.ps1 supports both sources, defaulting to the pinned sdli1995 release zip (with
+//    SourceZip/hash/manifest checks) and building the OpenSource route with pinned asset hashes.
+// 4. get_sm86_assets.ps1 pins the NVIDIA kernel asset bundle and four kernel pack hashes, extracts only those kernel
+//    packs, and never extracts the closed-source proxy/backend.
+// 5. package_release.yml exposes sm86_source (default sdli1995) and runs the matching preparation step for each path.
+// 6. All paths share the 0.4.3-bugfix2 identity/hash pins.
 
 static std::string ReadFile(const char* path)
 {
@@ -78,7 +76,21 @@ int main()
     assert(Contains(submoduleIni, "SpoofArchValue=blackwell"));
     std::puts("Test 1 PASS: open-source external/dlssg_sm86 submodule and inputs present");
 
-    // Test 2: main package builds from the submodule, never downloads the closed-source release
+    // Test 2: package_release.ps1 keeps sdli1995 default and adds opt-in OpenSource branch
+    assert(Contains(packageScript, "[ValidateSet('sdli1995', 'OpenSource')]"));
+    assert(Contains(packageScript, "$Sm86Source = 'sdli1995'"));
+    assert(Contains(packageScript, "$Sm86ModVersion = '0.4.3-bugfix2'"));
+    assert(Contains(packageScript,
+                    "$Sm86ReleaseSha256 = '032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860'"));
+    assert(Contains(packageScript, "releases/download/$Sm86ModVersion/dlssg-release-$Sm86ModVersion-x64.zip"));
+    assert(Contains(packageScript, "release zip SHA-256 mismatch"));
+    assert(Contains(packageScript, "does not state version $Sm86ModVersion; use -UpdateAmpereMfg"));
+    assert(Contains(packageScript, "[switch]$UpdateAmpereMfg"));
+    assert(Contains(packageScript, "$sm863101Dll = \"$sm86Src\\310.1\\version.dll\""));
+    assert(packageScript.find("Get-FileHash") < packageScript.find("& 7z x") &&
+           "the sdli1995 release zip hash is checked before extraction");
+
+    assert(Contains(packageScript, "if ($Sm86Source -eq 'OpenSource')"));
     assert(Contains(packageScript, "$sm86Submodule = \"$root\\external\\dlssg_sm86\""));
     assert(Contains(packageScript, "\\scripts\\build_release_windows.ps1"));
     assert(Contains(packageScript, "& $sm86Builder -ReleaseDir $sm86Release"));
@@ -86,46 +98,45 @@ int main()
     assert(Contains(packageScript, "$env:KERNELS_SOURCE = $sm86Kernels"));
     assert(Contains(packageScript, "[string]$Sm86KernelsSource"));
     assert(Contains(packageScript, "SpoofArchValue"));
-    for (const char* forbidden : { "releases/download/", "dlssg-release-", "sdli1995/dlssg_for_sm86", "sdli1995",
-                                   "UpdateAmpereMfg", "Sm86ReleaseSha256" })
-        assert(!Contains(packageScript, forbidden) &&
-               "package_release.ps1 must not use the closed-source release flow");
-    const auto packageVersion = Matches(packageScript, std::regex("\\$Sm86ModVersion = '([^']+)'"));
-    assert(packageVersion.size() == 1 && *packageVersion.begin() == pinned);
-
-    const size_t licenseStaged = packageScript.find("$sm86DestDir\\LICENSE.md");
-    const size_t licenseSource = packageScript.find("$sm86Submodule\\LICENSE.md");
-    const size_t licenseFallback = packageScript.find("$root\\Licenses\\dlssg_for_sm86_LICENSE.md");
-    assert(licenseStaged != std::string::npos && "the reconstruction licence must be staged beside its DLLs");
-    assert(licenseSource != std::string::npos && "the submodule LICENSE.md must be preferred");
-    assert(licenseFallback != std::string::npos && "the vendored licence must be the fallback");
-    assert(licenseSource < licenseFallback && "the submodule LICENSE.md must be tried before the vendored copy");
-    assert(Contains(packageScript, "throw \"Ampere/Turing SM86/SM75 licence not staged"));
-    assert(Contains(packageScript, "THIRD_PARTY_NOTICES.txt"));
-    assert(Contains(packageScript, "$sm86Submodule\\README.md"));
-    assert(Contains(packageScript, "$sm86Submodule\\docs"));
-    assert(Contains(packageScript, "$sm86Submodule\\config\\dlssg_sm86.ini"));
     assert(Contains(packageScript, "$components = @('backend', 'kernels', 'runtime')"));
     assert(Contains(packageScript, "foreach ($ex in @('sr', 'xefg'))"));
     for (const char* required : { "backend\\sm86_backend.dll", "kernels\\fg_kernels.dll", "runtime\\nvngx_dlssg.dll" })
         assert(Contains(packageScript, required));
-    assert(packageScript.find("package_sm86_srrr_addon") == std::string::npos);
-    std::puts("Test 2 PASS: package_release.ps1 builds the open-source submodule and keeps modular pruning");
+    const size_t licenseStaged = packageScript.find("$sm86DestDir\\LICENSE.md");
+    const size_t licenseSource = packageScript.find("$sm86Submodule\\LICENSE.md");
+    const size_t licenseFallback = packageScript.find("$root\\Licenses\\dlssg_for_sm86_LICENSE.md");
+    assert(licenseStaged != std::string::npos && licenseSource != std::string::npos &&
+           licenseFallback != std::string::npos && licenseSource < licenseFallback);
+    assert(Contains(packageScript, "THIRD_PARTY_NOTICES.txt"));
+    assert(Contains(packageScript, "$sm86Submodule\\README.md"));
+    assert(Contains(packageScript, "$sm86Submodule\\docs"));
+    assert(Contains(packageScript, "$sm86Submodule\\config\\dlssg_sm86.ini"));
+    std::puts("Test 2 PASS: package_release.ps1 defaults to sdli1995 and keeps the opt-in OpenSource build path");
 
-    // Test 3: add-on builds through the submodule builder and stages only verified sr/ + rr/ assets
+    // Test 3: add-on supports both sources
+    assert(Contains(addon, "[ValidateSet('sdli1995', 'OpenSource')]"));
+    assert(Contains(addon, "$Sm86Source = 'sdli1995'"));
+    assert(Contains(addon, "$ModVersion = '0.4.3-bugfix2'"));
+    assert(Contains(addon, "$PinnedReleaseSha256 = @{"));
+    assert(Contains(addon, "'0.4.3-bugfix2' = '032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860'"));
+    assert(Contains(addon, "releases/download/$ModVersion"));
+    assert(Contains(addon, "dlssg-release-$ModVersion-x64.zip"));
+    assert(Contains(addon, "$assetName.sha256"));
+    assert(Contains(addon, "[string]$SourceZip"));
+    assert(Contains(addon, "Release zip SHA-256 mismatch"));
+    assert(Contains(addon, "$manifest.bundle.version -ne $ModVersion"));
+    assert(Contains(addon, "does not match manifest.json"));
+    assert(addon.find("Get-FileHash") < addon.find("& 7z x") && "the sdli1995 add-on zip is checked before extraction");
+
+    assert(Contains(addon, "if ($Sm86Source -eq 'OpenSource')"));
     assert(Contains(addon, "$sm86Submodule\\scripts\\build_release_windows.ps1"));
     assert(Contains(addon, "& $sm86Builder -ReleaseDir $releaseDir"));
     assert(Contains(addon, "$env:ENABLE_KERNELS = '1'"));
     assert(Contains(addon, "$env:KERNELS_SOURCE = $sm86Kernels"));
     assert(Contains(addon, "[string]$Sm86KernelsSource"));
-    for (const char* forbidden :
-         { "releases/download/", "dlssg-release-", "manifest.json", "sdli1995", "$PinnedReleaseSha256" })
-        assert(!Contains(addon, forbidden) &&
-               "package_sm86_srrr_addon.ps1 must not download the closed-source release");
-    const auto addonVersion = Matches(addon, std::regex("\\$ModVersion = '([^']+)'"));
-    assert(addonVersion.size() == 1 && *addonVersion.begin() == pinned);
     const std::set<std::string> expectedRouteHashes = { dlssHash, srHash, dlssdHash, rrHash };
-    assert(Matches(addon, std::regex("'([0-9a-f]{64})'")) == expectedRouteHashes);
+    const std::set<std::string> expectedAddonHashes = { archiveHash, dlssHash, srHash, dlssdHash, rrHash };
+    assert(Matches(addon, std::regex("'([0-9a-f]{64})'")) == expectedAddonHashes);
     const std::set<std::string> expectedRouteKeys = {
         "dlssg_sm86/sr/nvngx_dlss.dll",
         "dlssg_sm86/sr/sr_kernels.dll",
@@ -135,14 +146,12 @@ int main()
     assert(Matches(addon, std::regex("'(dlssg_sm86/[^']+)'\\s*=\\s*'[0-9a-f]{64}'")) == expectedRouteKeys);
     assert(Contains(addon, "Join-Path $stage 'OptiScaler/dlssg_sm86'"));
     assert(Contains(addon, "foreach ($notice in @('THIRD_PARTY_NOTICES.txt', 'LICENSE.md'))"));
-    assert(Contains(addon, "$src = Join-Path $sm86Submodule $notice"));
     assert(Contains(addon, "if (-not $AcceptAmpereMfgLicenses)"));
     assert(Contains(addon, "throw 'The SR/RR add-on bundles NVIDIA DLSS snippets"));
-    assert(Contains(addon, "open-source dlssg_sm86 reconstruction"));
     assert(Contains(addon, "SR-RR-ADDON.txt"));
-    assert(addon.find("Get-FileHash") < addon.find("Copy-Item -LiteralPath $src -Destination $dest") &&
-           "route asset hashes are checked before staging");
-    std::puts("Test 3 PASS: the SR/RR add-on builds the open-source submodule, verified sr/ + rr/ only");
+    assert(Contains(addon, "open-source dlssg_sm86 reconstruction"));
+    assert(Contains(addon, "sdli1995 dlssg_for_sm86 $ModVersion"));
+    std::puts("Test 3 PASS: the SR/RR add-on supports sdli1995 default and OpenSource opt-in");
 
     // Test 4: kernel asset helper isolates and hash-pins the NVIDIA kernel packs
     const auto assetVersion = Matches(assets, std::regex("\\$ReleaseVersion = '([^']+)'"));
@@ -164,27 +173,46 @@ int main()
     assert(Contains(assets, "releases/download/$ReleaseVersion/dlssg-release-$ReleaseVersion-x64.zip"));
     std::puts("Test 4 PASS: get_sm86_assets.ps1 extracts only pinned NVIDIA kernel packs");
 
-    // Test 5: workflow integration
+    // Test 5: workflow integration for both sources
     assert(Contains(workflow, "actions/checkout@v6"));
     assert(Contains(workflow, "submodules: 'true'"));
+    assert(Contains(workflow, "sm86_source:"));
+    assert(Contains(workflow, "default: 'sdli1995'"));
+    assert(Contains(workflow, "- sdli1995"));
+    assert(Contains(workflow, "- OpenSource"));
+    assert(Contains(workflow, "inputs.include_ampere_mfg && inputs.sm86_source == 'sdli1995'"));
+    assert(Contains(
+        workflow, "inputs.sm86_source == 'OpenSource' && (inputs.include_ampere_mfg || inputs.build_sm86_srrr_addon)"));
+    assert(Contains(workflow, "releases/download/$sm86ModVersion/dlssg-release-$sm86ModVersion-x64.zip"));
+    assert(Contains(workflow, "$sm86ModVersion = '0.4.3-bugfix2'"));
+    assert(
+        Contains(workflow, "$sm86ReleaseSha256 = '032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860'"));
     assert(Contains(workflow, "get_sm86_assets.ps1"));
-    assert(Contains(workflow, "external\\dlssg_sm86\\scripts\\build_release_windows.ps1"));
-    assert(Contains(workflow, "inputs.include_ampere_mfg || inputs.build_sm86_srrr_addon"));
+    assert(Contains(workflow, "$params[\"Sm86Source\"] = $env:SM86_SOURCE"));
+    assert(Contains(workflow, "Sm86Source = $env:SM86_SOURCE"));
     assert(Contains(workflow, "$params[\"Sm86KernelsSource\"] = \"external\\dlssg_sm86\\dlssg_sm86\""));
-    assert(Contains(workflow, "Sm86KernelsSource = \"external\\dlssg_sm86\\dlssg_sm86\""));
-    for (const char* forbidden : { "dlssg_for_sm86", "sdli1995", "dlssg-release-" })
-        assert(!Contains(workflow, forbidden) && "the packaging workflow must not reference the closed-source flow");
+    assert(Contains(workflow, "SM86_SOURCE: ${{ inputs.sm86_source }}"));
     assert(Contains(workflow, "build_sm86_srrr_addon:"));
     assert(Contains(workflow, "if: ${{ inputs.build_sm86_srrr_addon }}"));
     assert(Contains(workflow, "& .\\package_sm86_srrr_addon.ps1 @params"));
-    std::puts("Test 5 PASS: workflow prepares submodule kernel assets and drives both packaging paths");
+    std::puts("Test 5 PASS: workflow exposes sm86_source default sdli1995 and prepares each source correctly");
 
-    // Test 6: shared version identity across scripts and workflow
+    // Test 6: shared version and hash identity across scripts and workflow
+    const auto packageVersion = Matches(packageScript, std::regex("\\$Sm86ModVersion = '([^']+)'"));
+    assert(packageVersion.size() == 1 && *packageVersion.begin() == pinned);
+    assert(Matches(packageScript, std::regex("\\$Sm86ReleaseSha256 = '([0-9a-f]{64})'")) ==
+           std::set<std::string> { archiveHash });
+    const auto addonVersion = Matches(addon, std::regex("\\$ModVersion = '([^']+)'"));
+    assert(addonVersion.size() == 1 && *addonVersion.begin() == pinned);
+    const auto workflowVersion = Matches(workflow, std::regex("\\$sm86ModVersion = '([^']+)'"));
+    assert(workflowVersion.size() == 1 && *workflowVersion.begin() == pinned);
+    assert(Matches(workflow, std::regex("\\$sm86ReleaseSha256 = '([0-9a-f]{64})'")) ==
+           std::set<std::string> { archiveHash });
     const std::regex release("(0\\.4\\.[0-9]+(?:-[A-Za-z0-9]+)?)");
     for (const auto* text : { &packageScript, &addon, &assets, &workflow })
         for (const auto& version : Matches(*text, release))
             assert(version == pinned && "a message names a different release than the pinned one");
-    std::puts("Test 6 PASS: packaging scripts share the 0.4.3-bugfix2 identity");
+    std::puts("Test 6 PASS: packaging scripts and workflow share the 0.4.3-bugfix2 identity and hash pins");
 
     std::puts("All SM86 packaging pin tests passed (6/6).");
     return 0;

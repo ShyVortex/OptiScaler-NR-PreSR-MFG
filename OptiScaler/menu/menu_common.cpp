@@ -4146,6 +4146,30 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 "Disabled: Keeps the real GPU architecture (SpoofArchToGame=0).\n"
                 "Save Settings and restart to apply.");
 
+            // Architecture spoof value override (written as [Compatibility] SpoofArchValue for 0.4.3-compatible mods;
+            // omitted by default so each mod keeps its own default: sdli1995 Auto, open-source Blackwell).
+            const char* spoofArchValueOptions[] = { "Default (mod default, key omitted)",
+                                                    "Auto (Turing -> Blackwell, Ampere -> Ada)", "Ada", "Blackwell" };
+            std::string currentSpoofValue = config->FGDLSSGAmpereMfgSpoofArchValue.value_for_config_or("default");
+            int spoofValueIdx = currentSpoofValue == "Auto"        ? 1
+                                : currentSpoofValue == "Ada"       ? 2
+                                : currentSpoofValue == "Blackwell" ? 3
+                                                                   : 0;
+            if (ImGui::Combo("Arch Spoof Value##sm86", &spoofValueIdx, spoofArchValueOptions, 4))
+            {
+                static const char* storedSpoofValues[] = { "", "Auto", "Ada", "Blackwell" };
+                if (spoofValueIdx == 0)
+                    config->FGDLSSGAmpereMfgSpoofArchValue = std::optional<std::string> {};
+                else
+                    config->FGDLSSGAmpereMfgSpoofArchValue = std::string(storedSpoofValues[spoofValueIdx]);
+            }
+            ShowHelpMarker("Writes [Compatibility] SpoofArchValue to dlssg_sm86.ini (0.4.3-compatible mods):\n"
+                           "Default: omit the key (sdli1995 uses Auto; the open-source reconstruction uses Blackwell "
+                           "by default).\n"
+                           "Auto: Turing reports Blackwell, Ampere reports Ada (the sdli1995 0.4.3-bugfix2 default).\n"
+                           "Ada / Blackwell: pin that architecture answer for comparison.\n"
+                           "Save Settings and restart to apply.");
+
             // Mod Logging Level combo
             const char* logLevelOptions[] = { "0 - Off", "1 - Default (Info / Errors)", "2 - Debug",
                                               "3 - Trace / Verbose (Kernel & Evaluate Telemetry)" };

@@ -192,6 +192,19 @@ bool Config::Reload(std::filesystem::path iniPath)
                     FGDLSSGAmpereMfgSpoofArchToGame.set_from_config("auto");
                 }
             }
+            if (auto spoofValue = readString("DLSSG", "AmpereMfgSpoofArchValue"); spoofValue.has_value())
+            {
+                if (lstrcmpiA(spoofValue.value().c_str(), "auto") == 0)
+                    FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Auto");
+                else if (lstrcmpiA(spoofValue.value().c_str(), "ada") == 0 ||
+                         lstrcmpiA(spoofValue.value().c_str(), "0x190") == 0)
+                    FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Ada");
+                else if (lstrcmpiA(spoofValue.value().c_str(), "blackwell") == 0 ||
+                         lstrcmpiA(spoofValue.value().c_str(), "0x1b0") == 0)
+                    FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Blackwell");
+                else
+                    FGDLSSGAmpereMfgSpoofArchValue.reset(); // "default" or unknown: omit the companion INI key
+            }
 
             if (auto intLog = readInt("DLSSG", "AmpereMfgLogLevel"); intLog.has_value())
             {
@@ -1373,6 +1386,8 @@ bool Config::SaveIni(std::filesystem::path destination)
                      Instance()->FGDLSSGAmpereMfgPreset.value_for_config_or("auto").c_str());
         ini.SetValue("DLSSG", "AmpereMfgSpoofArchToGame",
                      Instance()->FGDLSSGAmpereMfgSpoofArchToGame.value_for_config_or("auto").c_str());
+        ini.SetValue("DLSSG", "AmpereMfgSpoofArchValue",
+                     Instance()->FGDLSSGAmpereMfgSpoofArchValue.value_for_config_or("default").c_str());
         ini.SetValue("DLSSG", "AmpereMfgLogLevel",
                      GetIntValue(Instance()->FGDLSSGAmpereMfgLogLevel.value_for_config()).c_str());
         ini.SetValue("DLSSG", "AmpereMfgLinuxFsrFallback",

@@ -138,7 +138,14 @@ int main()
     status.Variant = AmpereMfgLoader::ModVariant::SilyNoMeta;
     status.ModVersion = "0.4.3";
     assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
-    std::puts("Test 6 PASS: only sdli1995 0.4.3+ gets the new keys");
+    status.Variant = AmpereMfgLoader::ModVariant::DlssgSm86OpenSource;
+    status.ModVersion = "0.4.2";
+    assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    status.ModVersion = "0.4.3-bugfix2";
+    assert(AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    status.ModVersion.clear();
+    assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    std::puts("Test 6 PASS: sdli1995 and open-source 0.4.3+ (distinct ModVariants) get the new keys");
 
     // Test 7
     {
@@ -282,9 +289,44 @@ int main()
         assert(!FgKernelModeStallsFirstStart(st, "Performance", 0));
         assert(IsSdli1995AtLeast043(st) && "bugfix2 still gets every 0.4.3 key");
         assert(std::string(FgKernelFirstStartStallText).find("0.4.3-bugfix2") != std::string::npos);
-    }
-    std::puts("Test 11 PASS: 0.4.3-bugfix2 and later drop the stall warning; 0.4.3 and 0.4.3-bugfix keep it");
 
-    std::puts("All sdli1995 0.4.3 INI tests passed (11/11).");
+        st.Variant = AmpereMfgLoader::ModVariant::DlssgSm86OpenSource;
+        st.ModVersion = "0.4.3-bugfix2";
+        assert(IsSdli1995Family(st) && IsDlssgSm86OpenSource(st));
+        assert(IsSdli1995AtLeast041(st) && IsSdli1995AtLeast043(st));
+        assert(FgKernelStallFixed(st) && "open-source reconstruction is bugfix2-compatible");
+        assert(!FgKernelModeStallsFirstStart(st, "Performance", 2));
+        assert(!HardwareBilinearHonoured(st) && PresetAutoRunsAsA(st));
+        assert(IsDlssgSm86OpenSource(st));
+        AmpereMfgLoader::Status unknown;
+        assert(!IsSdli1995Family(unknown));
+        unknown.Variant = AmpereMfgLoader::ModVariant::SilyNoMeta;
+        assert(!IsSdli1995Family(unknown));
+    }
+    std::puts("Test 11 PASS: 0.4.3-bugfix2 and later drop the stall warning; open-source has its own explicit gates");
+
+    // Test 12: INI keys used for one-to-one baseline comparison
+    {
+        const std::string baseIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A");
+        assert(baseIni.find("SpoofArchValue=") == std::string::npos);
+        const std::string adaIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A", "Auto", 0, "Auto", 1, "Auto", false,
+                                                                        0.0f, false, false, 0, "Ada");
+        assert(adaIni.find("SpoofArchValue=Ada\n") != std::string::npos);
+        const std::string blackwellIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A", "Auto", 0, "Auto", 1, "Auto",
+                                                                              false, 0.0f, false, false, 0, "0x1b0");
+        assert(blackwellIni.find("SpoofArchValue=Blackwell\n") != std::string::npos);
+        const std::string adaHexIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A", "Auto", 0, "Auto", 1, "Auto",
+                                                                           false, 0.0f, false, false, 0, "0x190");
+        assert(adaHexIni.find("SpoofArchValue=Ada\n") != std::string::npos);
+
+        const std::string withBridgeOff = AmpereMfgLoader::AppendLinuxCuModuleBridgeKey(baseIni, false);
+        assert(withBridgeOff.find("[DLSSG]\nLinuxCuModuleBridge=false\n") != std::string::npos);
+        assert(Count(withBridgeOff, "[DLSSG]\n") == 1);
+        const std::string withBridgeOn = AmpereMfgLoader::AppendLinuxCuModuleBridgeKey(baseIni, true);
+        assert(withBridgeOn.find("[DLSSG]\nLinuxCuModuleBridge=true\n") != std::string::npos);
+    }
+    std::puts("Test 12 PASS: SpoofArchValue and LinuxCuModuleBridge INI switches are emitted only when selected");
+
+    std::puts("All sdli1995 0.4.3 INI tests passed (12/12).");
     return 0;
 }

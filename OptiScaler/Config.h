@@ -724,6 +724,9 @@ class Config
         FGDLSSGAmpereMfgPreset; // 0.4.0+: UI recomposition / FG Lite preset: Auto / A / B / C
     CustomOptional<std::string, NoDefault>
         FGDLSSGAmpereMfgSpoofArchToGame; // 0.3.3: Streamline/Game arch spoofing: auto / 1 / 0
+    // 0.4.3-compatible [Compatibility] SpoofArchValue override written to dlssg_sm86.ini when set:
+    // Auto / Ada / Blackwell. Unset ("default") omits the key so each mod's own default applies.
+    CustomOptional<std::string, NoDefault> FGDLSSGAmpereMfgSpoofArchValue;
     CustomOptional<int> FGDLSSGAmpereMfgLogLevel {
         1
     }; // dlssg_sm86 logging level: 0=Off, 1=Default/Info, 2=Debug, 3=Trace/Verbose

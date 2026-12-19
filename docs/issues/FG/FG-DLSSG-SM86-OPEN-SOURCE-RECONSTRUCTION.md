@@ -1,175 +1,195 @@
-# Frame Generation: Open-Source dlssg_sm86 Reconstruction Submodule Integration
+# Frame Generation: Open-Source dlssg_sm86 Reconstruction Integration (Opt-In)
 
 ## 1. Overview & Environment
 
 - **Reported request**: Replace the closed-source `sdli1995/dlssg_for_sm86` dependency of the
   RTX 20/30 (SM75/SM86) Multi-Frame Generation unlocker with the open-source reconstruction
   [`A7mdwassa/dlssg_sm86`](https://github.com/A7mdwassa/dlssg_sm86), add it to this repository as
-  a git submodule pinned to its HEAD `051d4c842bbe50b4217eea0aa7adaf2345e141bd`, adapt OptiScaler
-  integration, packaging, CI, tests, and documentation, run a test build, commit, and open a
-  detailed PR explaining why the open-source version is better.
-- **Additional PR requirements**: The open-source submodule is compatible with OptiFG while the
+  a git submodule, adapt OptiScaler integration/packaging/tests/docs, run a test build, commit,
+  and open a detailed PR explaining why the open-source version is better.
+- **Review requirements (addressed in the follow-up commit)**:
+  1. Keep the sdli1995 release zip as the default packaging source and make the reconstruction
+     opt-in (`-Sm86Source OpenSource` + matching `package_release.yml` input) until in-game parity
+     testing passes.
+  2. Give the reconstruction its own `ModVariant` and display/version identity; do not report it
+     as `sdli1995 v0.4.3-bugfix2`. Gate 0.4.1/0.4.3/status behaviour explicitly on the variant.
+  3. Document every deliberate behavioural difference from 0.4.3-bugfix2 and make them switchable
+     where possible for one-to-one baseline comparison (notably the proxy CuModule bridge and
+     `SpoofArchValue` default).
+  4. Provide the opt-in package for the maintainer/testers' in-game runs (Windows TLOU2/LSA,
+     Linux Metro/Cyberpunk/Witcher, Turing, Optimized/FG Kernel modes, SR/RR); native Windows
+     `package_release.yml` packaging remains a CI test gate.
+- **Additional PR requirement**: The open-source submodule is compatible with OptiFG while the
   closed-source mod is not, and because it is open source anyone can contribute to stabilize and
   improve it.
-- **Branch**: `feat/dlssg-sm86-open-source`, based on `origin/main` (`35855126`).
-- **Submodule**: `external/dlssg_sm86` -> `https://github.com/A7mdwassa/dlssg_sm86`, pinned at
-  `051d4c842bbe50b4217eea0aa7adaf2345e141bd` ("Complete SM86 FG backend, MFG unlock, and Blackwell
-  arch default").
-- **Verification host** (queried before authoring this document): CachyOS Linux, kernel
-  `7.3.7-2-cachyos-eac`, NVIDIA GeForce RTX 3060, driver `620.85.02`, 12288 MiB VRAM, MSVC/Wine
-  wrapper toolchain under `~/msvc/bin/x64`.
-- **Related existing docs**:
-  `FG-AMPERE-MFG-SDLI1995-040-INTEGRATION.md`, `FG-AMPERE-MFG-SDLI1995-041-UPDATE.md`,
-  `FG-AMPERE-MFG-SDLI1995-042-UPDATE.md`, `FG-AMPERE-MFG-SDLI1995-043-UPDATE.md`.
+- **Branch**: `feat/dlssg-sm86-open-source`, based on `origin/main` (`35855126`, merged with
+  `9b8ddf13`).
+- **Submodule**: `external/dlssg_sm86` -> `https://github.com/A7mdwassa/dlssg_sm86`.
+  - `5074e27` – `feat(proxy): make Linux CuModule bridge switchable via INI` (current pin).
+  - Parent `051d4c842bbe50b4217eea0aa7adaf2345e141bd` – `Complete SM86 FG backend, MFG unlock, and
+    Blackwell arch default`.
+- **Verification host**: CachyOS Linux, kernel `7.3.7-2-cachyos-eac`, NVIDIA GeForce RTX 3060,
+  driver `620.85.02`, 12288 MiB VRAM, MSVC/Wine wrapper toolchain under `~/msvc/bin/x64`.
+- **Related docs**: `FG-AMPERE-MFG-SDLI1995-040-INTEGRATION.md`,
+  `FG-AMPERE-MFG-SDLI1995-041-UPDATE.md`, `FG-AMPERE-MFG-SDLI1995-042-UPDATE.md`,
+  `FG-AMPERE-MFG-SDLI1995-043-UPDATE.md`.
 
 ## 2. Reported Symptoms / Integration Gaps
 
-The closed-source release worked as a prebuilt binary drop-in, but replacing it with the
-open-source reconstruction was not drop-in until several integration points were adapted:
+The open-source reconstruction is an ABI-compatible rebuild of v0.4.3-bugfix2, but not a drop-in
+binary replacement until the following were addressed:
 
-1. **Version detection returned empty on the reconstruction binary.**
-   `AmpereMfgLoader::DetectModVariant` recognized the reconstruction as `ModVariant::Sdli1995`
-   (modular layout and markers), but `AmpereMfgLoader::ReadEmbeddedModVersion` returned `""`.
-   The closed-source proxy stores the log-session metadata as the adjacent byte sequence
-   `version\00.4.3-bugfix2\0`, while the open-source build stores `"version"` and the version
-   literal `"0.4.3-bugfix2"` as separate string-table entries. Without the version,
-   `IsSdli1995AtLeast041`, `IsSdli1995AtLeast043`, the 0.4.3 INI key writer (`WithSdli043Keys`),
-   and the performance-kernel stall-fix check misclassify the reconstruction as an old unversioned
-   build.
-2. **SM75 kernel-family detection missed the reconstruction backend.**
-   `AmpereMfgLoader::HasSm75KernelFamily` returned `false` for the reconstructed backend because it
-   no longer embeds the closed-source `cubin_sm75` / `ptx_sm75` / `executed_on_sm75_hardware`
-   marker strings; it exports and uses `DlssgMod_TuringHost` with SM75 routing instead. Turing
-   capability status would be reported incorrectly.
-3. **Packaging and CI still depended on the closed-source release zip.**
-   `package_release.ps1` downloaded `dlssg-release-0.4.3-bugfix2-x64.zip` when local binaries were
-   absent and staged the closed-source `version.dll` / `sm86_backend.dll`.
-   `package_sm86_srrr_addon.ps1` extracted SR/RR files from the closed-source zip, and
-   `package_release.yml` downloaded the same zip. The open-source source repository intentionally
-   does not track NVIDIA runtime DLLs or binary kernel packs (NVIDIA third-party terms), so the
-   packaging had to build the submodule source while keeping only hash-pinned NVIDIA binary inputs.
-4. **Tests and docs still described the closed-source zip as the sole source.**
-   `tests/sm86_packaging_pin_unit.cpp` enforced the closed-source zip download/extraction flow;
-   README and user docs still described the RTX 20/30 unlocker as `sdli1995` v0.4.0 binaries.
+1. **Version detection returned empty on the reconstruction binary.** `DetectModVariant` recognized
+   it as `ModVariant::Sdli1995` (modular layout/markers), but `ReadEmbeddedModVersion` returned
+   `""`: the closed binary stores `version\00.4.3-bugfix2\0`, while the open-source build stores
+   `"version"` and `"0.4.3-bugfix2"` as separate string-table entries. Without the version, the
+   0.4.3 INI key writer and stall-fix checks misclassified it as an old unversioned build.
+2. **SM75 detection missed the reconstruction backend.** Its backend lacks the old
+   `cubin_sm75` / `ptx_sm75` / `executed_on_sm75_hardware` strings and exports
+   `DlssgMod_TuringHost` instead; `HasSm75KernelFamily` returned false.
+3. **Identity collision (review finding).** Detecting the reconstruction as `sdli1995` made logs,
+   the menu, bug reports and variant gates treat it as sdli1995's binary (`sdli1995 v0.4.3-bugfix2`).
+4. **Premature default replacement (review finding).** Replacing the sdli1995 release zip by
+   default removed the baseline before in-game parity testing.
+5. **Undocumented deliberate differences (review finding).** The reconstruction adds/fixes
+   behaviour compared with the shipped 0.4.3-bugfix2 binary; some differences were not switchable
+   (notably the proxy's own CuModule bridge potentially overlapping OptiScaler's
+   `NvApiCuModuleBridge`, and the `SpoofArchValue=blackwell` default).
 
 ## 3. Validity Assessment
 
-**Genuine integration gaps, verified from source, binaries, and build output:**
+Genuine integration/process gaps verified from source, binaries, and builds:
 
-- A standalone probe built with the current `AmpereMfgLoader.h` against the open-source
-  `dlssg_sm86.dll` produced `variant=Sdli1995 name=sdli1995 version="" HasSm75KernelFamily=0`,
-  while the same probe against the closed-source `version.dll` produced
-  `name=sdli1995 v0.4.3-bugfix2`, `HasSm75KernelFamily=1`. After the fix, the fresh open-source
-  build reports `name=sdli1995 v0.4.3-bugfix2`, `version=0.4.3-bugfix2`, `HasSm75KernelFamily=1`.
-- The open-source build still emits the `0.4.3-bugfix2` version string and `SpoofArchValue` marker;
-  its proxy/backend are built from `external/dlssg_sm86` by the pinned release script.
+- Probe before the version fix: open-source `dlssg_sm86.dll` ->
+  `variant=Sdli1995 name=sdli1995 version="" HasSm75KernelFamily=0`; closed `version.dll` ->
+  `name=sdli1995 v0.4.3-bugfix2`, `HasSm75KernelFamily=1`.
+- After detection/gating fixes: open-source proxy -> `variant=DlssgSm86OpenSource
+  name=dlssg_sm86-open-source v0.4.3-bugfix2 version=0.4.3-bugfix2`, 0.4.3 gates true, stall-fix
+  true, HardwareBilinear lock true; closed `version.dll` remains `variant=Sdli1995
+  name=sdli1995 v0.4.3-bugfix2`.
 - The open-source project's `THIRD_PARTY_NOTICES.txt` confirms NVIDIA runtime DLLs and kernel packs
-  are binary third-party payloads, not source files, so packaging must continue to fetch them as
-  hash-verified inputs. That is separate from replacing the closed-source executable code.
-- No user misconfiguration was involved; these were genuine integration and packaging defects in
-  this repository after switching the source project.
+  are binary third-party payloads, not source files; packaging must keep them hash-pinned.
+- Maintainer review confirmed the direction is wanted but requires opt-in, distinct identity,
+  documented/switchable differences, and in-game testing before it becomes the default.
 
 ## 4. Solution Applied
 
-### 4.1 Submodule
+### 4.1 Submodule and switchable CuModule bridge
 
-- Added `external/dlssg_sm86` to `.gitmodules` pointing at
-  `https://github.com/A7mdwassa/dlssg_sm86` and pinned to
-  `051d4c842bbe50b4217eea0aa7adaf2345e141bd`.
+- Added `external/dlssg_sm86` pointing at `https://github.com/A7mdwassa/dlssg_sm86`.
+- Submodule commit `5074e27` wires the existing `BridgeAllowedByConfig` policy to
+  `[DLSSG] LinuxCuModuleBridge` (`auto`/`true` default, `false`/`0` disables the proxy's CuModule
+  bridge and Cubin retarget wrapper). `nvapi_bridge::setBridgeEnabled` is called after settings
+  parsing; factory `config/dlssg_sm86.ini` and `dlssg_sm86.ini` stay identical and document the key.
+- Submodule portable tests (`102` native + `34` Python) and Windows MSVC/Wine tests (`105 passed,
+  0 failed`) pass after the change.
 
-### 4.2 Loader compatibility (`OptiScaler/framegen/dlssg/AmpereMfgLoader.h`)
+### 4.2 Distinct identity and explicit gates
 
-- `ReadEmbeddedModVersion` keeps the existing adjacent `version\0<token>` parser first. For
-  `ModVariant::Sdli1995` binaries without an adjacent token, it now reads the whole DLL and accepts
-  only a standalone, NUL-terminated version token within the neighbourhood of a log-session
-  `version\0` field, preferring the closest one. Runtime versions (e.g. `310.9.16.0`) are farther
-  away and are not selected; arbitrary strings are never parsed. No version literal is hardcoded.
-- `ScanSm75Markers` / `HasSm75KernelFamily` now recognizes `DlssgMod_TuringHost`, exported by the
-  modular backend, as an SM75/Turing host-support marker in addition to the legacy markers.
-- No changes were made to `FormatIniContent030`; its existing keys are accepted by the open-source
-  reconstruction (including `SpoofArchToGame`, `[DLSSG]`/`[SuperResolution]`/`[RayReconstruction]`
-  Mode keys, and `[Debug]`).
+- `ModVariant::DlssgSm86OpenSource = 3`; `ModDisplayName` -> `dlssg_sm86-open-source v0.4.3-bugfix2`.
+  Detection requires both the sdli1995 modular/strings identity and a reconstruction-only marker
+  (`DXVK_NVAPI_CUBIN_RETARGET_SM`, `backend_cannot_serve_runtime`, or `sm75family`).
+- `IsSdli1995Family` explicitly includes `Sdli1995` and `DlssgSm86OpenSource`; 0.4.1/0.4.3 feature
+  gates (`IsSdli1995AtLeast041/043`, `FgKernelStallFixed`, HardwareBilinear lock, Preset Auto label,
+  game-runtime refusal) are gated on it rather than on `Variant == Sdli1995`; SilyNoMeta/Unknown
+  remain excluded.
+- `ReadEmbeddedModVersion` supports the detached open-source version literal for the new variant;
+  the old sdli1995 path is unchanged. Logs/menu/details print `Mod: dlssg_sm86-open-source v...`.
+- Tests: `tests/dynamic_mfg_detection_unit.cpp`, `tests/sdli1995_043_ini_unit.cpp` (12/12),
+  `tests/ampere_mfg_status_text_unit.cpp` (15/15), and new
+  `tests/dlssg_sm86_open_source_unit.cpp` cover detection, identity, gates, INI keys and opt-in
+  wiring.
 
-### 4.3 Packaging, kernel-asset isolation, and CI
+### 4.3 Opt-in packaging and CI
 
-- **`get_sm86_assets.ps1`** (new): Downloads (or accepts a local archive of) the pinned
-  `dlssg-release-0.4.3-bugfix2-x64.zip` asset bundle, verifies its SHA-256
-  `032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860`, and extracts only the four
-  NVIDIA-derived kernel packs (`kernels/fg_kernels.dll`, `sr/sr_kernels.dll`, `rr/rr_kernels.dll`,
-  `xefg/xefg_kernels.dll`), verifying each against its pinned SHA-256. It never extracts or stages
-  the closed-source `version.dll` / `sm86_backend.dll`.
-- **`package_release.ps1`**: With `-IncludeAmpereMfg`, validates the `external/dlssg_sm86` submodule
-  and kernel directory (new `-Sm86KernelsSource`, also honors `$env:KERNELS_SOURCE`, default
-  `external\dlssg_sm86\dlssg_sm86`), then runs the submodule's
-  `scripts\build_release_windows.ps1` with `ENABLE_KERNELS=1` and `KERNELS_SOURCE` set. It stages
-  the newly built `dlssg_sm86.dll`, backend, `fg_kernels.dll`, and runtime, keeps `sr/` and `xefg/`
-  pruned from the main package, stages the submodule's MIT `LICENSE.md`, `THIRD_PARTY_NOTICES.txt`,
-  `README.md`, `docs/`, and factory `config/dlssg_sm86.ini`, verifies the built proxy states
-  0.4.3-bugfix2 and the open-source `SpoofArchValue` marker, and asserts the required modular files.
-  The closed-source zip download/copy path and obsolete `-UpdateAmpereMfg` switch are removed.
-- **`package_sm86_srrr_addon.ps1`**: Breaks the closed-source zip download dependency. It builds
-  through the same submodule release builder into a temp tree, verifies the four SR/RR route assets
-  against their pinned SHA-256 values (`nvngx_dlss.dll`, `sr_kernels.dll`, `nvngx_dlssd.dll`,
-  `rr_kernels.dll`), stages only `sr/` + `rr/` (plus notices/MIT license/readme) into
-  `OptiScaler/dlssg_sm86`, and retains the `-AcceptAmpereMfgLicenses` gate.
-- **`.github/workflows/package_release.yml`**: The former closed-source download step is replaced by
-  "Prepare RTX 20/30 (SM75/SM86) kernel assets", which checks the submodule, logs its commit, runs
-  `get_sm86_assets.ps1`, and verifies all four kernel packs. It runs when either the main MFG package
-  or the SR/RR add-on is requested; both packaging invocations pass `Sm86KernelsSource` and keep the
-  `actions/checkout@v6` + `submodules: 'true'` checkout.
+- **`package_release.ps1`**: new `-Sm86Source sdli1995|OpenSource` (default `sdli1995`).
+  - Default `sdli1995`: restored original pinned release zip download/verification (SHA-256
+    `032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860`), `-UpdateAmpereMfg`, local
+    `dlssg_for_sm86` copy, optional `310.1`, licence/notices/docs staging, modular checks/pruning.
+  - `OpenSource`: validates `external/dlssg_sm86` and kernel source (`-Sm86KernelsSource` /
+    `$env:KERNELS_SOURCE` / default `external\dlssg_sm86\dlssg_sm86`), invokes the submodule
+    release builder with `ENABLE_KERNELS=1`, stages the built proxy/backend/kernel/runtime layout,
+    keeps `sr/`/`xefg/` pruned, stages MIT licence/notices/README/docs/factory INI, verifies the
+    proxy states `0.4.3-bugfix2` and the `SpoofArchValue` marker.
+- **`package_sm86_srrr_addon.ps1`**: new `-Sm86Source` (default `sdli1995`); restores the pinned
+  sdli1995 release zip/SourceZip/hash/manifest path for default, and keeps the OpenSource
+  submodule-builder path with pinned route-asset hashes for opt-in.
+- **`get_sm86_assets.ps1`**: used only by the OpenSource path; verifies the pinned asset bundle
+  SHA-256 and extracts only the four NVIDIA kernel packs (`kernels/fg_kernels.dll`,
+  `sr/sr_kernels.dll`, `rr/rr_kernels.dll`, `xefg/xefg_kernels.dll`), never the closed-source
+  proxy/backend binaries.
+- **`.github/workflows/package_release.yml`**: new `sm86_source` choice input
+  (`sdli1995` default or `OpenSource`); the sdli1995 prep/download step runs for default, and the
+  kernel-asset + submodule build path runs only for `OpenSource`. Both packaging steps pass
+  `Sm86Source`, and `Sm86KernelsSource` only for `OpenSource`; `actions/checkout@v6` keeps
+  `submodules: 'true'`.
+- `tests/sm86_packaging_pin_unit.cpp` validates both paths, the default, pins, helper isolation,
+  workflow inputs and shared version/hash identity.
 
-### 4.4 Tests, documentation, and rationale
+### 4.4 INI switches for one-to-one baseline comparison
 
-- Added synthetic regression coverage for the detached open-source version layout in
-  `tests/dynamic_mfg_detection_unit.cpp` (including a nearer standalone runtime version that must
-  not win) and for the `DlssgMod_TuringHost` SM75 marker in `tests/turing_dual_runtime_unit.cpp`.
-- Rewrote `tests/sm86_packaging_pin_unit.cpp` to validate the submodule URL/inputs, the submodule
-  builder invocation in both scripts, kernel-helper isolation and pinned hashes, modular pruning,
-  licence/notices staging, workflow wiring, and shared 0.4.3-bugfix2 identity.
-- Updated `README.md`, `docs/RTX40-MFG.md`, and `docs/DLSS-FRAME-GENERATION.md` to describe the
-  open-source submodule build. README also records why the open-source version is better: the
-  reconstruction supports OptiFG where the closed-source mod does not, and its open-source
-  codebase lets anyone contribute fixes to stabilize and improve the RTX 20/30 unlocker.
-- `.agents/` architecture/context files were intentionally left untouched pending explicit
-  user confirmation after real gameplay verification (workflow-planning rule §8).
+- **`[Compatibility] SpoofArchValue`** (0.4.3-compatible, emitted when selected):
+  - New OptiScaler config `[DLSSG] AmpereMfgSpoofArchValue` (`default` = omit key, `auto`, `ada`,
+    `blackwell`), parsed/saved in `Config.cpp`, documented in `OptiScaler.ini`, and exposed as
+    **Arch Spoof Value** in the RTX 20/30 menu. `FormatIniContent030` writes
+    `SpoofArchValue=Auto|Ada|Blackwell` only when selected; the default omits it.
+  - Baseline use: `auto` restores sdli1995's original Auto mapping (Turing -> Blackwell, Ampere ->
+    Ada); omit (`default`) keeps the open-source Blackwell default.
+- **`[DLSSG] LinuxCuModuleBridge`** (open-source variant only):
+  - `AmpereMfgLoader::WithSdli043Keys` appends `LinuxCuModuleBridge=true|false` inside the existing
+    `[DLSSG]` section only for `ModVariant::DlssgSm86OpenSource`, using OptiScaler's existing
+    `[DLSSG] LinuxCuModuleBridge` setting (default true). `false` disables the proxy's CuModule
+    bridge and Cubin retarget wrapper; OptiScaler's own `NvApiCuModuleBridge`/plain dxvk-nvapi can
+    then handle calls for comparison.
+  - Manual/standalone use: `[DLSSG] LinuxCuModuleBridge=false` in `dlssg_sm86.ini`;
+    `DXVK_NVAPI_CUBIN_RETARGET_SM=0` disables only the Cubin wrapper.
+
+### 4.5 Deliberate differences from the shipped sdli1995 0.4.3-bugfix2 binary
+
+| Area | sdli1995 0.4.3-bugfix2 | Reconstructed proxy/backend (`5074e27`) | Switch / baseline |
+|---|---|---|---|
+| `nvapi_QueryInterface` interception | Export-table redirect via a 14-byte trampoline in executable padding; fails when dxvk-nvapi has no padding | Detours hook on the resolved export function; corrected `NvAPI_GPU_GetArchInfo` interface ID `0xD8265D24` | Not independently switchable (bugfix). `SpoofArchToGame=0` disables the NVAPI hook/arch spoof and (with it) the proxy bridge; baseline is the default sdli1995 package. |
+| vkd3d-proton CuModule bridge | No proxy CuModule bridge (DLSS-G hits `0xBAD00002` with stock dxvk-nvapi unless OptiScaler's bridge is active) | Proxy provides CuModule functions and Cubin retarget wrapper (`src/proxy/loader/nvapi_cu_bridge*`) | `[DLSSG] LinuxCuModuleBridge=false` (wired) disables both; `DXVK_NVAPI_CUBIN_RETARGET_SM=0` disables only the Cubin wrapper; default on. |
+| Missing `SpoofArchValue` default | Parser supports the key; absent = `Auto` (Turing -> Blackwell, Ampere -> Ada) | Absent = `Blackwell` (factory INI sets `SpoofArchValue=blackwell`) | OptiScaler `AmpereMfgSpoofArchValue=auto` / menu Arch Spoof Value writes `SpoofArchValue=auto`; `ada`/`blackwell` pin either value; unset omits key. |
+| Proxy `LoadLibrary` existing-module lookup | Calls `GetModuleHandleW`, recursing through OptiScaler's lazy-load `GetModuleHandleW` hook on Assetto Corsa | Uses pure `GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, ...)` | Not switchable (bugfix; stack overflow otherwise); OptiScaler also has its own `thread_local` lazy-load guard on PR 62. |
+| Loader-lock file I/O | Shipped binary | CRT narrow filesystem calls replaced with explicit Win32 UTF-8/W paths for hashing/logging to avoid pre-boot loader-lock abort | Behaviour-preserving robustness fix; not switchable. |
+| Identity (`ModVariant`/display) | `sdli1995 v0.4.3-bugfix2` | `dlssg_sm86-open-source v0.4.3-bugfix2` (OptiScaler-side detection) | OptiScaler reporting only; no binary behaviour change. |
 
 ## 5. Verification
 
-- **Open-source submodule portable tests** (from `external/dlssg_sm86`):
-  - `cmake -S . -B build && cmake --build build -j && ctest --test-dir build --output-on-failure`:
-    2/2 test suites passed; `sm86_tests` reported `102 passed, 0 failed`.
-  - `python3 -m unittest discover -s tests/python -p 'test_*.py'`: `Ran 34 tests`, exit 0.
-- **Open-source release tree build** (Linux `msvc-wine`):
-  - `ENABLE_KERNELS=1 KERNELS_SOURCE=/tmp/opencode/release-kernels/dlssg_sm86 BUILD_CACHE=/tmp/opencode/nvngx-cache-test bash external/dlssg_sm86/scripts/build_release_linux.sh /tmp/opencode/sm86-open-release`:
-    exit 0; built `sm86_backend.dll` and all six proxies from the submodule source, staged the
-    pinned NVIDIA runtime DLLs and kernel packs.
-  - Fresh output hashes: `dlssg_sm86.dll` `ff4ba00e6dc0ded887c135299cdd5324b8cfabda7acc7e2ba410c1f788171bbd`,
-    `sm86_backend.dll` `53a15a2983ef4734ab6970b0e7e927e30d7d85c1fefbc60743f5033100d8a2c5`;
-    runtime identities matched pins (`cadee1aa…` DLSS-G, `858ccff9…` DLSS, `8be37e0d…` DLSS-D).
-- **Loader probe against the freshly built open-source binaries**:
-  - `variant=1 (Sdli1995) name=sdli1995 v0.4.3-bugfix2 version=0.4.3-bugfix2`,
-    `HasSm75KernelFamily=1`, `Is3101Runtime=0`, `HasDynamicMfgSupport=0`, `HasAsiInitExport=0`.
-- **OptiScaler Release x64 build** (MSBuild via `~/msvc/bin/x64` / Wine):
-  - `msbuild OptiScaler.sln /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0.26100.0 /v:minimal`:
-    exit 0, output `x64/Release/a/Optiscaler.dll` (plus forwarder).
-- **Standalone unit tests** (g++ `-std=c++20 -IOptiScaler`): 23/23 selected MFG/SM86 tests passed,
-  including `dynamic_mfg_detection_unit`, `turing_dual_runtime_unit`, `sm86_packaging_pin_unit`
-  (6/6), `sdli1995_043_ini_unit` (11/11), `dlssg_sm86_ini_smoke`, `dlssg_sm86_v030_ini_unit`
-  (16/16), `ampere_mfg_status_text_unit` (14/14), and the Turing/spoof/DMFG/ownership suites.
-- **Formatting/BOM**:
-  - `clang-format --dry-run --Werror OptiScaler/framegen/dlssg/AmpereMfgLoader.h tests/dynamic_mfg_detection_unit.cpp tests/turing_dual_runtime_unit.cpp tests/sm86_packaging_pin_unit.cpp`
-    passed with local clang-format 23.1.5 (CI pins 23.1.3).
-  - UTF-8 BOM verified on all four modified C++ files.
+- Submodule portable tests after `5074e27`: `ctest` 2/2 (`sm86_tests` 102 passed, Python 34 tests);
+  Windows MSVC/Wine suite `105 passed, 0 failed`.
+- Submodule release tree (`ENABLE_KERNELS=1 ... external/dlssg_sm86/scripts/build_release_linux.sh
+  /tmp/opencode/sm86-open-release`): built proxy/backend and staged pinned NVIDIA runtimes/kernels;
+  `SpoofArchValue` marker and version present.
+- Probe on the fresh open-source build: `variant=3 name=dlssg_sm86-open-source v0.4.3-bugfix2
+  version=0.4.3-bugfix2 043=1 stalled=0 hwBilinearHonoured=0`; closed `version.dll` stays
+  `variant=1 name=sdli1995 v0.4.3-bugfix2`.
+- Unit tests: `sm86_packaging_pin_unit` (6/6), `dynamic_mfg_detection_unit`,
+  `sdli1995_043_ini_unit` (12/12), `ampere_mfg_status_text_unit` (15/15),
+  `dlssg_sm86_open_source_unit`, `dlssg_sm86_ini_smoke`, `dlssg_sm86_v030_ini_unit`,
+  `ampere_mfg_mode_config_unit`, `ampere_mfg_internal_control_unit`, `ampere_mfg_asi_init_unit`,
+  `turing_dual_runtime_unit`, `mfg_parameter_sanitization_unit` (with the NGX SDK include),
+  `kernel_hooks_nvngx_dlssg_unit`, `linux_flipconfig_policy_unit`, `mfg_unlocker_select_unit`,
+  and `mfg_section_policy_unit` all pass.
+- OptiScaler Release x64 MSBuild (`msbuild OptiScaler.sln /p:Configuration=Release /p:Platform=x64
+  /p:WindowsTargetPlatformVersion=10.0.26100.0 /v:minimal`): exit 0; clang-format 23.1.5
+  `--dry-run --Werror` and UTF-8 BOM checks pass on all modified C++ files.
+- Submodule release artifacts built with msvc-wine; `build_windows_artifacts_msvc_wine.sh`, portable
+  tests (`102` native + `34` Python), and Windows MSVC/Wine tests (`105 passed, 0 failed`) pass
+  after `5074e27`.
 
-## 6. Limitations / Not Yet Verified
+## 6. Limitations / Follow-Up
 
-- Native Windows execution of `package_release.ps1`, `package_sm86_srrr_addon.ps1`, and
-  `get_sm86_assets.ps1` was not run on this Linux host (no `pwsh`); their structure and cross-file
-  contracts are covered by `tests/sm86_packaging_pin_unit.cpp`, and the underlying
-  `build_release_windows.ps1` flow is mirrored by the verified Linux release builder. CI
-  `package_release.yml` will exercise the native Windows scripts when run.
-- NVIDIA runtime DLLs and binary kernel packs remain pinned third-party binary inputs; the
-  open-source reconstruction itself does not redistribute them.
-- No live gameplay verification was performed in this task. Compatibility with OptiFG and the
-  stabilization/improvement rationale come from the open-source reconstruction's documented live
-  validation and the user's stated requirement; gameplay verification remains for a real game run.
+- The open-source reconstruction remains opt-in until in-game parity runs pass: Windows TLOU2 /
+  Lost Soul Aside (External 2X-4X), Linux Metro 2033 Redux (Internal), Linux Cyberpunk 2077 /
+  Witcher 3 (External 3X+, o-qn), at least one Turing RTX 20 card, Optimized 0-3, FG Kernel Mode
+  Performance (bugfix2 stall fix), and SR/RR add-on. Maintainer/o-qn will run these; flipping the
+  default is a separate PR.
+- Native Windows execution of the packaging scripts/workflow was not run on this Linux host; the
+  workflow exposes `sm86_source` for a native `package_release.yml` test build and is the next CI
+  gate for testers.
+- NVIDIA runtime DLLs and binary kernel packs remain pinned third-party binary inputs.
+- No live gameplay verification was performed in this task; compatibility with OptiFG and the
+  open-source contribution rationale come from the reconstruction's documented validation and the
+  user's requirement.

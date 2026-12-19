@@ -121,20 +121,31 @@ inline int CompareModVersion(const std::string& a, const std::string& b)
     }
 }
 
+inline bool IsDlssgSm86OpenSource(const AmpereMfgLoader::Status& status)
+{
+    return status.Variant == AmpereMfgLoader::ModVariant::DlssgSm86OpenSource;
+}
+
+// sdli1995 and the open-source reconstruction share the 0.4.x ABI, but keep distinct ModVariants for identity and
+// reports. Feature gates below explicitly accept both variants instead of treating the reconstruction as sdli1995.
+inline bool IsSdli1995Family(const AmpereMfgLoader::Status& status)
+{
+    return AmpereMfgLoader::IsSdli1995Family(status.Variant);
+}
+
 // sdli1995 0.4.1 removed [Compatibility] HardwareBilinear (and runs [DLSSG] Preset=Auto as A). Only a build that
 // states 0.4.1 or newer is known to ignore it; 0.4.0 and older state no version and still read it.
 inline bool IsSdli1995AtLeast041(const AmpereMfgLoader::Status& status)
 {
-    return status.Variant == AmpereMfgLoader::ModVariant::Sdli1995 && !status.ModVersion.empty() &&
-           CompareModVersion(status.ModVersion, "0.4.1") >= 0;
+    return IsSdli1995Family(status) && !status.ModVersion.empty() && CompareModVersion(status.ModVersion, "0.4.1") >= 0;
 }
 
 // sdli1995 0.4.3 added [DLSSG] Mode, the SR / RR acceleration modes and [Debug] DebugHud / ToggleOfficialKey
 // (AmpereMfgSdli043.h). Older builds reject the new values, so only a build that states 0.4.3+ is given them.
+// The open-source reconstruction implements the same 0.4.3-compatible ABI and is gated on its own ModVariant.
 inline bool IsSdli1995AtLeast043(const AmpereMfgLoader::Status& status)
 {
-    return status.Variant == AmpereMfgLoader::ModVariant::Sdli1995 && !status.ModVersion.empty() &&
-           CompareModVersion(status.ModVersion, "0.4.3") >= 0;
+    return IsSdli1995Family(status) && !status.ModVersion.empty() && CompareModVersion(status.ModVersion, "0.4.3") >= 0;
 }
 
 // Why the 0.4.3-only controls (FG kernel mode, debug HUD, toggle key) cannot be used, or nullptr when they can.
@@ -143,7 +154,7 @@ inline const char* Sdli043ControlsUnavailableReason(const AmpereMfgLoader::Statu
     if (!status.DllFound)
         return "The RTX 20/30 unlocker (dlssg_sm86) was not found.";
     if (!IsSdli1995AtLeast043(status))
-        return "Needs sdli1995 dlssg_for_sm86 0.4.3 or newer.";
+        return "Needs a dlssg_sm86 0.4.3-compatible build (sdli1995 0.4.3+ or the open-source reconstruction).";
     return nullptr;
 }
 
@@ -197,10 +208,11 @@ inline int ModBugfixNumber(const std::string& version)
 }
 
 // sdli1995 0.4.3-bugfix2 fixed the first-start stall below (verified in-game, TLOU2 on Windows, section 8 of the
-// 0.4.3 doc). 0.4.3-bugfix is not known to have it and keeps the warning.
+// 0.4.3 doc). 0.4.3-bugfix is not known to have it and keeps the warning. The open-source reconstruction implements
+// the fixed 0.4.3-bugfix2 backend/ABI and is gated explicitly on its own ModVariant/version.
 inline bool FgKernelStallFixed(const AmpereMfgLoader::Status& status)
 {
-    if (status.Variant != AmpereMfgLoader::ModVariant::Sdli1995 || status.ModVersion.empty())
+    if (!IsSdli1995Family(status) || status.ModVersion.empty())
         return false;
     const int order = CompareModVersion(status.ModVersion, "0.4.3");
     return order > 0 || (order == 0 && ModBugfixNumber(status.ModVersion) >= 2);

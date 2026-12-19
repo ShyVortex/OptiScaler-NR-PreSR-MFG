@@ -35,7 +35,7 @@ graph TD
     end
     
     subgraph FG["Multi-Frame Generation Engines (Up to 6X FG / 5 Generated Frames)"]
-        SM86["RTX 20/30: Open-Source dlssg_sm86 Submodule (v0.4.3 ABI, Preset C FG Lite)"]
+        SM86["RTX 20/30: dlssg_sm86 (sdli1995 default / open-source submodule opt-in, v0.4.3 ABI)"]
         Ada["RTX 40/50: Transactional Arch Gate Rewriter (MfgUnlock)"]
         XeMFG["Vendor-Agnostic: Intel XeMFG (Dual Source Selection)"]
         Pacing["XeFGPacing Engine: Anti-Clump & Resonant Lock Protection"]
@@ -60,7 +60,7 @@ graph TD
 | **Model Preset Selector & Multi-Pass Inheritance** | ✅ **Yes (In-game UI, up to 10 passes)** | ❌ Limited / Manual INI | ❌ None |
 | **Cutscene Camera-Cut Format Bouncing Stability** | ✅ **Yes (`altSurfaces` Zero-Alloc Cache)** | ❌ Stutter / Crash (#33) | ❌ None |
 | **Self-Healing Pipeline Diagnostics & One-Click Pre-SR** | ✅ **Yes (In-game error reporting & action)** | ❌ Infinite "Waiting" Loop | ❌ None |
-| **RTX 20 / 30 (SM75/SM86) Multi-Frame Generation** | ✅ **Yes (open-source `dlssg_sm86` submodule, v0.4.3 ABI)** | ❌ Removed / Omitted | ❌ None |
+| **RTX 20 / 30 (SM75/SM86) Multi-Frame Generation** | ✅ **Yes (sdli1995 release default; open-source `dlssg_sm86` submodule opt-in, v0.4.3 ABI)** | ❌ Removed / Omitted | ❌ None |
 | **UI Recomposition Presets (Auto / A / B / C FG Lite)** | ✅ **Yes (Preset C saves 30–50% GPU time)** | ❌ None | ❌ None |
 | **RTX 40 / 50 (Ada/Blackwell) Transactional MFG Unlock** | ✅ **Yes (Built-in `OPTISCALER_RTX40_MFG`)** | ❌ Excluded / Disabled | ❌ None |
 | **Vendor-Agnostic Intel XeMFG (Up to 6X Multi-Frame Gen)**| ✅ **Yes (5 Transactional Binary Patches)** | ❌ None | ⚠️ 2X Only (Stock XeFG) |
@@ -88,7 +88,7 @@ Transforms game visuals using neural reconstruction models to enhance lighting, 
 ### 2. ⚡ Turing & Ampere (SM75/SM86) Multi-Frame Generation
 Unlocks Multi-Frame Generation on GeForce RTX 20 series and RTX 30 series GPUs.
 GTX 16 and GTX 10 cards are not supported: they have no Tensor Cores, so DLSS (and DLSS FG) cannot run on them. They can use XeMFG or OptiFG instead (see the [Hardware Matrix](#hardware-matrix)).
-- **Built from the open-source [`dlssg_sm86`](https://github.com/A7mdwassa/dlssg_sm86) reconstruction**: the pinned `external/dlssg_sm86` submodule compiles `version.dll` (staged as `dlssg_sm86.dll`) and `dlssg_sm86/backend/sm86_backend.dll` with the v0.4.3-bugfix2 ABI, paired with hash-verified NVIDIA runtime DLLs and kernel packs. It integrates `backend/sm86_backend.dll`, `kernels/fg_kernels.dll`, `runtime/nvngx_dlssg.dll`, and `version.dll` under the MIT-licensed reconstruction instead of the closed-source `dlssg_for_sm86` binaries.
+- **Open-source [`dlssg_sm86`](https://github.com/A7mdwassa/dlssg_sm86) reconstruction (opt-in)**: the pinned `external/dlssg_sm86` submodule compiles `version.dll` (staged as `dlssg_sm86.dll`) and `dlssg_sm86/backend/sm86_backend.dll` with its own `dlssg_sm86-open-source` identity (v0.4.3-bugfix2-compatible ABI), paired with hash-verified NVIDIA runtime DLLs and kernel packs. Release packaging keeps the pinned sdli1995 0.4.3-bugfix2 release as the default until in-game parity testing passes; select the reconstruction with `-Sm86Source OpenSource` (workflow input `sm86_source: OpenSource`). It reports a distinct `ModVariant`/name so logs, the menu, and bug reports show which build ran.
 - **OptiFG-compatible and open to contributions**: the reconstruction is compatible with OptiFG where the closed-source mod is not, and the open-source submodule lets anyone contribute fixes to stabilize and improve the RTX 20/30 unlocker.
 - **Up to 6X Frame Generation (5 Generated Frames)**: Generates up to 5 interpolated frames per real render frame for ultra-high refresh rate monitors.
 - **UI Recomposition Presets**:
@@ -244,7 +244,7 @@ For complete documentation on all parameters, see [Config.md](Config.md).
 4. Build the solution (`Ctrl + Shift + B`).
 5. Output binaries will be generated in `bin/Release/`.
 
-The RTX 20/30 MFG unlocker source lives in the `external/dlssg_sm86` submodule. Release packaging builds its proxy and backend from that submodule using `external\dlssg_sm86\scripts\build_release_windows.ps1` (`ENABLE_KERNELS=1`); run `get_sm86_assets.ps1` first (or pass `-Sm86KernelsSource`) to stage the hash-pinned NVIDIA kernel packs, which are not stored in either source repository.
+The RTX 20/30 MFG unlocker source lives in the `external/dlssg_sm86` submodule. Release packaging keeps the sdli1995 0.4.3-bugfix2 release zip as the default while parity testing runs; opt in to building the proxy/backend from the submodule with `package_release.ps1 -IncludeAmpereMfg -Sm86Source OpenSource` (or workflow input `sm86_source=OpenSource`). That path uses `external\dlssg_sm86\scripts\build_release_windows.ps1` (`ENABLE_KERNELS=1`); run `get_sm86_assets.ps1` first (or pass `-Sm86KernelsSource`) to stage the hash-pinned NVIDIA kernel packs, which are not stored in either source repository.
 
 ### Automated Verification Tests
 This fork maintains an extensive suite of automated unit tests in `tests/`:
