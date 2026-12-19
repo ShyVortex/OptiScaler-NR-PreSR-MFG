@@ -2,7 +2,7 @@
 
 The built-in RTX 40 (Ada) MFG unlock is compiled into OptiScaler: no extra helper, ASI loader or External FG mode is
 needed. It is one of the two unlockers of the in-game **DLSS Multi-Frame Generation (MFG)** section; the other is the RTX 20/30
-unlocker (sdli1995 `dlssg_for_sm86`).
+unlocker (open-source `dlssg_sm86` reconstruction, `external/dlssg_sm86` submodule, v0.4.3 ABI).
 
 ## Build
 
@@ -51,7 +51,8 @@ The option defaults off and only patches RTX 40/Ada. It requires a supported NVI
 
 The patch retargets compatible Blackwell interpolation kernels for Ada and changes two frame-count gates in memory. It exposes up to five generated frames (6X including the real frame) only when both gates and a kernel group match. Unknown/ambiguous signatures remain unchanged. Disabling also requires a restart; it does not undo a live patch.
 
-On RTX 20/30, **Auto** picks the RTX 20/30 unlocker instead (sdli1995 `dlssg_for_sm86`, External FG mode). RTX 50
+On RTX 20/30, **Auto** picks the RTX 20/30 unlocker instead (open-source `dlssg_sm86` reconstruction from the
+`external/dlssg_sm86` submodule, v0.4.3 ABI, External FG mode). RTX 50
 runs MFG natively, and the section is locked there.
 
 ## Frame Pacing, High-Refresh Displays & 3X+ Multi-Frame Generation

@@ -482,6 +482,9 @@ inline int ScanSm75Markers(const std::filesystem::path& dllPath)
     const std::string needleCubinSm75 = "cubin_sm75";
     const std::string needleSm75Hw = "executed_on_sm75_hardware";
     const std::string needle3109NoSm75 = "The 310.9 backend has no SM75";
+    // Modular backends export DlssgMod_TuringHost for Turing-host routing; the open-source reconstruction
+    // (external/dlssg_sm86) no longer embeds the old cubin_sm75/ptx_sm75 strings in its backend.
+    const std::string needleTuringHost = "DlssgMod_TuringHost";
 
     auto makeUtf16Le = [](std::string_view ascii) -> std::string
     {
@@ -507,7 +510,7 @@ inline int ScanSm75Markers(const std::filesystem::path& dllPath)
         if (!foundSm75 &&
             (chunk.find(needleSm75Slots) != std::string::npos || chunk.find(needleSm75Family) != std::string::npos ||
              chunk.find(needleCubinSm75) != std::string::npos || chunk.find(needleSm75Hw) != std::string::npos ||
-             chunk.find(needleSm75Bridge16) != std::string::npos))
+             chunk.find(needleSm75Bridge16) != std::string::npos || chunk.find(needleTuringHost) != std::string::npos))
         {
             foundSm75 = true;
         }
@@ -758,6 +761,46 @@ inline std::string ReadEmbeddedModVersion(const std::filesystem::path& dllPath, 
         }
         overlap = chunk.size() > overlapSize ? chunk.substr(chunk.size() - overlapSize) : chunk;
     }
+
+    if (variant == ModVariant::Sdli1995)
+    {
+        // The open-source reconstruction (A7mdwassa/dlssg_sm86) keeps the release version literal ("0.4.3-bugfix2")
+        // as a separate string-table entry instead of storing it right after "version\0". Accept only a standalone,
+        // NUL-terminated version token in the neighbourhood of the log-session "version\0" field, preferring the
+        // closest one. Runtime versions (e.g. 310.9.16.0) live farther away; arbitrary strings are never parsed.
+        file.clear();
+        file.seekg(0, std::ios::beg);
+        const std::string data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const std::string needle("version\0", 8);
+        constexpr size_t kWindow = 1024;
+        std::string best;
+        size_t bestDistance = kWindow + 1;
+        for (size_t at = data.find(needle); at != std::string::npos; at = data.find(needle, at + 1))
+        {
+            const size_t lo = at > kWindow ? at - kWindow : 0;
+            const size_t hi = std::min(data.size(), at + needle.size() + kWindow);
+            for (size_t start = lo; start < hi; ++start)
+            {
+                if (start > 0 && data[start - 1] != '\0')
+                    continue;
+                const auto token = ParseModVersionToken(data, start, 1);
+                if (token.empty())
+                    continue;
+                const size_t end = start + token.size();
+                if (end >= data.size() || data[end] != '\0')
+                    continue;
+                const size_t distance = start < at ? at - start : start - at;
+                if (distance < bestDistance)
+                {
+                    best = token;
+                    bestDistance = distance;
+                }
+            }
+        }
+        if (!best.empty())
+            return best;
+    }
+
     return {};
 }
 
