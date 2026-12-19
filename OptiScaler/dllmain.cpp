@@ -1896,8 +1896,8 @@ DWORD WINAPI getGpuInfo(LPVOID hModuleVoid)
     if (hModuleVoid)
         IdentifyGpu::updateD3d12Capabilities();
 
-    // This existing worker runs after DLL_PROCESS_ATTACH has returned. GPU
-    // enumeration and loading another graphics proxy must not run in DllMain.
+    // NVSmooth30 loads another graphics proxy (nvsmooth30.dll / winmm-style). This existing worker runs after
+    // DLL_PROCESS_ATTACH has returned; loading another graphics proxy must not run in DllMain.
     NVSmooth30Loader::TrySetup();
 
     return 0;

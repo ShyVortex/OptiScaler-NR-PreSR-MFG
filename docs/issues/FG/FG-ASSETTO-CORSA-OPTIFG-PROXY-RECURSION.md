@@ -34,11 +34,21 @@ killed CSP's NGX initialization on the game's render thread, so OptiScaler never
 **Fix (dlssg_sm86 proxy, `src/proxy/loader.cpp`):** replace the `GetModuleHandleW` checks for `nvngx_dlssg.dll`,
 `nvngx_dlss.dll` and `nvngx_dlssd.dll` with `GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, ...)`.
 `GetModuleHandleExW` is not hooked to lazily call `LoadLibraryW`; it is a pure lookup, so it breaks the cycle while
-still allowing the proxy's `LoadLibraryW` hook to substitute its bundled runtime.
+still allowing the proxy's `LoadLibraryW` hook to substitute its bundled runtime. This fix lives in the
+[A7mdwassa/dlssg_sm86](https://github.com/A7mdwassa/dlssg_sm86) reconstruction fork (offered to sdli1995; not in the
+released sdli1995 0.4.3-bugfix2 proxy).
 
-Regression test: `tests/native/proxy_logic_test.cpp` (`proxy_windows_loadlibrary_hook_does_not_reenter_getmodulehandlew`)
-simulates OptiScaler's `GetModuleHandleW` hook and loads a missing `nvngx_dlssg.dll` path through the built proxy.
-Before the fix the test hangs in unbounded recursion; after the fix it completes and returns `nullptr`.
+**Fix (OptiScaler side, `OptiScaler/hooks/Kernel_Hooks.cpp`):** the released 0.4.3-bugfix2 mod still calls
+`GetModuleHandleW` from its loader hook. Both `hk_K32_GetModuleHandleA` and `hk_K32_GetModuleHandleW` now guard the
+lazy `LoadLibraryW(NVNGX_DLSSG_Path)` with a `thread_local` reentrancy guard (`s_nvngxDlssgLazyLoadActive`). A
+reentrant `GetModuleHandleW` during that load returns the pure lookup result (`nullptr`) without calling
+`LoadLibraryW` again, so the proxy's loader finishes its own request; normal non-reentrant lazy loads are unchanged.
+
+Regression tests: `tests/kernel_hooks_lazy_load_unit.cpp` checks the guard in both hooks and models the reentrant
+path; `tests/native/proxy_logic_test.cpp` in the mod's tree (`proxy_windows_loadlibrary_hook_does_not_reenter_getmodulehandlew`)
+covers the proxy-side `GetModuleHandleExW` lookup. The live run in section 6 used the rebuilt fork proxy
+(`dlssg_sm86.dll` with the `GetModuleHandleExW` change) with the genuine `sm86_backend.dll`; the OptiScaler-side
+guard additionally covers the released sdli1995 0.4.3-bugfix2 binary.
 
 ## 3. Root Cause 2: vkd3d-proton Device Queue Families Not Recorded
 
@@ -77,10 +87,12 @@ because the counter was reset every frame, the FPS overlay was never drawn while
 still be opened (and intentionally turns DLSS-G off while visible), but the FPS/generated-frame readout was hidden.
 
 **Fix (`OptiScaler/hooks/Streamline_Hooks.cpp`):** only arm the delay on the Off -> On transition
-(`state.dlssgLastSetMode == sl::DLSSGMode::eOff`). The counter then reaches 0 after the initial present burst and the
-overlay remains visible while DLSS-G is active. On menu close the interlock re-enables DLSS-G and re-arms the delay
-once, restoring the overlay after a few presented frames. Regression assertion added to
-`tests/vk_overlay_present_queue_unit.cpp`.
+(`state.dlssgLastSetMode == sl::DLSSGMode::eOff`) for the D3D-swapchain + Vulkan-overlay case
+(`state.swapchainApi != API::Vulkan && state.menuOverlayIsVulkan`), where the proxy's own `DLSSG_Dx12::Dispatch`
+re-arms it every frame. Native Vulkan DLSS-G keeps the upstream per-frame arming behavior. On the D3D path the
+counter then reaches 0 after the initial present burst and the overlay remains visible while DLSS-G is active. On
+menu close the interlock re-enables DLSS-G and re-arms the delay once, restoring the overlay after a few presented
+frames. Regression assertion added to `tests/vk_overlay_present_queue_unit.cpp`.
 
 ## 5. Root Cause 4: Linux RSYNC Error Spam on the Proxy Log Callback
 
@@ -92,17 +104,19 @@ five-line cap to `StreamlineProxy::slLogCallback`.
 
 ## 6. Verification
 
-- `tests/native/proxy_logic_test.cpp` (Windows MSVC/Wine): `105 passed, 0 failed`, including the new recursion
-  regression test that hung/crashed on the pre-fix proxy.
-- `tests/vk_overlay_present_queue_unit.cpp`: 35 checks pass (queue recording placement and DLSS-G delay transition
-  assertions included).
+- Mod tree (`A7mdwassa/dlssg_sm86`, not this repository): `tests/native/proxy_logic_test.cpp` Windows MSVC/Wine
+  suite reported `105 passed, 0 failed` including the `GetModuleHandleExW` recursion regression.
+- `tests/kernel_hooks_lazy_load_unit.cpp`: passes (guard present in both A/W hooks; reentrant model calls lazy
+  `LoadLibraryW` once and returns null on the inner lookup; plain lazy load and failure path preserved).
+- `tests/vk_overlay_present_queue_unit.cpp`: passes (35 checks including scoped interlock condition and native
+  Vulkan old-arming truth table).
 - `tests/vk_overlay_owner_unit.cpp`: 11/11; `tests/fixes_regression_guard_unit.cpp`: 20/20;
-  `tests/menu_overlay_backend_unit.cpp`: 25/25; `tests/vk_overlay_resize_unit.cpp`: pass;
-  `tests/streamline_dlssg_hook_ownership_unit.cpp`: 4/4.
+  `tests/menu_overlay_backend_unit.cpp`: 25/25; `tests/ampere_mfg_streamline_load_order_unit.cpp`: 9/9;
+  `tests/vk_overlay_resize_unit.cpp`: pass; `tests/streamline_dlssg_hook_ownership_unit.cpp`: 4/4.
 - MSBuild Release x64 succeeds; clang-format 23.1.5 `--dry-run --Werror` and UTF-8 BOM checks pass on modified
   C++/header/test files.
 - Live Assetto Corsa run after deploying the rebuilt `version.dll` (`adf8b0c9...`) and rebuilt `dlssg_sm86.dll`
-  (`f57b89cb...`) with the genuine `sm86_backend.dll`:
+  (`f57b89cb...`, the fork proxy with the `GetModuleHandleExW` fix) with the genuine `sm86_backend.dll`:
   - CSP's NGX init routes through `VERSION.dll` (`NVSDK_NGX_D3D11_Init_ProjectID calling NVNGXProxy::D3D11_Init_ProjectID
     result: 1`); no fatal NGX failure.
   - Streamline initializes plugins and features; `fg_gate_create_feature` feature 11 succeeds
