@@ -179,7 +179,7 @@ Extended tests:
 All 40 `tests/nr_*_unit.cpp` pass, and the NvAPI tests (`nvapi_cumodule_bridge_unit`, `nvapi_header_order_unit`,
 `nvapi_arch_caller_unit`, `linux_flipconfig_policy_unit`, `dlssg_preset_drs_unit`) still pass.
 
-## In-Game Check (Linux done; Windows open)
+## In-Game Check (Linux and Windows done)
 Setup: two NR passes on a D3D12 game, and an audited runtime that can create NR on the GPU (see the first result
 below: on Ampere the audited 310.9.16 build cannot). Check the hash of the file named in the log.
 
@@ -228,6 +228,11 @@ Same environment as above, game-folder runtime `cdfa6c1e…` restored.
   `DLSS-NR pass borrowing: Borrowing: transformer (Model B, 310.9.16)`, `1/32 and below`, `1/16 and below`,
   `1/8 and below`, `1/4 and below`, `1/2 and below`. No `Off after failure` and no dropped evaluation.
 - The maintainer saw a real performance gain, and the menu status fix (Task 9) in game.
-- Open: Windows (The Last of Us Part II), Model A, and the other in-game steps (presets, independent resolution,
-  re-apply).
+- Open: Model A, and the other in-game steps (presets, independent resolution, re-apply).
+
+### Third result: The Last of Us Part II on Windows, 3aedb856 (2026-12-19): borrowing works
+NVIDIA GeForce RTX 3080 Ti Laptop GPU, Windows 11 (from the game's `OptiScaler.log`).
+- The game ships the same 310.9.16 build as Metro (`cdfa6c1e…`, 276,162,560 bytes), and it was accepted as the alias.
+- With 2 passes: `Borrowing: transformer (Model B, 310.9.16)`, then `1/32`, `1/16`, `1/8`, `1/4` and `1/2 and below`. No
+  `Off after failure` and no dropped evaluation. Confirmed by the maintainer.
 
