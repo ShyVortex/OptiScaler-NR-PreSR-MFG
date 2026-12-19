@@ -5,6 +5,9 @@
 #include "DlssNr_Status.h"
 #include "DlssNr_Upscaler.h"
 #include "PassProfiles.h"
+#include "DlssNrFeature_Dx12.h"
+#include "NrPassBorrow.h"
+#include "NrPassBorrowMenuText.h"
 #include <shaders/dlssnr/DlssNr_Spatial.h>
 #include <Config.h>
 #include <menu/menu_common.h>
@@ -347,6 +350,69 @@ template <typename Option> static void NrModelCombo(Option* opt, bool allowInher
 
 // A pass's own "Resolution and upscaling" node. Pass 1 edits the global settings, which later passes inherit;
 // pass 2+ either inherits them or keeps its own Pass{N} resolution keys.
+// Pass borrowing (upstream wilsjo2 4016cd4b): run the model but take part of it from the frame's first model pass.
+// Quality figures: upstream, Model A, 4K median PSNR against two real passes; one pass alone is 32.1 dB.
+static void RenderPassBorrow(Config* config, unsigned int selectedPass)
+{
+    if (!ImGui::TreeNode("Pass borrowing"))
+        return;
+
+    auto& pass = config->DlssNrPassOverrides[selectedPass - 1];
+    const auto feature = State::Instance().currentFeature;
+    const bool nativeVk = feature ? feature->Api() == API::Vulkan && !feature->IsWithDx12()
+                                  : State::Instance().swapchainApi == API::Vulkan;
+    // The same pass count the run uses, so the menu and the chain agree.
+    const unsigned runPasses =
+        std::clamp(config->DlssNrPasses.value_or_default(), 1u,
+                   config->DlssNrUnlockPasses.value_or_default() ? DlssNr::MaxPassCount : DlssNr::DefaultMaxPassCount);
+    const bool independent =
+        Profiles::HasPassResolutionOverride(pass) || Profiles::BorrowBlockedByPassResolution(*config, runPasses);
+    const char* unavailable = nativeVk ? "Unavailable on native Vulkan: borrowing intercepts the D3D12 NR runtime's "
+                                         "kernel launches."
+                              : independent ? "Unavailable with independent resolution: every pass must run the "
+                                              "same model at the same size."
+                                            : nullptr;
+
+    ImGui::BeginDisabled(unavailable != nullptr);
+    bool transformer = pass.borrowTransformer.value_or(false);
+    if (ImGui::Checkbox("Borrow pass 1's transformer", &transformer))
+        pass.borrowTransformer = transformer;
+    ImGui::EndDisabled();
+    HelpMarker(unavailable ? unavailable
+                           : "Run the model but take pass 1's transformer blocks instead of recomputing them. "
+                             "Saves a little GPU time (pass 2 costs about 95% of a full pass; 43.6 dB).");
+    ImGui::BeginDisabled(unavailable != nullptr);
+    bool below = pass.borrowBelow.value_or(false);
+    if (ImGui::Checkbox("Borrow everything at 1/x size and below", &below))
+        pass.borrowBelow = below;
+    ImGui::EndDisabled();
+    HelpMarker(unavailable ? unavailable
+                           : "Run only the outer, larger blocks and take everything at 1/x of the frame size and "
+                             "smaller from pass 1. Overrides the transformer box. Pass 2 cost and quality: 1/32 79% "
+                             "(43.1 dB), 1/16 73% (42.1), 1/8 56% (40.7), 1/4 and 1/2 about 25% (40.7, 40.0).");
+    static const unsigned levels[] = { 2, 4, 8, 16, 32 };
+    static const char* levelNames[] = { "1/2", "1/4", "1/8", "1/16", "1/32" };
+    // Show the level the run will use: ChooseCut snaps an INI value to the nearest (Below2..Below32 = 6..2).
+    int index = 6 - int(NrPassBorrow::ChooseCut(false, true, pass.borrowLevel.value_or(32u)));
+    ImGui::BeginDisabled(unavailable != nullptr || !below);
+    ImGui::Indent();
+    if (ImGui::Combo("Borrow at 1/x and below", &index, levelNames, IM_ARRAYSIZE(levelNames)))
+        pass.borrowLevel = (uint32_t) levels[index];
+    ImGui::Unindent();
+    ImGui::EndDisabled();
+
+    // Wrapped: the status names the runtime and the reason, which can be long (rule 10). When this pass does not run
+    // or borrows nothing, the run never arms borrowing, so say that instead of the stale runtime status.
+    char status[192] {};
+    NrPassBorrow::Status(status, sizeof(status));
+    const auto text = NrPassBorrowMenu::StatusText(
+        selectedPass, runPasses, pass.borrowTransformer.value_or(false) || pass.borrowBelow.value_or(false), status);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text.c_str());
+    ImGui::PopStyleColor();
+    ImGui::TreePop();
+}
+
 static void RenderPassResolution(Config* config, unsigned int selectedPass)
 {
     if (!ImGui::TreeNode("Resolution and upscaling"))
@@ -488,9 +554,13 @@ void RenderModel(Config* config)
         tuning(pass.intensity, pass.structure, pass.tone, pass.skin, pass.autoMask);
         ImGui::EndDisabled();
     }
-    // A re-applying pass runs no model, so it has no resolution of its own.
+    // A re-applying pass runs no model, so it has no resolution of its own and nothing to borrow.
     if (!Profiles::PassReapplies(*config, selectedPass))
+    {
+        if (selectedPass > 0)
+            RenderPassBorrow(config, selectedPass);
         RenderPassResolution(config, selectedPass);
+    }
     ImGui::PopID();
 }
 

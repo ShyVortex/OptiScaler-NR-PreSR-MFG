@@ -571,6 +571,10 @@ struct DlssNr_Dx12::State
     unsigned int loggedConfigured = 0;
     unsigned int loggedEffective = 0;
     unsigned int loggedReapplied = 0;
+    // Pass borrowing (upstream wilsjo2 4016cd4b): the cuts of the last armed frame, one per model evaluation, and the
+    // last logged module status. A change of cuts resets the module's recorded template.
+    uint8_t borrowCuts[DlssNr::MaxPassCount] {};
+    std::string lastBorrowStatus;
     unsigned int lastSuper = 0;
     unsigned long long lastSplitLog = 0;
     unsigned lastFinishedMode = 0;

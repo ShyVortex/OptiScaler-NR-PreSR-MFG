@@ -60,6 +60,8 @@ void SetSample(Config& c)
     c.DlssNrPassOverrides[1].transfer = 2u;
     c.DlssNrPassOverrides[1].privateUpscaler = 3;
     c.DlssNrPassOverrides[1].spatialShiftY = -1.5f;
+    c.DlssNrPassOverrides[2].borrowBelow = true; // Pass4 borrows 1/8 and below
+    c.DlssNrPassOverrides[2].borrowLevel = 8u;
 }
 } // namespace
 
@@ -88,7 +90,7 @@ int main()
             const auto found = values.find(key);
             return found == values.end() ? std::string("(absent)") : found->second;
         };
-        expect(values.size() == 18, std::format("captured {} values, expected 18", values.size()));
+        expect(values.size() == 20, std::format("captured {} values, expected 20", values.size()));
         expect(at("RunBeforeSR") == "false", "bool as text");
         expect(at("DenoiseFirstStep") == "3", "int as text");
         expect(at("Preset") == "2", "uint as text");
@@ -104,6 +106,9 @@ int main()
         expect(at("Pass3PrivateUpscaler") == "3", "Pass3PrivateUpscaler");
         expect(at("Pass3SpatialShiftY") == "-1.5", "Pass3SpatialShiftY");
         expect(at("Pass3SpatialCompression") == "(absent)", "an unset per-pass key was captured");
+        expect(at("Pass4BorrowBelow") == "true", "Pass4BorrowBelow");
+        expect(at("Pass4BorrowLevel") == "8", "Pass4BorrowLevel");
+        expect(at("Pass4BorrowTransformer") == "(absent)", "an unset borrow key was captured");
 
         Config d;
         d.DlssNrSkinDetail = 0.2f; // set before, absent from the preset: goes back to unset
@@ -115,6 +120,9 @@ int main()
         expect(d.DlssNrPassOverrides[1].scalingDownscaler == std::optional(Scaler::FSR1),
                "Pass3ScalingDownscaler read back");
         expect(d.DlssNrPassOverrides[1].workingScale == std::optional(0.5f), "Pass3WorkingScale read back");
+        expect(d.DlssNrPassOverrides[2].borrowBelow == std::optional(true), "Pass4BorrowBelow read back");
+        expect(d.DlssNrPassOverrides[2].borrowLevel == std::optional(8u), "Pass4BorrowLevel read back");
+        expect(!d.DlssNrPassOverrides[2].borrowTransformer.has_value(), "an absent borrow key was set");
     }
 
     // 3. Values that cannot be read leave the option unset.
@@ -136,7 +144,8 @@ int main()
                "a value that cannot be read was applied");
     }
 
-    // 4. What a preset holds, read from the source: session settings and keys the fork lacks stay out.
+    // 4. What a preset holds, read from the source: session settings and stay out; per-pass resolution and borrowing
+    // are in.
     {
         const auto source = ReadText("OptiScaler/dlssnr/DlssNr_Presets.cpp");
         expect(!source.empty(), "run the test from the repository root");
@@ -145,9 +154,10 @@ int main()
                "\"ShowSkinMask\"", "\"UnlockGameNR\"", "\"Preload\"", "\"SpatialShow" })
             expect(source.find(session) == std::string::npos,
                    std::string("a preset holds the session option ") + session);
-        for (const char* missing : { "\"BorrowTransformer\"", "\"BorrowBelow\"", "\"BorrowLevel\"" })
-            expect(source.find(missing) == std::string::npos,
-                   std::string("a preset names the unported option ") + missing);
+        // Pass borrowing (step 5) is saved, every key of it.
+        for (const char* key : { "BorrowTransformer", "BorrowBelow", "BorrowLevel" })
+            expect(source.find(std::format("key(\"{}\")", key)) != std::string::npos,
+                   std::string("the borrow key is not saved: ") + key);
         expect(source.find("if (i < 2)") == std::string::npos, "Pass{N}Preset is limited to passes 2 and 3");
         // Per-pass resolution (step 4) is saved, every key of it.
         for (const char* key : { "WorkingScale", "ScalingDownscaler", "Transfer", "PrivateUpscaler",
