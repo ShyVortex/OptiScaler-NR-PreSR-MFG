@@ -66,6 +66,8 @@ class Config
         CustomOptional<float, NoDefault> intensity, structure, tone, skin;
         CustomOptional<bool, NoDefault> autoMask;
         CustomOptional<bool, NoDefault> reapply;
+        CustomOptional<bool, NoDefault> borrowTransformer, borrowBelow;
+        CustomOptional<uint32_t, NoDefault> borrowLevel;
         CustomOptional<float, NoDefault> workingScale;
         CustomOptional<Scaler, NoDefault> scalingDownscaler;
         CustomOptional<uint32_t, NoDefault> transfer;

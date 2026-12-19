@@ -569,6 +569,9 @@
     <ClInclude Include="framegen\xefg\XeMfgOffPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="framegen\xefg\XeMfgSessionPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="framegen\xefg\XeMfgUiPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1887,6 +1890,13 @@
     <ClCompile Include="dlssnr\DlssNr_GameNrRuntime.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="dlssnr\DlssNr_VideoMemory.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="dlssnr\DlssNr_RuntimeImports.h"><Filter>Header Files</Filter></ClInclude>
+    <ClCompile Include="dlssnr\NrPassBorrow.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClInclude Include="dlssnr\NrPassBorrow.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="dlssnr\NrPassBorrowAliases.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="dlssnr\NrPassBorrowMenuText.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="dlssnr\NrPassBorrowCopy.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="dlssnr\NrPassBorrowTables.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="dlssnr\NrPassBorrowTest.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="dlssnr\DlssNr_NgxDiagnostics.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="dlssnr\DlssNr_NgxDiagnostics.h"><Filter>Header Files</Filter></ClInclude>
   </ItemGroup>
