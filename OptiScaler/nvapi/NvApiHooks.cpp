@@ -17,6 +17,7 @@
 #include <detours/detours.h>
 #include <misc/IdentifyGpu.h>
 #include <low_latency/input/input_reflex.h>
+#include <dlssnr/NrPassBorrow.h>
 
 // #define LOG_ALL_DRS_GET_CALLS
 
@@ -623,10 +624,13 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
             return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
         }
 
+        // DLSS-NR pass borrowing wraps the NR runtime's CUDA kernel entry points (four CuModule ids, whether the
+        // driver or the Linux bridge provides them); every other id comes back unchanged. NR still runs in this mode.
         if (void* cuFunc = NvApiCuModuleBridge::TryResolveInterface(InterfaceId, o_NvAPI_QueryInterface))
-            return cuFunc;
+            return NrPassBorrow::WrapInterface(InterfaceId, cuFunc);
 
-        return o_NvAPI_QueryInterface ? o_NvAPI_QueryInterface(InterfaceId) : nullptr;
+        return NrPassBorrow::WrapInterface(InterfaceId,
+                                           o_NvAPI_QueryInterface ? o_NvAPI_QueryInterface(InterfaceId) : nullptr);
     }
 
     if (!o_NvAPI_QueryInterface)
@@ -670,7 +674,7 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
     }
 
     if (void* cuFunc = NvApiCuModuleBridge::TryResolveInterface(InterfaceId, o_NvAPI_QueryInterface))
-        return cuFunc;
+        return NrPassBorrow::WrapInterface(InterfaceId, cuFunc);
 
     if (InterfaceId == GET_ID(NvAPI_D3D_SetSleepMode) || InterfaceId == GET_ID(NvAPI_D3D_Sleep) ||
         InterfaceId == GET_ID(NvAPI_D3D_GetLatency) || InterfaceId == GET_ID(NvAPI_D3D_SetLatencyMarker) ||
@@ -721,7 +725,8 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
 
     // LOG_DEBUG("counter: {} functionPointer: {:X}", qiCounter, (size_t)functionPointer);
 
-    return functionPointer;
+    // DLSS-NR pass borrowing wraps the NR runtime's CUDA kernel entry points; other ids come back unchanged.
+    return NrPassBorrow::WrapInterface(InterfaceId, functionPointer);
 }
 
 // Requires HMODULE to make sure nvapi is loaded before calling this function
@@ -737,6 +742,17 @@ void NvApiHooks::Hook(HMODULE nvapiModule)
     }
 
     LOG_DEBUG("Trying to hook NvApi");
+
+    NrPassBorrow::SetLog(
+        [](int level, const char* message)
+        {
+            if (level >= 2)
+                LOG_ERROR("DLSS-NR pass borrow: {}", message ? message : "");
+            else if (level == 1)
+                LOG_WARN("DLSS-NR pass borrow: {}", message ? message : "");
+            else
+                LOG_INFO("DLSS-NR pass borrow: {}", message ? message : "");
+        });
 
     o_NvAPI_QueryInterface =
         (PFN_NvApi_QueryInterface) KernelBaseProxy::GetProcAddress_()(nvapiModule, "nvapi_QueryInterface");

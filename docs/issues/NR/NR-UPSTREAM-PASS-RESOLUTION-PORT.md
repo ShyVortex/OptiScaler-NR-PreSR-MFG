@@ -120,7 +120,8 @@ Example: pass 1 at 50% with matched residual enlargement, then pass 2 at 100%.
     "Private NR upscaler" combo.
 
 ### Not ported
-- Pass borrowing (`Pass{N}Borrow*`) and the NVFP4 models: separate later steps. Presets do not save the Borrow keys.
+- Pass borrowing (`Pass{N}Borrow*`): ported in step 5 (`NR-UPSTREAM-PASS-BORROW-PORT.md`), which also makes
+  presets save the Borrow keys. The NVFP4 models: a later step.
 - Upstream's standalone `NrCapture` tool and its PowerShell smoke tests: the fork does not carry `standalone/`.
 
 ## Fork Invariants Left Unchanged (rule §6)

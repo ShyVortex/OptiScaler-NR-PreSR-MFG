@@ -328,6 +328,15 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="dlssnr\DlssNr_GameNrRuntime.h" />
     <ClInclude Include="dlssnr\DlssNr_OwnNr.h" />
     <ClInclude Include="dlssnr\DlssNr_RuntimeImports.h" />
+    <ClCompile Include="dlssnr\NrPassBorrow.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="dlssnr\NrPassBorrow.h" />
+    <ClInclude Include="dlssnr\NrPassBorrowAliases.h" />
+    <ClInclude Include="dlssnr\NrPassBorrowMenuText.h" />
+    <ClInclude Include="dlssnr\NrPassBorrowCopy.h" />
+    <ClInclude Include="dlssnr\NrPassBorrowTables.h" />
+    <ClInclude Include="dlssnr\NrPassBorrowTest.h" />
     <ClCompile Include="dlssnr\DlssNr_NgxDiagnostics.cpp" />
     <ClInclude Include="dlssnr\DlssNr_NgxDiagnostics.h" />
   </ItemGroup>

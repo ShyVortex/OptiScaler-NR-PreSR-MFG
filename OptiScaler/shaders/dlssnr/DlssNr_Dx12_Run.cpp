@@ -1,5 +1,7 @@
 ﻿#include "pch.h"
 #include "DlssNr_Dx12_State.h"
+#include <dlssnr/NrPassBorrow.h>
+#include <cstring>
 
 void DlssNr_Dx12::State::ReleaseIndependentPasses()
 {
@@ -727,6 +729,35 @@ auto DlssNr_Dx12::State::Run(ID3D12GraphicsCommandList* cmdList, ID3D12Resource*
                  effectivePasses, reappliedPasses, DlssNr::Profiles::ReapplyGain(cfg));
     }
 
+    // Pass borrowing (upstream wilsjo2 4016cd4b): shared resolution only, D3D12 only, one cut per model evaluation;
+    // the first evaluation is the template and never borrows. The independent chain returned above, and a nested
+    // stage (passConfig) runs one pass, so neither arms it.
+    NrPassBorrow::Cut cuts[DlssNr::MaxPassCount] {};
+    unsigned int evaluations = 0;
+    bool borrowing = false;
+    if (!passConfig && !DlssNr::Profiles::BorrowBlockedByPassResolution(cfg, requestedPasses))
+    {
+        for (unsigned int pass = 0; pass < effectivePasses; ++pass)
+        {
+            if (DlssNr::Profiles::PassReapplies(cfg, pass))
+                continue;
+            const auto choice = DlssNr::Profiles::PassBorrow(cfg, pass);
+            const auto cut = evaluations == 0 ? NrPassBorrow::Cut::None
+                                              : NrPassBorrow::ChooseCut(choice.transformer, choice.below, choice.level);
+            cuts[evaluations++] = cut;
+            borrowing = borrowing || cut != NrPassBorrow::Cut::None;
+        }
+        static_assert(sizeof(cuts) == sizeof(borrowCuts));
+        if (std::memcmp(borrowCuts, cuts, sizeof(cuts)) != 0)
+        {
+            std::memcpy(borrowCuts, cuts, sizeof(cuts));
+            NrPassBorrow::Reset();
+        }
+    }
+    if (borrowing)
+        NrPassBorrow::BeginFrame(cmdList, cuts, evaluations);
+    unsigned int evaluation = 0;
+
     // Keep the encoded base immutable; ping-pong model outputs and compose the final delta once.
     ID3D12Resource* passInput = modelInput;
     ID3D12Resource* passOutput = nr.output;
@@ -809,13 +840,27 @@ auto DlssNr_Dx12::State::Run(ID3D12GraphicsCommandList* cmdList, ID3D12Resource*
             bool evaluated = false;
             modelFrame.color = passInput;
             modelFrame.output = passOutput;
+            if (borrowing)
+                NrPassBorrow::BeginEvaluation(evaluation);
             result = static_cast<int>(nr.models[pass].Run(cmdList, device, modelFrame, PassSettings(cfg, pass),
                                                           frame.SubmissionEpoch, &evaluated));
+            const auto outcome = borrowing ? NrPassBorrow::EndEvaluation() : NrPassBorrow::Outcome::Native;
+            ++evaluation;
             if (evaluatedModel && evaluated)
                 *evaluatedModel = true;
             modelRunning = evaluated && result == NVSDK_NGX_Result_Success;
             if (!evaluated || result != NVSDK_NGX_Result_Success)
                 break;
+            if (outcome == NrPassBorrow::Outcome::Dropped)
+            {
+                // The rest of this evaluation's kernels never ran: passOutput is stale and this feature's history is
+                // partial. Keep the previous answer (the other ping-pong texture; never evaluation 0, whose cut is
+                // None) and reset every history next frame. Borrowing stays latched off, so that frame runs natively.
+                ReportSkipOnce("pass borrowing failed mid-evaluation; using the previous pass's answer");
+                clampFailed = true;
+                effectivePasses = pass;
+                break;
+            }
 
             finalAnswer = passOutput;
             MakeModelReadable(finalAnswer);
@@ -843,6 +888,27 @@ auto DlssNr_Dx12::State::Run(ID3D12GraphicsCommandList* cmdList, ID3D12Resource*
             passInput = nr.passClamp;
             passOutput = finalAnswer == nr.output ? nr.passScratch : nr.output;
         }
+    }
+    if (borrowing)
+    {
+        NrPassBorrow::EndFrame();
+        // Log the borrow status whenever it changes, so a log shows whether borrowing engaged.
+        char status[160] {};
+        NrPassBorrow::Status(status, sizeof(status));
+        if (lastBorrowStatus != status)
+        {
+            lastBorrowStatus = status;
+            LOG_INFO("DLSS-NR pass borrowing: {}", lastBorrowStatus);
+        }
+    }
+    // Snapshot buffers pass borrowing no longer uses (a resolution or device change replaces them): this frame's
+    // command list and earlier ones may still refer to them, so they are freed only once the GPU has finished
+    // everything recorded so far (upstream wilsjo2 d3299ce5).
+    {
+        ID3D12Object* retired[16];
+        for (unsigned count; (count = NrPassBorrow::TakeRetired(retired, 16)) != 0;)
+            for (unsigned i = 0; i < count; ++i)
+                lifetime.Retire([object = retired[i]] { object->Release(); });
     }
 
     ngxTime->End(cmdList);
