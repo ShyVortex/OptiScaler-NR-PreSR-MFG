@@ -4334,6 +4334,16 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                            "Save Settings and restart after changing.");
         }
 
+        // XeMFG switched on but kept off this session by External FG or a DLSS MFG unlocker: say so, otherwise the
+        // section looks active while nothing runs (XeMfgSessionPolicy.h).
+        if (const auto offReason = XeMfgLoader::SessionOffReason();
+            xeUnlock && XeMfgSessionPolicy::IsBlocked(offReason))
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, toneMapColor(ImVec4(1.f, 0.75f, 0.2f, 1.f)));
+            StatusTextWrapped(menuScale, "%s", XeMfgSessionPolicy::MenuText(offReason));
+            ImGui::PopStyleColor();
+        }
+
         if (xeUnlock)
         {
             // Input Source combo

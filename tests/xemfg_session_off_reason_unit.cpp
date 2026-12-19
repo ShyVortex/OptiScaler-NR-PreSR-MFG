@@ -14,7 +14,10 @@
 // 3. IsBlocked is true only for the three reasons that keep a switched-on XeMFG off.
 // 4. Every reason has a log text; blocked reasons have a non-empty menu text that names the setting to change, the
 //    others have none. "disabled in configuration" is kept only for NotEnabled.
-// 5. Source wiring (XeMfgLoader.cpp, menu_common.cpp) is asserted once Task 2 is in.
+// 5. Source wiring: TryApply logs the policy text (INFO once for blocked reasons) and keeps the session gate;
+//    the XeMFG menu section draws the amber MenuText only while XeMFG is switched on and blocked.
+//
+// Run from the repository root (reads OptiScaler/ sources).
 //
 // g++ -std=c++20 -Wall -Wextra tests/xemfg_session_off_reason_unit.cpp -o /tmp/xemfg_session_off_reason_unit
 
@@ -86,8 +89,50 @@ static void TestTexts()
     Check(Contains(MenuText(OffReason::Rtx2030Unlocker), "restart"), "menu text says a restart is needed");
 }
 
+static std::string ReadFile(const char* path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file.is_open())
+    {
+        std::printf("cannot open %s (run from the repository root)\n", path);
+        std::exit(EXIT_FAILURE);
+    }
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    return buffer.str();
+}
+
+static void TestSourceWiring()
+{
+    const std::string loader = ReadFile("OptiScaler/framegen/xefg/XeMfgLoader.cpp");
+    const std::string header = ReadFile("OptiScaler/framegen/xefg/XeMfgLoader.h");
+    const std::string menu = ReadFile("OptiScaler/menu/menu_common.cpp");
+
+    Check(header.find("XeMfgSessionPolicy::OffReason SessionOffReason();") != std::string::npos,
+          "XeMfgLoader declares SessionOffReason");
+    Check(loader.find("XeMfgSessionPolicy::OffReasonFor(") != std::string::npos, "SessionOffReason uses the policy");
+
+    const auto gate = loader.find("if (!AnyEnabledForSession())");
+    Check(gate != std::string::npos, "TryApply keeps the session gate");
+    const std::string gateBlock = gate == std::string::npos ? std::string() : loader.substr(gate, 700);
+    Check(gateBlock.find("XeMfgSessionPolicy::LogText(reason)") != std::string::npos, "TryApply logs the reason");
+    Check(gateBlock.find("blockedLogged.exchange(true)") != std::string::npos, "blocked reason is logged once");
+    Check(gateBlock.find("LOG_INFO") != std::string::npos, "blocked reason is logged at INFO");
+    Check(loader.find("LOG_DEBUG(\"XeMFG unlock: disabled in configuration\")") == std::string::npos,
+          "old fixed log text is gone");
+
+    const auto menuLine = menu.find("XeMfgSessionPolicy::MenuText(offReason)");
+    Check(menuLine != std::string::npos, "menu draws the policy text");
+    Check(menu.find("xeUnlock && XeMfgSessionPolicy::IsBlocked(offReason)") != std::string::npos,
+          "menu line only while switched on and blocked");
+    Check(menuLine != std::string::npos && menu.rfind("StatusTextWrapped(menuScale", menuLine) != std::string::npos &&
+              menuLine - menu.rfind("StatusTextWrapped(menuScale", menuLine) < 80,
+          "menu line wraps (StatusTextWrapped, rule 10)");
+}
+
 int main()
 {
+    TestSourceWiring();
     TestMatchesSessionGate();
     TestPrecedence();
     TestBlocked();

@@ -163,6 +163,16 @@ bool EnabledForSession()
            !config->FGDLSSGAdaMfgUnlock.value_or_default() && !config->FGDLSSGAmpereMfgUnlock.value_or_default();
 }
 
+XeMfgSessionPolicy::OffReason SessionOffReason()
+{
+    auto config = Config::Instance();
+    if (!config)
+        return XeMfgSessionPolicy::OffReason::NotEnabled;
+    return XeMfgSessionPolicy::OffReasonFor(
+        config->XeMfgUnlock.value_or_default(), config->ExternalFrameGeneration.value_or_default(),
+        config->FGDLSSGAdaMfgUnlock.value_or_default(), config->FGDLSSGAmpereMfgUnlock.value_or_default());
+}
+
 bool IsSourceOptiScaler()
 {
     auto config = Config::Instance();
@@ -454,7 +464,18 @@ void TryApply(HMODULE module)
 
     if (!AnyEnabledForSession())
     {
-        LOG_DEBUG("XeMFG unlock: disabled in configuration");
+        // Name the real reason: with UnlockMFG on, External FG or a DLSS MFG unlocker keeps XeMFG off (rule 8).
+        const auto reason = SessionOffReason();
+        static std::atomic<bool> blockedLogged { false };
+        if (XeMfgSessionPolicy::IsBlocked(reason))
+        {
+            if (!blockedLogged.exchange(true))
+                LOG_INFO("{}", XeMfgSessionPolicy::LogText(reason));
+        }
+        else
+        {
+            LOG_DEBUG("{}", XeMfgSessionPolicy::LogText(reason));
+        }
         return;
     }
 
