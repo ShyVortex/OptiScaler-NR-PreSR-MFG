@@ -16,7 +16,9 @@ param(
     [switch]$AcceptNvidiaLicenses,
     [switch]$IncludeAmpereMfg,
     [switch]$AcceptAmpereMfgLicenses,
-    [switch]$UpdateAmpereMfg,
+    # Directory with the NVIDIA-derived RTX 20/30 kernel packs (kernels/, sr/, rr/, xefg/).
+    # Defaults to $env:KERNELS_SOURCE, then external\dlssg_sm86\dlssg_sm86 (see get_sm86_assets.ps1).
+    [string]$Sm86KernelsSource,
     [switch]$IncludeNVSmooth30,
     # NVSmooth30 source. Default: upstream's default branch. -NVSmooth30Ref picks a branch, tag, commit SHA or
     # pull/N/head (e.g. an unmerged upstream fix), fetched into a temp directory and built there.
@@ -30,11 +32,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# sdli1995 dlssg_for_sm86 release staged by -IncludeAmpereMfg; package_release.yml pins the same release and hash.
-# A bugfix release ships its fixed DLLs only in the release zip (the git tags keep the previous build's DLLs), so the
-# zip is the source and is checked against this SHA-256 (from the release notes) before it is extracted.
+# RTX 20/30 SM75/SM86 MFG is built from the pinned open-source reconstruction submodule external/dlssg_sm86 (ABI and
+# version identity 0.4.3-bugfix2). Its NVIDIA runtime DLLs are fetched by the submodule release builder; the
+# NVIDIA-derived kernel packs are supplied by get_sm86_assets.ps1 / -Sm86KernelsSource because they are binary-only
+# assets and not part of either source repository.
 $Sm86ModVersion = '0.4.3-bugfix2'
-$Sm86ReleaseSha256 = '032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860'
 
 $root = Split-Path -Parent $PSCommandPath
 $flavour = if ($IncludeDlssFrameGeneration) { '-with-dlss-fg' } else { '' }
@@ -56,7 +58,7 @@ if ($IncludeAmpereMfg -and -not $AcceptAmpereMfgLicenses) {
     throw 'Bundling Ampere SM86 MFG binaries requires -AcceptAmpereMfgLicenses.'
 }
 if ($IncludeAmpereMfg) {
-    Write-Warning 'Ampere SM86 MFG proxy DLL will be bundled from dlssg_for_sm86.'
+    Write-Warning 'Ampere SM86 MFG proxy and backend will be built from the open-source external/dlssg_sm86 submodule.'
 }
 
 if (-not $SkipBuild) {
@@ -324,56 +326,69 @@ if ($HybridAssetsDirectory) {
 }
 
 if ($IncludeAmpereMfg) {
-    $sm86Src = "$root\dlssg_for_sm86"
-    $sm86Dll = "$sm86Src\version.dll"
-    if (-not (Test-Path -LiteralPath $sm86Dll) -and (Test-Path -LiteralPath "$sm86Src\sdli1995\version.dll")) {
-        $sm86Src = "$sm86Src\sdli1995"
-        $sm86Dll = "$sm86Src\version.dll"
+    $sm86Submodule = "$root\external\dlssg_sm86"
+    $sm86Builder = "$sm86Submodule\scripts\build_release_windows.ps1"
+    if (-not (Test-Path -LiteralPath "$sm86Submodule\CMakeLists.txt") -or -not (Test-Path -LiteralPath $sm86Builder)) {
+        throw "Open-source dlssg_sm86 submodule is missing at $sm86Submodule. Run: git submodule update --init --recursive"
     }
-    if ($UpdateAmpereMfg -or (-not (Test-Path -LiteralPath $sm86Dll))) {
-        Write-Host "Acquiring verified SM75/SM86 $Sm86ModVersion runtime from the sdli1995 release zip..."
-        $sm86Work = Join-Path ([IO.Path]::GetTempPath()) ("dlssg-sm86-" + [Guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Force -Path $sm86Work | Out-Null
-        $sm86Zip = Join-Path $sm86Work "dlssg-release-$Sm86ModVersion-x64.zip"
-        $previousProgress = $ProgressPreference
-        # Windows PowerShell 5.1 slows a large Invoke-WebRequest download to a crawl while it draws progress.
-        $ProgressPreference = 'SilentlyContinue'
-        try {
-            Invoke-WebRequest -UseBasicParsing -OutFile $sm86Zip `
-                -Uri "https://github.com/sdli1995/dlssg_for_sm86/releases/download/$Sm86ModVersion/dlssg-release-$Sm86ModVersion-x64.zip"
-        } finally {
-            $ProgressPreference = $previousProgress
+    $sm86Kernels = $Sm86KernelsSource
+    if (-not $sm86Kernels -and $env:KERNELS_SOURCE) { $sm86Kernels = $env:KERNELS_SOURCE }
+    if (-not $sm86Kernels) { $sm86Kernels = "external\dlssg_sm86\dlssg_sm86" }
+    if (-not [IO.Path]::IsPathRooted($sm86Kernels)) { $sm86Kernels = Join-Path $root $sm86Kernels }
+    $sm86Kernels = [IO.Path]::GetFullPath($sm86Kernels)
+    foreach ($kernelFile in @('kernels\fg_kernels.dll', 'sr\sr_kernels.dll', 'rr\rr_kernels.dll', 'xefg\xefg_kernels.dll')) {
+        $kernelPath = Join-Path $sm86Kernels $kernelFile
+        if (-not (Test-Path -LiteralPath $kernelPath)) {
+            throw "RTX 20/30 kernel pack missing at $kernelPath. Run .\get_sm86_assets.ps1 -Destination '$sm86Kernels' or pass -Sm86KernelsSource."
         }
-        $sm86ZipHash = (Get-FileHash -LiteralPath $sm86Zip -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($sm86ZipHash -ne $Sm86ReleaseSha256) {
-            throw "SM75/SM86 $Sm86ModVersion release zip SHA-256 mismatch: expected $Sm86ReleaseSha256, got $sm86ZipHash"
-        }
-        Write-Host "SM75/SM86 release zip verified: $sm86ZipHash"
-        $sm86Src = Join-Path $sm86Work 'extract'
-        & 7z x "-o$sm86Src" -y $sm86Zip | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "7z extraction of the SM75/SM86 release failed with exit code $LASTEXITCODE" }
-        $sm86Dll = "$sm86Src\version.dll"
-    }
-    if (-not (Test-Path -LiteralPath $sm86Dll)) {
-        throw "Ampere/Turing SM86/SM75 binary not found at $sm86Dll"
-    }
-    # A local copy is not hash-checked: at least make sure it is the pinned release, not a leftover older build.
-    $sm86DllText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sm86Dll))
-    if (-not $sm86DllText.Contains($Sm86ModVersion)) {
-        throw "Ampere/Turing SM86/SM75 binary at $sm86Dll does not state version $Sm86ModVersion; use -UpdateAmpereMfg to fetch the pinned release"
-    }
-    $sm86DestDir = "$stage\OptiScaler\dlssg_sm86"
-    New-Item -ItemType Directory -Force -Path $sm86DestDir | Out-Null
-    Copy-Item -LiteralPath $sm86Dll -Destination "$sm86DestDir\dlssg_sm86.dll"
-    $sm86Ini = "$sm86Src\dlssg_sm86.ini"
-    if (Test-Path -LiteralPath $sm86Ini) {
-        Copy-Item -LiteralPath $sm86Ini -Destination "$sm86DestDir\dlssg_sm86.ini"
     }
 
-    # Modular dlssg_sm86 layout (backend, kernels, runtime required; sr and xefg excluded)
-    $sm86RuntimeDir = "$sm86Src\dlssg_sm86"
-    $targetModularDir = "$sm86DestDir\dlssg_sm86"
-    if (Test-Path -LiteralPath $sm86RuntimeDir) {
+    $sm86Work = Join-Path ([IO.Path]::GetTempPath()) ("dlssg-sm86-" + [Guid]::NewGuid().ToString('N'))
+    $sm86Release = Join-Path $sm86Work 'release'
+    New-Item -ItemType Directory -Force -Path $sm86Work | Out-Null
+    try {
+        Write-Host "Building open-source RTX 20/30 (SM75/SM86) proxy and backend from external/dlssg_sm86..."
+        $previousEnable = $env:ENABLE_KERNELS
+        $previousKernels = $env:KERNELS_SOURCE
+        try {
+            $env:ENABLE_KERNELS = '1'
+            $env:KERNELS_SOURCE = $sm86Kernels
+            $LASTEXITCODE = 0
+            & $sm86Builder -ReleaseDir $sm86Release
+            if ($LASTEXITCODE -ne 0) { throw "Open-source dlssg_sm86 release build failed with exit code $LASTEXITCODE" }
+        } finally {
+            $env:ENABLE_KERNELS = $previousEnable
+            $env:KERNELS_SOURCE = $previousKernels
+        }
+
+        $sm86Dll = "$sm86Release\dlssg_sm86.dll"
+        $sm86RuntimeDir = "$sm86Release\dlssg_sm86"
+        if (-not (Test-Path -LiteralPath $sm86Dll)) {
+            throw "Open-source dlssg_sm86 release build did not produce $sm86Dll"
+        }
+        # Verify the staged proxy really is the reconstruction build and states the expected ABI/version identity.
+        $sm86DllText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sm86Dll))
+        if (-not $sm86DllText.Contains($Sm86ModVersion)) {
+            throw "Built dlssg_sm86.dll at $sm86Dll does not state version $Sm86ModVersion"
+        }
+        if (-not $sm86DllText.Contains('SpoofArchValue')) {
+            throw "Built dlssg_sm86.dll at $sm86Dll does not look like the open-source reconstruction (missing SpoofArchValue)"
+        }
+        if (-not (Test-Path -LiteralPath $sm86RuntimeDir)) {
+            throw "Open-source dlssg_sm86 release build did not stage modular files at $sm86RuntimeDir"
+        }
+
+        $sm86DestDir = "$stage\OptiScaler\dlssg_sm86"
+        New-Item -ItemType Directory -Force -Path $sm86DestDir | Out-Null
+        Copy-Item -LiteralPath $sm86Dll -Destination "$sm86DestDir\dlssg_sm86.dll"
+        $sm86Ini = "$sm86Submodule\config\dlssg_sm86.ini"
+        if (-not (Test-Path -LiteralPath $sm86Ini)) { $sm86Ini = "$sm86Submodule\dlssg_sm86.ini" }
+        if (Test-Path -LiteralPath $sm86Ini) {
+            Copy-Item -LiteralPath $sm86Ini -Destination "$sm86DestDir\dlssg_sm86.ini"
+        }
+
+        # Modular dlssg_sm86 layout (backend, kernels, runtime required; sr and xefg excluded)
+        $targetModularDir = "$sm86DestDir\dlssg_sm86"
         New-Item -ItemType Directory -Force -Path $targetModularDir | Out-Null
         $components = @('backend', 'kernels', 'runtime')
         foreach ($comp in $components) {
@@ -390,67 +405,51 @@ if ($IncludeAmpereMfg) {
                 Remove-Item -LiteralPath $exDir -Recurse -Force
             }
         }
-    }
 
-    $sm863101Dll = "$sm86Src\310.1\version.dll"
-    if (Test-Path -LiteralPath $sm863101Dll) {
-        $sm863101DestDir = "$sm86DestDir\310.1"
-        New-Item -ItemType Directory -Force -Path $sm863101DestDir | Out-Null
-        Copy-Item -LiteralPath $sm863101Dll -Destination "$sm863101DestDir\dlssg_sm86.dll"
-    }
-    $notices = "$sm86Src\THIRD_PARTY_NOTICES.txt"
-    if (Test-Path -LiteralPath $notices) {
-        Copy-Item -LiteralPath $notices -Destination "$sm86DestDir\THIRD_PARTY_NOTICES.txt"
-    }
-    # The mod is MIT-licensed and its notice must ship with its DLLs. Only the release zip has LICENSE.md;
-    # the git tag fetched above does not, so the vendored copy is the fallback.
-    $sm86License = "$sm86Src\LICENSE.md"
-    if (-not (Test-Path -LiteralPath $sm86License)) {
-        $sm86License = "$root\Licenses\dlssg_for_sm86_LICENSE.md"
-    }
-    if (-not (Test-Path -LiteralPath $sm86License)) {
-        throw "Ampere/Turing SM86/SM75 licence not staged: no LICENSE.md in $sm86Src and no vendored copy"
-    }
-    Copy-Item -LiteralPath $sm86License -Destination "$sm86DestDir\LICENSE.md"
-    $readme = "$sm86Src\README.en.md"
-    if (Test-Path -LiteralPath $readme) {
-        Copy-Item -LiteralPath $readme -Destination "$sm86DestDir\README.en.md"
-    }
-    $manualEn = "$sm86Src\MANUAL.en.html"
-    if (Test-Path -LiteralPath $manualEn) {
-        Copy-Item -LiteralPath $manualEn -Destination "$sm86DestDir\MANUAL.en.html"
-    }
-    $manifest = "$sm86Src\manifest.json"
-    if (Test-Path -LiteralPath $manifest) {
-        Copy-Item -LiteralPath $manifest -Destination "$sm86DestDir\manifest.json"
-    }
-    $validation = "$sm86Src\validation.json"
-    if (Test-Path -LiteralPath $validation) {
-        Copy-Item -LiteralPath $validation -Destination "$sm86DestDir\validation.json"
-    }
-    $docs = "$sm86Src\docs"
-    if (Test-Path -LiteralPath $docs) {
-        Copy-Item -LiteralPath $docs -Destination "$sm86DestDir\docs" -Recurse -Force
-    }
-
-    # Strict 0.4.x modular verification
-    $requiredModularFiles = @(
-        "$targetModularDir\backend\sm86_backend.dll",
-        "$targetModularDir\kernels\fg_kernels.dll",
-        "$targetModularDir\runtime\nvngx_dlssg.dll"
-    )
-    foreach ($req in $requiredModularFiles) {
-        if (-not (Test-Path -LiteralPath $req)) {
-            throw "Ampere/Turing SM86/SM75 0.4.x required modular binary not found: $req"
+        $notices = "$sm86Submodule\THIRD_PARTY_NOTICES.txt"
+        if (Test-Path -LiteralPath $notices) {
+            Copy-Item -LiteralPath $notices -Destination "$sm86DestDir\THIRD_PARTY_NOTICES.txt"
         }
-    }
-    foreach ($ex in @('sr', 'xefg')) {
-        if (Test-Path -LiteralPath "$targetModularDir\$ex") {
-            throw "Ampere/Turing SM86/SM75 excluded component '$ex' unexpectedly present in staging: $targetModularDir\$ex"
+        # The open-source reconstruction is MIT-licensed; its LICENSE.md ships beside its DLLs, with the
+        # vendored copy as a fallback.
+        $sm86License = "$sm86Submodule\LICENSE.md"
+        if (-not (Test-Path -LiteralPath $sm86License)) {
+            $sm86License = "$root\Licenses\dlssg_for_sm86_LICENSE.md"
         }
-    }
+        if (-not (Test-Path -LiteralPath $sm86License)) {
+            throw "Ampere/Turing SM86/SM75 licence not staged: no LICENSE.md in $sm86Submodule and no vendored copy"
+        }
+        Copy-Item -LiteralPath $sm86License -Destination "$sm86DestDir\LICENSE.md"
+        $readme = "$sm86Submodule\README.md"
+        if (Test-Path -LiteralPath $readme) {
+            Copy-Item -LiteralPath $readme -Destination "$sm86DestDir\README.md"
+        }
+        $docs = "$sm86Submodule\docs"
+        if (Test-Path -LiteralPath $docs) {
+            Copy-Item -LiteralPath $docs -Destination "$sm86DestDir\docs" -Recurse -Force
+        }
 
-    Write-Host "RTX 20/30 (SM75/SM86) MFG: dlssg_sm86.dll, dlssg_sm86.ini, modular dlssg_sm86 folder (backend, kernels, runtime; sr/xefg excluded), 310.1 runtime (if present), documentation, and notices staged"
+        # Strict modular verification: backend, FG kernel pack and runtime are required.
+        $requiredModularFiles = @(
+            "$targetModularDir\backend\sm86_backend.dll",
+            "$targetModularDir\kernels\fg_kernels.dll",
+            "$targetModularDir\runtime\nvngx_dlssg.dll"
+        )
+        foreach ($req in $requiredModularFiles) {
+            if (-not (Test-Path -LiteralPath $req)) {
+                throw "Ampere/Turing SM86/SM75 modular binary not found: $req"
+            }
+        }
+        foreach ($ex in @('sr', 'xefg')) {
+            if (Test-Path -LiteralPath "$targetModularDir\$ex") {
+                throw "Ampere/Turing SM86/SM75 excluded component '$ex' unexpectedly present in staging: $targetModularDir\$ex"
+            }
+        }
+
+        Write-Host "RTX 20/30 (SM75/SM86) MFG: built from open-source external/dlssg_sm86; staged dlssg_sm86.dll, dlssg_sm86.ini, modular folder (backend, kernels, runtime; sr/xefg excluded), documentation, licence, and notices"
+    } finally {
+        Remove-Item -LiteralPath $sm86Work -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 if ($IncludeNVSmooth30) {

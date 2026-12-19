@@ -209,8 +209,8 @@ experimental and startup-only: change it, save settings, restart.
 Requirements:
 
 - The RTX 20/30 unlocker enabled (`MfgUnlock=true`, `MfgUnlocker=auto` or `turing-ampere`) with the mod DLL at
-  `OptiScaler\dlssg_sm86\dlssg_sm86.dll` (SilyNoMeta
-  dlssg_for_sm86 build, bundled factory 310.9.1 DLSS-G runtime).
+  `OptiScaler\dlssg_sm86\dlssg_sm86.dll` (open-source `dlssg_sm86` reconstruction build, bundled factory 310.9.16
+  DLSS-G runtime).
 - `[FrameGen] External=false`, `Enabled=true` and `FGOutput=dlssg`. The FG Nvngx replacement is
   forced to `None` in this mode; any replacement masquerades as `nvngx_dlssg.dll` itself and
   defeats the mod's substitution.
