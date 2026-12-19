@@ -2,6 +2,7 @@
 #include "NrPassBorrow.h"
 #include "NrPassBorrowTest.h"
 #include "NrPassBorrowTables.h"
+#include "NrPassBorrowAliases.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -273,15 +274,18 @@ void HashRuntime(std::shared_ptr<RuntimeCheck> check)
     catch (...)
     {
     }
-    for (const auto& audited : Tb::kAudited)
-        if (hashed && !std::strcmp(hex, audited.sha256))
-        {
-            check->runtime = audited.runtime;
-            check->name = audited.name;
-            check->state.store(GateState::Audited, std::memory_order_release);
-            Log(0, std::string("runtime ") + audited.name + " is audited for pass borrowing");
-            return;
-        }
+    // Upstream's audited hashes, then the fork's aliases (NrPassBorrowAliases.h): same kernels, still matched per
+    // launch.
+    if (const auto match = Aliases::Find(hashed ? hex : nullptr); match.name)
+    {
+        check->runtime = match.runtime;
+        check->name = match.name;
+        check->state.store(GateState::Audited, std::memory_order_release);
+        Log(0, match.alias ? std::string("runtime ") + match.name + " build " + hex +
+                                 " accepted for pass borrowing (same kernels as the audited build, checked per launch)"
+                           : std::string("runtime ") + match.name + " is audited for pass borrowing");
+        return;
+    }
     check->state.store(GateState::NotAudited, std::memory_order_release);
     Log(1, hashed ? std::string("runtime not audited for pass borrowing, SHA-256 ") + hex
                   : std::string("cannot hash the NR runtime; pass borrowing is off"));

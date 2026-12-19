@@ -67,6 +67,7 @@ matched by exact SHA-256:
 |---|---|---|
 | 310.8 | `e16bcf15…` | Model A, Default layout |
 | 310.9.16 | `2bc19bc0…` | Models A and B, Default and Cinematic layouts |
+| 310.9.16, fork alias | `cdfa6c1e…` | Same as `2bc19bc0…` (see "First result" below) |
 
 Files found on the maintainer's machine on 2026-12-18:
 - `OptiScaler/streamline/nvngx_dlssnr.dll` beside Metro 2033 Redux and Red Dead Redemption 2 (310.9.16, `2bc19bc0…`):
@@ -215,4 +216,9 @@ Environment: CachyOS, kernel 7.3.9-1-cachyos-eac, NVIDIA GeForce RTX 3080 Ti Lap
    - At run time the template is matched launch by launch (kernel id and parameter size) against upstream's tables. The
      hash is a second gate on top of that.
    - Restore the game-root `nvngx_dlssnr.dll` after this test: the game's own NR loads it too.
+3. **Follow-up (Task 10, the user's choice):** `cdfa6c1e…` is accepted as a 310.9.16 alias
+   (`NrPassBorrowAliases.h`, fork-owned; the generated `NrPassBorrowTables.h` is untouched). Every launch is still
+   matched against the audited tables before anything is skipped, so a build whose kernels differ runs unchanged. The log
+   reads `runtime 310.9.16 build cdfa6c1e… accepted for pass borrowing (...)`. Test: `tests/nr_pass_borrow_alias_unit.cpp`.
+   The in-game check above now runs with the game-root runtime; the `2bc19bc0…` copy is not needed.
 
