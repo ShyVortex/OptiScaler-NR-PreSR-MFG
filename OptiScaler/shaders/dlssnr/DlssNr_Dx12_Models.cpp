@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "DlssNr_Dx12_State.h"
 #include <dlssnr/DlssNr_DriverGate.h>
+#include <dlssnr/NrPassBorrow.h>
 
 bool DlssNr_Dx12::State::PrepareRunModels(ID3D12GraphicsCommandList* cmdList, ID3D12Device* device,
                                           const DlssNrFrameInfo& frame, const D3D12_RESOURCE_DESC& desc,
@@ -178,6 +179,7 @@ bool DlssNr_Dx12::State::PrepareRunModels(ID3D12GraphicsCommandList* cmdList, ID
         if (nr.passCreateFailed[pass])
             break;
         bool ready = false;
+        const bool hadFeature = nr.models[pass].HasFeature();
         const auto prepared = nr.models[pass].Prepare(cmdList, device, workWidth, workHeight, PassSettings(cfg, pass),
                                                       frame.SubmissionEpoch, &ready);
         if (prepared != NVSDK_NGX_Result_Success)
@@ -223,6 +225,8 @@ bool DlssNr_Dx12::State::PrepareRunModels(ID3D12GraphicsCommandList* cmdList, ID
             return false;
         }
         nr.builtSettings[pass] = PassSettings(cfg, pass);
+        if (!hadFeature && nr.models[pass].HasFeature())
+            NrPassBorrow::Reset(); // A new feature has new kernels and tensors; record the template again.
         if (!ready)
             return false;
     }

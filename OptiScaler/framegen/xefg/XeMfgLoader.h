@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <SysUtils.h>
+#include "XeMfgSessionPolicy.h"
 #include "XeMfgUiPolicy.h"
 #include <string>
 
@@ -37,6 +38,8 @@ enum class Failure
 
 Status LastStatus();
 bool EnabledForSession();
+// Why XeMFG is not running this session (None while EnabledForSession() is true); for the log and the menu only.
+XeMfgSessionPolicy::OffReason SessionOffReason();
 bool IsSourceOptiScaler();
 inline bool SrEnabledForSession() { return EnabledForSession() && IsSourceOptiScaler(); }
 inline bool AnyEnabledForSession() { return EnabledForSession(); }

@@ -1,0 +1,41 @@
+# DLSS-NR pass borrowing smoke test (upstream wilsjo2 4016cd4b; fork port step 5).
+# Builds OptiScaler/dlssnr/NrPassBorrow.cpp with MSVC /W4 /WX and runs tests/nr_pass_borrow_smoke.cpp:
+# fake NvAPI originals, kernel sequences synthesised from NrPassBorrowTables.h, and the real D3D12 handoff copy on WARP.
+# No NR runtime, NGX or GPU is needed. The module needs Windows headers, so it cannot run with the g++ unit tests.
+
+name: NR pass borrow smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'OptiScaler/dlssnr/NrPassBorrow*'
+      - 'tests/nr_pass_borrow_smoke.cpp'
+      - 'tests/run_nr_pass_borrow_smoke.ps1'
+      - '.github/workflows/nr_pass_borrow_smoke.yml'
+  push:
+    branches: [ "main", "merge-upstream" ]
+    paths:
+      - 'OptiScaler/dlssnr/NrPassBorrow*'
+      - 'tests/nr_pass_borrow_smoke.cpp'
+      - 'tests/run_nr_pass_borrow_smoke.ps1'
+      - '.github/workflows/nr_pass_borrow_smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v6
+
+    # Only the NvAPI headers are needed (CuModule types); the rest of the submodules are not.
+    - name: Fetch the NvAPI submodule
+      shell: pwsh
+      run: git submodule update --init --depth 1 external/nvapi
+
+    - name: Build and run the smoke test
+      shell: pwsh
+      run: ./tests/run_nr_pass_borrow_smoke.ps1

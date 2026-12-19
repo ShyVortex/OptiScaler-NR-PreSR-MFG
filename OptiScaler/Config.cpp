@@ -726,6 +726,10 @@ bool Config::Reload(std::filesystem::path iniPath)
                 pass.skin.set_from_config(readFloat("DlssNr", std::format("Pass{}SkinStructure", i + 2).c_str()));
                 pass.autoMask.set_from_config(readBool("DlssNr", std::format("Pass{}AutoMask", i + 2).c_str()));
                 pass.reapply.set_from_config(readBool("DlssNr", std::format("Pass{}Reapply", i + 2).c_str()));
+                pass.borrowTransformer.set_from_config(
+                    readBool("DlssNr", std::format("Pass{}BorrowTransformer", i + 2).c_str()));
+                pass.borrowBelow.set_from_config(readBool("DlssNr", std::format("Pass{}BorrowBelow", i + 2).c_str()));
+                pass.borrowLevel.set_from_config(readUInt("DlssNr", std::format("Pass{}BorrowLevel", i + 2).c_str()));
                 pass.workingScale.set_from_config(
                     readFloat("DlssNr", std::format("Pass{}WorkingScale", i + 2).c_str()));
                 pass.scalingDownscaler.set_from_config(
@@ -1833,6 +1837,12 @@ bool Config::SaveIni(std::filesystem::path destination)
                          GetBoolValue(pass.autoMask.value_for_config()).c_str());
             ini.SetValue("DlssNr", std::format("Pass{}Reapply", i + 2).c_str(),
                          GetBoolValue(pass.reapply.value_for_config()).c_str());
+            ini.SetValue("DlssNr", std::format("Pass{}BorrowTransformer", i + 2).c_str(),
+                         GetBoolValue(pass.borrowTransformer.value_for_config()).c_str());
+            ini.SetValue("DlssNr", std::format("Pass{}BorrowBelow", i + 2).c_str(),
+                         GetBoolValue(pass.borrowBelow.value_for_config()).c_str());
+            ini.SetValue("DlssNr", std::format("Pass{}BorrowLevel", i + 2).c_str(),
+                         GetIntValue(pass.borrowLevel.value_for_config()).c_str());
             ini.SetValue("DlssNr", std::format("Pass{}WorkingScale", i + 2).c_str(),
                          GetFloatValue(pass.workingScale.value_for_config()).c_str());
             ini.SetValue("DlssNr", std::format("Pass{}ScalingDownscaler", i + 2).c_str(),

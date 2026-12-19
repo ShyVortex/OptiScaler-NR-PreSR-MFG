@@ -37,7 +37,7 @@
 //     clamps only before a model pass with the slot chosen by the answer image, and logs the re-applied count.
 // 11. Menu: passes 2+ get a "Re-apply previous change" checkbox writing Pass{N}Reapply, a "Re-apply gain" slider
 //     (0..2, Reset to 0.81) shown only while it is ticked, and the pass's model controls disabled while it re-applies.
-//     Pass 1 has no checkbox. Upstream's borrow controls are not ported.
+//     Pass 1 has no checkbox. Pass borrowing (step 5) has its own node, never inside the re-apply block.
 
 static int g_failures = 0;
 
@@ -302,7 +302,9 @@ static void Test11_Menu()
     CHECK(shown < slider && slider < disable && disable < combo && combo < tuning && tuning < enable);
     CHECK(enable != std::string::npos);
     CHECK(menu.find("Re-apply previous change") > other); // never in the pass 1 branch
-    CHECK(menu.find("Borrow") == std::string::npos);
+    // Pass borrowing (step 5) has its own node, never inside the re-apply block.
+    CHECK(menu.substr(box, enable - box).find("Borrow") == std::string::npos);
+    CHECK(menu.find("static void RenderPassBorrow(") != std::string::npos);
     std::printf("Test 11 done\n");
 }
 
