@@ -76,3 +76,40 @@ Missing from `OptiScaler.log`:
   - a CuModule bridge line;
   - generated frames.
 - Regression: XeMFG `Source=Game` in a game that loads nvapi itself (unchanged path).
+
+## 7. Test Results (0.10.17-pre1, `e7648924`, Metro 2033 Redux on Linux, 2026-12-20)
+
+### 7.1 Internal mode: the fix works, DLSS-G still does not run
+
+Run at 10:21, same INI as section 1, with the DLSS-setting toggle. What the fix changed:
+
+- `AttachNvApiBeforeOwnStreamline … NVAPI was not hooked yet, attaching before slInit`, then `NvAPI_QueryInterface found, hooking!`.
+- `Spoofed GPU arch to Ada (0x190)` for `sl.interposer.dll`, `sl.common.dll` and `_nvngx.dll`. `getSystemCaps` now reads `architecture 0x190`, and "Disabling DLSS-G since it is not supported" is gone.
+- `NvApiCuModuleBridge: providing Linux/vkd3d-proton D3D12 CuModule bridge (target sm_86)`.
+- The Streamline session starts (no bind error 31, no `failed: 24`), and `DLSSG_Dx12::CreateSwapchain` succeeds (`Max supported interpolations: 1`; Streamline warns `multi-frame support not found (0xbad00010)`).
+
+The next blocker comes before frame generation:
+
+- After the toggle, the game's DLSS Super Resolution create fails. The mod log shows `fg_gate_create_feature feature_id 1 status 0xbad0000b` ("unable to initialize feature") at 10:22:22 and 10:22:24, with caller `metro.exe`.
+- OptiScaler gets no upscaler, so with `FGInput=upscaler` the DLSS-G feature stays inactive (`FG feature exists but is inactive/paused`), and the menu keeps showing "Waiting for a compatible upscaler input".
+
+This SR failure is not caused by the fix:
+
+| Run | NVAPI hooked | Feature 1 create |
+|---|---|---|
+| 09:31 (PR 62 build) | no | `0xbad0000b` |
+| 09:39 (PR 62 build) | no | `0xbad0000b` |
+| 10:21 (this fix) | yes | `0xbad0000b` |
+
+DLSS SR creates normally without the mod loaded: `nvngx_dlss_310_9_16.log` from 2026-12-19 shows `EvaluateDltss`.
+
+Open, two suspects:
+
+1. The mod detours `_nvngx.dll`'s `NVSDK_NGX_D3D12_CreateFeature` and routes feature 1 to its own super resolution path ("1 -> super resolution"), with SR mode Off.
+2. `nvngx_dlss.dll` / `nvngx_dlssd.dll` load inside OptiScaler's own Streamline start, while load checks are off.
+
+The next run separates them: same INI with `[DLSSG] MfgUnlock=false` (mod not loaded, OptiScaler's own Streamline still started).
+
+### 7.2 XeMFG regression check
+
+Run at 10:28, `[XeMFG] UnlockMFG=true`, `Source=OptiScaler`. The maintainer confirmed that XeMFG works as before (unlock up to 6X, 3 pacing detours verified). OptiScaler's own Streamline is not started there, so the new attach does not run; NVAPI is hooked through the usual path.
