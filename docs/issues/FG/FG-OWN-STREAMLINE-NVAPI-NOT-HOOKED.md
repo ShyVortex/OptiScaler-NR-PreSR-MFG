@@ -177,3 +177,8 @@ Run at 10:28, `[XeMFG] UnlockMFG=true`, `Source=OptiScaler`. The maintainer conf
 - The remaining blocker is separate and predates this branch: with the mod loaded and OptiScaler's own Streamline NGX session in the same process, the NGX core refuses feature 1 and feature 11 with `0xbad0000b`. The spoof is not required for it (09:31 failed at `0x170`). Earlier runs never got this far because NVAPI was unhooked.
 - Internal mode (`AmpereMfgMode=Internal`, from [PR #62](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/pull/62)'s author) is experimental and has no confirmed in-game run on Linux.
 - Next: an Internal-mode run on Windows (The Last of Us Part II) tells whether the conflict is Linux-only. It gets its own issue document and plan; a first candidate is serialising the two NGX inits.
+
+## 9. Windows Regression Check (build 50608658562, `396e7ff3`, Lost Soul Aside, 2026-12-20)
+
+- XeMFG `Source=Game`, 3X and 4X: works as before. That path never starts OptiScaler's own Streamline session (`FGOutput=xefg`), so none of this branch's code runs there.
+- Found in the same run, not caused by this branch: an OptiScaler FPS cap of 120 at 4X gives about 108 FPS, while RTSS holds 120. The XeFG pacing stats show a base cycle of 36–38 ms, which is the pure render time (10.5–14 ms) plus three 8.33 ms spacing waits on the game's thread. This is the limit documented in `FG-FPS-LIMIT-XEMFG-PACING-AND-SYNC.md`: even spacing under a cap needs the pure render time ≤ 1 / limit. The November runs met it (about 8 ms); this scene does not. It is left for a separate investigation.
