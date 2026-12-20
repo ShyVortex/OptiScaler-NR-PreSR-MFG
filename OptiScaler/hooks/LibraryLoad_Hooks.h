@@ -13,6 +13,9 @@ class LibraryLoadHooks
     static std::optional<NTSTATUS> FreeLibrary(PVOID library);
 
     static HMODULE LoadNvApi();
+    // Before OptiScaler's own slInit: hook NVAPI through LoadNvApi() when it is not hooked yet (NVIDIA only).
+    // StreamlineNvApiPolicy.h; FG-OWN-STREAMLINE-NVAPI-NOT-HOOKED.md.
+    static void AttachNvApiBeforeOwnStreamline();
     // static HMODULE LoadFfxapiVk(std::wstring originalPath);
     // static HMODULE LoadFfxapiDx12(std::wstring originalPath);
     // static HMODULE LoadLibxessDx11(std::wstring originalPath);

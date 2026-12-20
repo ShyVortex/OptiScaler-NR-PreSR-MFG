@@ -9,6 +9,7 @@
 #include <proxies/KernelBase_Proxy.h>
 #include <proxies/StreamlineSessionPolicy.h>
 #include <hooks/Streamline_Hooks.h>
+#include <hooks/LibraryLoad_Hooks.h>
 
 #include <mutex>
 
@@ -360,6 +361,11 @@ class StreamlineProxy
         if (State::Instance().ampereMfgInternalActive)
             AmpereMfgLoader::TrySetup();
 
+        // slInit below runs with load checks off, so an nvapi64.dll it loads is never hooked. Without the hook there
+        // is no caller-scoped arch spoof, Linux CuModule bridge or Reflex hook for this session
+        // (FG-OWN-STREAMLINE-NVAPI-NOT-HOOKED.md).
+        LibraryLoadHooks::AttachNvApiBeforeOwnStreamline();
+
         if (!StreamlineProxy::LoadStreamline())
             return false;
 
@@ -501,6 +507,9 @@ class StreamlineProxy
 
         if (State::Instance().ampereMfgInternalActive)
             AmpereMfgLoader::TrySetup();
+
+        // Same as InitWithD3D12: hook NVAPI before slInit loads it with checks off.
+        LibraryLoadHooks::AttachNvApiBeforeOwnStreamline();
 
         if (!StreamlineProxy::LoadStreamline())
             return false;
