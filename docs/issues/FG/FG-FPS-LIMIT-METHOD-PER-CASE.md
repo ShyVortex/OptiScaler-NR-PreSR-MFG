@@ -97,4 +97,63 @@ with its own in-game check against RTSS or MangoHud in the same scene.
 
 ## 7. Verification
 
-Pending.
+### 7.1 Task 2 diagnostic runs (build `dcd0838`, `[Framerate] LimiterDiagnostics=true`)
+
+**Run C1: Metro 2033 Redux, Linux, XeMFG `Source=OptiScaler` 4X (`Dx11wDx12` bridge).**
+
+- Every frame makes two `vkQueuePresentKHR` calls: the bridge's hidden DXVK D3D11 present (base rate) and the visible
+  vkd3d-proton D3D12 present. MangoHud counts both against one shared timer, so a MangoHud 120 cap gave 60 fps without
+  FG, and 24 base / 96 output at 4X (five presents per base frame).
+- XeFG's generated frames come from XeFG's own thread, below OptiScaler's wrapper; the lower `Present` is in `dxgi.dll`.
+- Design consequence: an OptiScaler Linux limiter must count only the visible swapchain, never every
+  `vkQueuePresentKHR`.
+
+**Run C2: The Last of Us Part II, Linux (Wine 11.0, Proton-CachyOS), XeMFG `Source=Game` 4X.**
+
+| State | Game presents (real frames) | Output presents |
+|---|---|---|
+| XeMFG 4X | 25–34/s | 125–130/s |
+| XeMFG off | 111–131/s | 111–131/s |
+
+- XeFGPacing measured 7.4 ms pure render and a step under 2 ms, so its own waits do not explain the 30 fps base.
+  Output stays at about 128/s either way (panel: 165 Hz), consistent with the GPU being saturated by XeFG's generated
+  frames under vkd3d-proton. Not a limiter question; tracked separately. No limiter comparison was possible here.
+- Separate finding: switching the game to its own FSR FG while XeMFG owns the swapchain led to Streamline exceptions
+  on the present thread every 2 s and a crash ("FG swapchain already created for the same output window!"). With
+  External mode the game's FSR FG ran normally (run C3).
+- Separate finding: with `Source=Game` the game is offered 6X whatever `MaxInterpolatedFrames` says, because
+  `TryApply` opens the provider to 5 (`ff631e1d`, needed) and `hkslDLSSGGetState` reports that same value.
+
+**Run C3: The Last of Us Part II, Linux, External mode, RTX 20/30 unlocker (sdli1995 0.4.3), Streamline 2.7.2.**
+
+| Time | State | Output presents | `vkQueuePresentKHR` gap min / max |
+|---|---|---|---|
+| 18:54:30–18:55:00 | game FSR FG | 100–144/s | 1–3 / 11–48 ms |
+| 18:55:05–18:55:18 | loading | 25–80/s | 6–7 / 32–109 ms |
+| 18:55:28–18:55:48 | DLSS MFG, no cap | ~202/s | 0.3–0.4 / 15–17 ms |
+| 18:55:58–18:56:08 | DLSS MFG, 120 cap | 120.0/s exactly | 1–3 / 13–16 ms |
+
+- All output frames, generated ones included, pass through OptiScaler's wrapper `Present`, the `dxgi.dll` `Present`
+  and one `vkQueuePresentKHR` thread: Streamline presents them through the swapchain below its proxy. A per-present
+  wait at any of these levels limits the output rate.
+- Streamline hands frames to `dxgi` in close pairs (wrapper minimum gap 0.1 ms); vkd3d-proton spreads them to at least
+  about 1–3 ms.
+- The game called `NvAPI_D3D_SetSleepMode` once (`bLowLatencyMode` true, `minimumIntervalUs` 0) and never set a Reflex
+  limit itself, so an injected interval has no game value to merge with.
+
+**Run C4: same setup as C3, MangoHud `fps_limit_method=early`.**
+
+| Time | State | Output presents | `vkQueuePresentKHR` gap min / max |
+|---|---|---|---|
+| 19:01:04–19:01:49 | DLSS MFG, no cap | 202–206/s | 0.3–0.44 / 14–23 ms |
+| 19:01:59–19:02:34 | DLSS MFG, 120 cap (`early`) | 119–120/s | 0.41–0.57 / 17–24 ms |
+
+- Both methods hold the 120 average exactly.
+- `late` (C3) spread the frames better at the Vulkan present: minimum gap 1–3 ms, maximum 13–16 ms. With `early`,
+  frames still reach `vkQueuePresentKHR` about 0.4 ms apart (Streamline's pairs are not split) and the maximum gap is
+  larger (17–24 ms).
+- The maintainer confirmed that `late` also felt smoother than `early` in game.
+- Design consequence: a MangoHud-style OptiScaler wait defaults to `late`; `early` stays an option.
+
+Pending: run A (Windows External + RTSS Reflex mode), run B (Lost Soul Aside XeMFG: no cap / OptiScaler 120 / RTSS
+async 120), and how the C3 120 cap felt.
