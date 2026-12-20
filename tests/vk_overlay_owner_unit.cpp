@@ -17,10 +17,12 @@
 // 3. Foreign device, larger -> take over.
 // 4. Foreign device, equal -> take over.
 // 5. Foreign device, smaller, owner presenting -> ignore.
-// 6. Foreign device, smaller, owner stale -> take over (owner release, like MenuWindowOwnerPolicy).
+// 6. Foreign device, smaller visible swapchain, owner stale -> take over (owner release).
 // 7. Foreign device, equal, owner stale -> take over.
 // 8. Same device, smaller, owner stale -> take over.
 // 9. No objects, stale flag unset -> take over.
+// 10. Foreign hidden 1x1 swapchain, owner stale -> ignore (DXVK's hidden real11 swapchain is recreated every
+//     present; letting it take over during a loading stall makes the menu/FPS overlay draw invisibly forever).
 
 using namespace MenuOverlayVkPolicy;
 
@@ -44,6 +46,7 @@ static void Check(bool condition, const char* name)
 int main()
 {
     constexpr std::uint64_t kFullHd = 1920ull * 1080ull;
+    constexpr std::uint64_t k720p = 1280ull * 720ull;
     constexpr std::uint64_t kOnePixel = 1ull;
 
     Check(ShouldTakeOver(false, false, kOnePixel, kFullHd), "no objects -> take over");
@@ -53,11 +56,12 @@ int main()
     Check(!ShouldTakeOver(true, false, kOnePixel, kFullHd), "foreign smaller, owner presenting -> ignore");
 
     // Owner release: a foreign swapchain may take over once the owner has not presented for about a second.
-    Check(ShouldTakeOver(true, false, kOnePixel, kFullHd, true), "foreign smaller, owner stale -> take over");
+    Check(ShouldTakeOver(true, false, k720p, kFullHd, true), "foreign smaller, owner stale -> take over");
     Check(ShouldTakeOver(true, false, kFullHd, kFullHd, true), "foreign equal, owner stale -> take over");
     Check(ShouldTakeOver(true, true, kOnePixel, kFullHd, true), "same device smaller, owner stale -> take over");
     Check(!ShouldTakeOver(true, false, kOnePixel, kFullHd, false), "foreign smaller, explicit not stale -> ignore");
     Check(ShouldTakeOver(false, false, kOnePixel, kFullHd, false), "no objects, not stale -> take over");
+    Check(!ShouldTakeOver(true, false, kOnePixel, kFullHd, true), "foreign hidden 1x1, owner stale -> ignore");
 
     std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

@@ -19,6 +19,11 @@
 
 #pragma comment(lib, "Version.lib")
 
+namespace AmpereMfgLoader
+{
+void TrySetup();
+}
+
 class StreamlineProxy
 {
   public:
@@ -349,6 +354,12 @@ class StreamlineProxy
         if (_isD3D12Inited)
             return true;
 
+        // Ampere MFG internal mode: the sideloaded dlssg_sm86 mod must install its LdrLoadDll hook and own the
+        // first nvngx_dlssg.dll load before slInit evaluates feature 11. The getGpuInfo worker can run late (or
+        // stall in D3D12 capability probing), so load it synchronously here. TrySetup is idempotent and self-gating.
+        if (State::Instance().ampereMfgInternalActive)
+            AmpereMfgLoader::TrySetup();
+
         if (!StreamlineProxy::LoadStreamline())
             return false;
 
@@ -488,6 +499,9 @@ class StreamlineProxy
         if (_isD3D11Inited)
             return true;
 
+        if (State::Instance().ampereMfgInternalActive)
+            AmpereMfgLoader::TrySetup();
+
         if (!StreamlineProxy::LoadStreamline())
             return false;
 
@@ -618,6 +632,16 @@ class StreamlineProxy
 
     inline static void slLogCallback(sl::LogType type, const char* msg)
     {
+        if (type == sl::LogType::eError && State::Instance().isRunningOnLinux &&
+            (std::strstr(msg, "RSYNC: setDynamicMFGParams failed") != nullptr ||
+             std::strstr(msg, "RSYNC: setReflexTiming failed") != nullptr))
+        {
+            static std::atomic<uint32_t> s_linuxRsyncErrors { 0 };
+            const uint32_t count = s_linuxRsyncErrors.fetch_add(1, std::memory_order_relaxed);
+            if (count >= 5)
+                return;
+        }
+
         size_t len = std::strlen(msg) - 1;
 
         switch (type)

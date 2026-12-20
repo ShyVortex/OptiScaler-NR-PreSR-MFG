@@ -66,6 +66,7 @@ enum class GameQuirk : uint64_t
     CreateSLOnThe2ndDevice,
     Kcd2DlssgHdr10,
     Kcd2NrBeforeFg,
+    AssettoCorsaPolledMenuInput,
     // Don't forget to add the new entry to printQuirks
     _
 };
@@ -91,6 +92,12 @@ struct QuirkEntry
 
 // exeName has to be lowercase
 static const QuirkEntry quirkTable[] = {
+
+    // Assetto Corsa / CSP derives legacy mouse-button and menu-key messages by polling GetAsyncKeyState /
+    // GetKeyState / GetKeyboardState. Keep those keys visible while the overlay is open so OptiInput receives the
+    // synthetic messages (FG-MENU-INPUT-ASSETTO-CORSA-MOUSE-CLICK.md). The configured menu shortcut replaces the
+    // hard-coded Insert key.
+    QUIRK_ENTRY("acs.exe", GameQuirk::AssettoCorsaPolledMenuInput),
 
     // Native DLSSG requires HDR10; the game's HDR toggle otherwise restores scRGB.
     QUIRK_ENTRY("kingdomcome.exe", GameQuirk::Kcd2DlssgHdr10, GameQuirk::Kcd2NrBeforeFg),

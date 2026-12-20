@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "menu_overlay_base.h"
 #include "menu_overlay_dx.h"
+#include "MenuOverlayBackendPolicy.h"
 #include "MenuWindowOwnerPolicy.h"
 
 #include <mutex>
@@ -8,6 +9,7 @@
 #include <Util.h>
 #include <Logger.h>
 #include <Config.h>
+#include <misc/IdentifyGpu.h>
 
 #include <imgui/imgui_impl_dx11.h>
 #include <imgui/imgui_impl_dx12.h>
@@ -573,6 +575,13 @@ void MenuOverlayDx::Present(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT 
         MenuOverlayBase::Present();
         return;
     }
+
+    // On Proton/DXVK and vkd3d-proton the Vulkan overlay draws the menu through the present hook and owns the
+    // process-wide ImGui renderer backend. Initializing DX11/DX12 here as well replaces io.BackendRendererUserData
+    // and crashes the next DX12 present in ImGui_ImplDX12_CreateDeviceObjects (Assetto Corsa Dx11wDx12 fallback).
+    if (MenuOverlayBackendPolicy::UseVulkanOverlay(IdentifyGpu::getPrimaryGpu().usesDxvk,
+                                                   State::Instance().menuOverlayIsVulkan))
+        return;
 
     if (!ClaimMenuWindow(hWnd))
         return;
