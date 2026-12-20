@@ -142,3 +142,38 @@ Run at 10:28, `[XeMFG] UnlockMFG=true`, `Source=OptiScaler`. The maintainer conf
   - the other `DisableChecks` callers keep the process-wide skip.
 - **Risk:** if Streamline loads modules on a worker thread during `slInit`, those loads now go through OptiScaler's checks. The test run must show that the own session still starts (`NGX loaded`, DLSS-G swapchain created).
 - Test: `tests/streamline_thread_skip_checks_unit.cpp`.
+
+### 8.3 Test results (build 50608658562, `396e7ff3`, Metro 2033 Redux on Linux, 2026-12-20)
+
+**10:45, `[DLSSG] MfgUnlock=false`, Internal-mode INI otherwise:**
+
+- `nvngx call: … returning this dll!` is back: OptiScaler is the game's NGX again, and it catches the DLSS SR `CreateFeature`.
+- `DLSSFeatureDx12::InitDLSS` still gets `BAD0000B` and falls back to FSR 2.1.2. Here the cause is a different, older behaviour: without the unlocker, Streamline refuses DLSS-G on Ampere, the own session fails, and `ShutdownD3D12` → `slShutdown` → `sl.common` "Shutting down NGX" (10:46:06) shuts down the process-wide NGX, the game's DLSS included. That is expected for this configuration and is not changed on this branch.
+
+**10:49, `[DLSSG] MfgUnlock=true`, Internal mode:**
+
+- NVAPI attach, Ada spoof (`getSystemCaps … architecture 0x190`), CuModule bridge, `NGX loaded`, DLSS-G swapchain: all as in section 7.1. The dark picture / blur and "Waiting for a compatible upscaler input" are gone.
+- From 10:50:13 OptiScaler activates DLSS-G and dispatches every frame (`DLSSG_Dx12::Dispatch Result: Ok`, about 1600 times). The earlier `FG feature exists but is inactive/paused` lines all come before that.
+- Frames are still not generated, because the NGX core refuses both features:
+  - DLSS SR: `InitDLSS _CreateFeature result: BAD0000B`, FSR 2.1.2 fallback; mod log `fg_gate_create_feature feature_id 1 status 0xbad0000b`;
+  - DLSS-G: `[sl.dlss_g] NGX create feature failed 0xbad0000b`, 324 times; mod log `feature_id 11 status 0xbad0000b`.
+- The NGX diagnostics show two NGX sessions starting at the same time on `_nvngx.dll`: the game's (thread 360, through OptiScaler, 10:49:46–10:49:50) and OptiScaler's own Streamline (thread 416). Both see `GPU architecture : 0x190`.
+
+**Run C (10:56), same build and INI, `[DLSSG] AmpereMfgMode=External`:**
+
+- OptiScaler's own Streamline does not start; the mod is loaded. One NGX session; the core sees the real `0x170` (no spoof line).
+- DLSS SR: `InitDLSS _CreateFeature result: NVSDK_NGX_Result_Success`; mod log `feature_id 1 status 0x1 succeeded true` (twice).
+- The mod's older Metro sessions (0.4.1, October–December) also show no feature 1 failure.
+
+**Conclusion:**
+
+| Run | Own Streamline session | Arch the core sees | Feature 1 |
+|---|---|---|---|
+| 09:31 / 09:39 (NVAPI unhooked) | yes | `0x170` | `0xbad0000b` |
+| 10:21 / 10:49 (this branch) | yes | `0x190` | `0xbad0000b` |
+| Run C (External) | no | `0x170` | success |
+
+- Both changes on this branch work as intended: NVAPI is hooked before the own `slInit` (section 5), and OptiScaler becomes the game's NGX again (section 8.2).
+- The remaining blocker is separate and predates this branch: with the mod loaded and OptiScaler's own Streamline NGX session in the same process, the NGX core refuses feature 1 and feature 11 with `0xbad0000b`. The spoof is not required for it (09:31 failed at `0x170`). Earlier runs never got this far because NVAPI was unhooked.
+- Internal mode (`AmpereMfgMode=Internal`, from [PR #62](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/pull/62)'s author) is experimental and has no confirmed in-game run on Linux.
+- Next: an Internal-mode run on Windows (The Last of Us Part II) tells whether the conflict is Linux-only. It gets its own issue document and plan; a first candidate is serialising the two NGX inits.
