@@ -113,3 +113,32 @@ The next run separates them: same INI with `[DLSSG] MfgUnlock=false` (mod not lo
 ### 7.2 XeMFG regression check
 
 Run at 10:28, `[XeMFG] UnlockMFG=true`, `Source=OptiScaler`. The maintainer confirmed that XeMFG works as before (unlock up to 6X, 3 pacing detours verified). OptiScaler's own Streamline is not started there, so the new attach does not run; NVAPI is hooked through the usual path.
+
+## 8. Second Cause: The Load-Check Skip Covers Every Thread
+
+### 8.1 Evidence (isolation run at 10:30, `[DLSSG] MfgUnlock=false`, otherwise the Internal-mode INI)
+
+- **The mod is not the cause.** With the mod not loaded, Metro's DLSS SR does not fail: it is never created. No NGX create appears after the toggle, and `nvngx_dlss_310_9_16.log` was last written during the XeMFG run.
+- **The common factor is OptiScaler's own Streamline start** (`FGOutput=dlssg`):
+  - with the mod, the game's create fails with `0xbad0000b`;
+  - without it, there is no create at all;
+  - with XeMFG (no own Streamline), DLSS SR works.
+- **The skip window.** `StreamlineProxy::LoadStreamline` and `InitWithD3D12` call `State::DisableChecks(owner)` (skip every load check) when FG Nvngx Replacement is `None`. That sets one flag for the whole process, and the own `slInit` takes about 6 s (10:30:43–10:30:49).
+- **Game loads inside that window:**
+  - Metro's own thread created its D3D11 device at 10:30:43.70: `Skip checks for: dxgi.dll`, `d3d11.dll`, `d3dcompiler_43.dll`, `hkD3D11CreateDevice Caller: metro.exe`;
+  - the NGX probes for `Metro 2033 Redux\nvngx.dll` (10:30:43.89 and 10:30:45.64, then `_nvngx.dll`) are skipped too. Streamline's own NGX start only begins at 10:30:49.85 (`At least one plugin requires NGX`).
+- **Why that matters.** Normally OptiScaler answers that probe with itself (`nvngx call: … returning this dll!`), and that is how it becomes the game's NGX for DLSS inputs. That line never appears. The game gets the real NGX, OptiScaler never sees the DLSS SR create, and `FGInput=upscaler` gets nothing ("Waiting for a compatible upscaler input").
+- **Inference, not confirmed:** this may also be the cause of the known Metro behaviour where FG only starts after the DLSS setting is changed.
+- **Audit.** The skip comes from upstream `36f66e41` (cdozdil, "Added FGInput -> DLSSG -> Nukem"); the `State.h` history shows only upstream refactors (`18dd2874`, `98987d88`). Nobody has tried a per-thread scope before. Rule §9 fixed the same kind of bug the same way (`State::vulkanCreatingSC`, now `thread_local`).
+
+### 8.2 Change
+
+- **New thread-scoped skip in `State.h`:**
+  - `DisableChecksOnThisThread()` / `EnableChecksOnThisThread()` use a `thread_local` depth; calls nest and the depth never underflows;
+  - `SkipDllChecks()` is true while the depth is above 0, and `SkipDllName()` is empty then, so the thread skips every dll. All three readers (`Ntdll_Hooks.h` twice, `Kernel_Hooks.cpp`) go through those two functions, so they need no change.
+- **Callers:** `LoadStreamline` and `InitWithD3D12` use it for skip-all, decided once through `namedSkip`, with the matching Enable. `InitWithD3D11` has no skip.
+- **What stays as it was:**
+  - the named `"sl."` skip (FG Nvngx Replacement not `None`) stays process-wide;
+  - the other `DisableChecks` callers keep the process-wide skip.
+- **Risk:** if Streamline loads modules on a worker thread during `slInit`, those loads now go through OptiScaler's checks. The test run must show that the own session still starts (`NGX loaded`, DLSS-G swapchain created).
+- Test: `tests/streamline_thread_skip_checks_unit.cpp`.
