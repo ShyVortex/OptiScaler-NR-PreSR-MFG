@@ -593,6 +593,9 @@
     <ClInclude Include="proxies\StreamlineSessionPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="proxies\StreamlineNvApiPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="proxies\XeFGPreloadPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>

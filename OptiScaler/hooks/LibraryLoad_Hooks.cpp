@@ -8,6 +8,7 @@
 #include <DllNames.h>
 
 #include <proxies/Ntdll_Proxy.h>
+#include <proxies/StreamlineNvApiPolicy.h>
 #include <proxies/Kernel32_Proxy.h>
 #include <proxies/Dxgi_Proxy.h>
 #include <proxies/D3D12_Proxy.h>
@@ -771,6 +772,18 @@ HMODULE LibraryLoadHooks::LoadNvApi()
         NvApiHooks::Hook(nvapi);
 
     return nvapi;
+}
+
+void LibraryLoadHooks::AttachNvApiBeforeOwnStreamline()
+{
+    const bool vendorIsNvidia = IdentifyGpu::getPrimaryGpu().vendorId == VendorId::Nvidia;
+    const bool alreadyHooked = NvApiHooks::o_NvAPI_QueryInterface != nullptr;
+
+    if (!StreamlineNvApiPolicy::ShouldAttachNvApi(vendorIsNvidia, alreadyHooked))
+        return;
+
+    LOG_INFO("Streamline session: NVAPI was not hooked yet, attaching before slInit");
+    LoadNvApi();
 }
 
 HMODULE LibraryLoadHooks::LoadNvngxDlss(std::wstring originalPath)

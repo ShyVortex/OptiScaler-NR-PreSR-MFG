@@ -470,14 +470,30 @@ class State
         }
     };
 
-    static bool SkipDllChecks() { return _skipChecks; }
+    // Skips every LoadLibrary check, but only on the calling thread (FG-OWN-STREAMLINE-NVAPI-NOT-HOOKED.md section 8).
+    // OptiScaler's own Streamline needs the real modules while slInit runs, but the process-wide DisableChecks also
+    // skipped the game's loads on other threads during those seconds (Metro: its D3D11 device and its nvngx.dll probe,
+    // so OptiScaler never became the game's NGX). Calls nest; each Disable needs its Enable on the same thread.
+    static void DisableChecksOnThisThread() { ++_threadSkipDepth; }
+    static void EnableChecksOnThisThread()
+    {
+        if (_threadSkipDepth > 0)
+            --_threadSkipDepth;
+    }
+
+    static bool SkipDllChecks() { return _skipChecks || _threadSkipDepth > 0; }
     static std::string SkipDllName()
     {
+        // A thread-scoped skip covers every dll on its thread, even while another owner's named skip is active.
+        if (_threadSkipDepth > 0)
+            return "";
+
         return _skipOwner == 0 ? "" : (_skipDllName.contains(_skipOwner) ? _skipDllName[_skipOwner] : "");
     }
     static bool ServeOriginal() { return _serveOriginal; }
 
   private:
+    static inline thread_local int _threadSkipDepth = 0;
     inline static bool _skipChecks = false;
     inline static std::map<UINT, std::string> _skipDllName;
     inline static UINT _skipOwner = 0;

@@ -9,6 +9,7 @@
 #include <proxies/KernelBase_Proxy.h>
 #include <proxies/StreamlineSessionPolicy.h>
 #include <hooks/Streamline_Hooks.h>
+#include <hooks/LibraryLoad_Hooks.h>
 
 #include <mutex>
 
@@ -84,15 +85,14 @@ class StreamlineProxy
             return true;
 
         auto owner = State::GetOwner();
-        if (State::Instance().activeFgOutput == FGOutput::DLSSG &&
-            State::Instance().activeFgNvngx != FGNvngxReplacement::None)
-        {
+        // Skip-all only on this thread: a process-wide skip also caught the game's own loads on other threads while
+        // Streamline started (FG-OWN-STREAMLINE-NVAPI-NOT-HOOKED.md section 8). The named "sl." skip stays as it was.
+        const bool namedSkip = State::Instance().activeFgOutput == FGOutput::DLSSG &&
+                               State::Instance().activeFgNvngx != FGNvngxReplacement::None;
+        if (namedSkip)
             State::DisableChecks(owner, "sl.");
-        }
         else
-        {
-            State::DisableChecks(owner);
-        }
+            State::DisableChecksOnThisThread();
 
         std::filesystem::path localSlPath(Config::Instance()->MainDllPath.value());
         localSlPath = localSlPath / L"streamline"; // Hardcoded streamline folder
@@ -101,7 +101,10 @@ class StreamlineProxy
         LOG_INFO(L"Trying to load sl.interposer.dll from dll path: {}", slInterposerPath.wstring());
         _dll = NtdllProxy::LoadLibraryExW_Ldr(slInterposerPath.c_str(), NULL, NULL);
 
-        State::EnableChecks(owner);
+        if (namedSkip)
+            State::EnableChecks(owner);
+        else
+            State::EnableChecksOnThisThread();
 
         if (_dll != nullptr)
         {
@@ -360,6 +363,11 @@ class StreamlineProxy
         if (State::Instance().ampereMfgInternalActive)
             AmpereMfgLoader::TrySetup();
 
+        // slInit below runs with load checks off, so an nvapi64.dll it loads is never hooked. Without the hook there
+        // is no caller-scoped arch spoof, Linux CuModule bridge or Reflex hook for this session
+        // (FG-OWN-STREAMLINE-NVAPI-NOT-HOOKED.md).
+        LibraryLoadHooks::AttachNvApiBeforeOwnStreamline();
+
         if (!StreamlineProxy::LoadStreamline())
             return false;
 
@@ -424,20 +432,22 @@ class StreamlineProxy
         pref.numPathsToPlugins = (uint32_t) paths.size();
 
         auto owner = State::GetOwner();
-        if (State::Instance().activeFgOutput == FGOutput::DLSSG &&
-            State::Instance().activeFgNvngx != FGNvngxReplacement::None)
-        {
+        // Skip-all only on this thread: a process-wide skip also caught the game's own loads on other threads while
+        // Streamline started (FG-OWN-STREAMLINE-NVAPI-NOT-HOOKED.md section 8). The named "sl." skip stays as it was.
+        const bool namedSkip = State::Instance().activeFgOutput == FGOutput::DLSSG &&
+                               State::Instance().activeFgNvngx != FGNvngxReplacement::None;
+        if (namedSkip)
             State::DisableChecks(owner, "sl.");
-        }
         else
-        {
-            State::DisableChecks(owner);
-        }
+            State::DisableChecksOnThisThread();
 
         _isD3D12Requested = true;
         auto initResult = StreamlineProxy::Init()(pref, sl::kSDKVersion);
 
-        State::EnableChecks(owner);
+        if (namedSkip)
+            State::EnableChecks(owner);
+        else
+            State::EnableChecksOnThisThread();
 
         if (initResult != sl::Result::eOk)
         {
@@ -501,6 +511,9 @@ class StreamlineProxy
 
         if (State::Instance().ampereMfgInternalActive)
             AmpereMfgLoader::TrySetup();
+
+        // Same as InitWithD3D12: hook NVAPI before slInit loads it with checks off.
+        LibraryLoadHooks::AttachNvApiBeforeOwnStreamline();
 
         if (!StreamlineProxy::LoadStreamline())
             return false;
