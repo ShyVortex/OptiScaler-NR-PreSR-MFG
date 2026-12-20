@@ -107,7 +107,8 @@ int main()
     std::puts("Test 5 PASS: workflow inputs reach the script through the hashtable");
 
     // Test 6
-    const std::regex sha("[0-9a-f]{40}");
+    // A 40-hex commit id on its own; the 64-hex SHA-256 pins of the sdli1995 release zip must not match.
+    const std::regex sha("(^|[^0-9a-fA-F])[0-9a-fA-F]{40}([^0-9a-fA-F]|$)");
     assert(!std::regex_search(script, sha));
     assert(!std::regex_search(workflow, sha));
     std::puts("Test 6 PASS: no commit is pinned");
