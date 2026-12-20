@@ -56,6 +56,8 @@ int main()
     const std::string submoduleLicense = ReadFile("external/dlssg_sm86/LICENSE.md");
     const std::string submoduleBuilder = ReadFile("external/dlssg_sm86/scripts/build_release_windows.ps1");
     const std::string submoduleIni = ReadFile("external/dlssg_sm86/config/dlssg_sm86.ini");
+    const std::string submoduleSpoofPolicy = ReadFile("external/dlssg_sm86/src/common/spoof_policy.h");
+    const std::string submoduleLog = ReadFile("external/dlssg_sm86/src/proxy/loader/log.cpp");
 
     const std::string pinned = "0.4.3-bugfix2";
     const std::string archiveHash = "032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860";
@@ -73,8 +75,11 @@ int main()
     assert(Contains(submoduleLicense, "MIT License"));
     assert(Contains(submoduleBuilder, "ENABLE_KERNELS"));
     assert(Contains(submoduleBuilder, "KERNELS_SOURCE"));
-    assert(Contains(submoduleIni, "SpoofArchValue=blackwell"));
-    std::puts("Test 1 PASS: open-source external/dlssg_sm86 submodule and inputs present");
+    assert(Contains(submoduleSpoofPolicy, "ArchSpoofValue value = ArchSpoofValue::Auto;"));
+    assert(!Contains(submoduleIni, "SpoofArchValue=blackwell"));
+    assert(Contains(submoduleLog, "dlssg_sm86-open-source"));
+    std::puts(
+        "Test 1 PASS: open-source external/dlssg_sm86 submodule (Auto default, dedicated identity) and inputs present");
 
     // Test 2: package_release.ps1 keeps sdli1995 default and adds opt-in OpenSource branch
     assert(Contains(packageScript, "[ValidateSet('sdli1995', 'OpenSource')]"));
@@ -98,8 +103,10 @@ int main()
     assert(Contains(packageScript, "$env:KERNELS_SOURCE = $sm86Kernels"));
     assert(Contains(packageScript, "[string]$Sm86KernelsSource"));
     assert(Contains(packageScript, "SpoofArchValue"));
-    assert(Contains(packageScript, "$components = @('backend', 'kernels', 'runtime')"));
+    assert(Contains(packageScript, "dlssg_sm86-open-source"));
+    assert(Contains(packageScript, "components = @('backend', 'kernels', 'runtime')"));
     assert(Contains(packageScript, "foreach ($ex in @('sr', 'xefg'))"));
+    assert(Contains(packageScript, "310.9 runtime/backend only (no 310.1)"));
     for (const char* required : { "backend\\sm86_backend.dll", "kernels\\fg_kernels.dll", "runtime\\nvngx_dlssg.dll" })
         assert(Contains(packageScript, required));
     const size_t licenseStaged = packageScript.find("$sm86DestDir\\LICENSE.md");

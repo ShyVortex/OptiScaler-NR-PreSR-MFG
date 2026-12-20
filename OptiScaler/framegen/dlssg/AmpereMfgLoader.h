@@ -273,8 +273,7 @@ inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const s
                                        const std::string& router = "Auto", int logLevel = 1,
                                        const std::string& spoofArch = "Auto", bool dynamicMfg = false,
                                        float dynamicTargetFps = 0.0f, bool hasDynamicMfgSupport = false,
-                                       bool internalModeActive = false, uint32_t realArch = 0,
-                                       const std::string& spoofArchValue = "")
+                                       bool internalModeActive = false, uint32_t realArch = 0)
 {
     // Clamping of MaxGeneratedFrames for 0.3.x: 1 to 5 (5 = 6X)
     if (maxFrames <= 0 || maxFrames > 5)
@@ -338,15 +337,6 @@ inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const s
         ss << "SpoofArchToGame=0\n";
     else if (internalModeActive || isTuring)
         ss << "SpoofArchToGame=0\n";
-    std::string lowerSpoofValue = spoofArchValue;
-    std::transform(lowerSpoofValue.begin(), lowerSpoofValue.end(), lowerSpoofValue.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (lowerSpoofValue == "auto")
-        ss << "SpoofArchValue=Auto\n";
-    else if (lowerSpoofValue == "ada" || lowerSpoofValue == "0x190")
-        ss << "SpoofArchValue=Ada\n";
-    else if (lowerSpoofValue == "blackwell" || lowerSpoofValue == "0x1b0")
-        ss << "SpoofArchValue=Blackwell\n";
     ss << "\n";
     ss << "[Logging]\n";
     ss << "Level=" << validLogLevel << "\n";
@@ -356,6 +346,33 @@ inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const s
     ss << "CacheDirectory=\n";
 
     return ss.str();
+}
+
+/// Adds [Compatibility] SpoofArchValue to an INI made by FormatIniContent030. Only called for 0.4.3-family builds
+/// (WithSdli043Keys); empty/default leaves the mod's own Auto default untouched. Canonical: Auto / Ada / Blackwell.
+inline std::string AppendSpoofArchValueKey(const std::string& ini, const std::string& value)
+{
+    std::string lower = value;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string canonical;
+    if (lower == "auto")
+        canonical = "Auto";
+    else if (lower == "ada" || lower == "0x190")
+        canonical = "Ada";
+    else if (lower == "blackwell" || lower == "0x1b0")
+        canonical = "Blackwell";
+    if (canonical.empty())
+        return ini;
+
+    const std::string line = "SpoofArchValue=" + canonical + "\n";
+    const std::string header = "[Compatibility]\n";
+    std::string out = ini;
+    if (const auto pos = out.find(header); pos != std::string::npos)
+        out.insert(pos + header.size(), line);
+    else
+        out += "\n" + header + line;
+    return out;
 }
 
 /// Adds the open-source reconstruction's [DLSSG] LinuxCuModuleBridge switch to an INI made by FormatIniContent030.
@@ -905,11 +922,9 @@ inline ModVariant DetectModVariant(const std::filesystem::path& dllPath, std::st
     const std::string needleSdliNoSm75 = "The 310.9 backend has no SM75";
     const std::string needleSm75Slots = "DLSSG_SM75_SLOTS";
 
-    // Markers emitted only by the open-source reconstruction proxy (A7mdwassa/dlssg_sm86); none appear in the
-    // closed-source sdli1995 0.4.3-bugfix2 binary. They give the reconstruction its own ModVariant/identity.
-    const std::string needleOpenSourceBridge = "DXVK_NVAPI_CUBIN_RETARGET_SM";
-    const std::string needleOpenSourceRuntime = "backend_cannot_serve_runtime";
-    const std::string needleOpenSourceSm75 = "sm75family";
+    // Dedicated identity string emitted only by the open-source reconstruction proxy (log_session implementation
+    // field, A7mdwassa/dlssg_sm86). It cannot be borrowed by a future sdli1995 build adding its own Linux bridge.
+    const std::string needleOpenSourceIdentity = "dlssg_sm86-open-source";
 
     bool isOpenSource = false;
     {
@@ -923,9 +938,7 @@ inline ModVariant DetectModVariant(const std::filesystem::path& dllPath, std::st
             {
                 const std::string chunk =
                     markerOverlap + std::string(markerBuffer.data(), static_cast<size_t>(markerFile.gcount()));
-                if (chunk.find(needleOpenSourceBridge) != std::string::npos ||
-                    chunk.find(needleOpenSourceRuntime) != std::string::npos ||
-                    chunk.find(needleOpenSourceSm75) != std::string::npos)
+                if (chunk.find(needleOpenSourceIdentity) != std::string::npos)
                 {
                     isOpenSource = true;
                     break;

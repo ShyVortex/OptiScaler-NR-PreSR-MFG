@@ -355,6 +355,9 @@ if ($IncludeAmpereMfg) {
             }
         }
 
+        # The reconstruction ships the 310.9 runtime/backend only (no 310.1): its fg_kernels.dll contains SM75/SM86
+        # kernels and its backend selects the SM75 route on Turing via Router=Auto. sdli1995's optional 310.1 folder
+        # remains in the default branch.
         $sm86Work = Join-Path ([IO.Path]::GetTempPath()) ("dlssg-sm86-" + [Guid]::NewGuid().ToString('N'))
         $sm86Release = Join-Path $sm86Work 'release'
         New-Item -ItemType Directory -Force -Path $sm86Work | Out-Null
@@ -385,6 +388,9 @@ if ($IncludeAmpereMfg) {
             }
             if (-not $sm86DllText.Contains('SpoofArchValue')) {
                 throw "Built dlssg_sm86.dll at $sm86Dll does not look like the open-source reconstruction (missing SpoofArchValue)"
+            }
+            if (-not $sm86DllText.Contains('dlssg_sm86-open-source')) {
+                throw "Built dlssg_sm86.dll at $sm86Dll does not carry the reconstruction identity (missing dlssg_sm86-open-source)"
             }
             if (-not (Test-Path -LiteralPath $sm86RuntimeDir)) {
                 throw "Open-source dlssg_sm86 release build did not stage modular files at $sm86RuntimeDir"

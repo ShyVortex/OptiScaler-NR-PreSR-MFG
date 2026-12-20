@@ -725,7 +725,8 @@ class Config
     CustomOptional<std::string, NoDefault>
         FGDLSSGAmpereMfgSpoofArchToGame; // 0.3.3: Streamline/Game arch spoofing: auto / 1 / 0
     // 0.4.3-compatible [Compatibility] SpoofArchValue override written to dlssg_sm86.ini when set:
-    // Auto / Ada / Blackwell. Unset ("default") omits the key so each mod's own default applies.
+    // Auto / Ada / Blackwell. Unset ("default") omits the key; both mods default to Auto (Turing -> Blackwell,
+    // Ampere -> Ada, matching sdli1995 0.4.3-bugfix2).
     CustomOptional<std::string, NoDefault> FGDLSSGAmpereMfgSpoofArchValue;
     CustomOptional<int> FGDLSSGAmpereMfgLogLevel {
         1
@@ -745,6 +746,10 @@ class Config
     // Linux / vkd3d-proton D3D12 CuModule bridge for DLSS-G (FG-LINUX-DLSSG-CUMODULE-BRIDGE.md). auto = on; false
     // turns off both the CuModule functions and the Cubin retarget wrapper. Read when the game queries NVAPI: restart.
     CustomOptional<bool> FGDLSSGLinuxCuModuleBridge { true };
+    // Open-source dlssg_sm86 reconstruction only: try the proxy's own CuModule bridge under OptiScaler. Default
+    // false: OptiScaler writes [DLSSG] LinuxCuModuleBridge=false into the proxy INI so its verified
+    // NvApiCuModuleBridge is the active Linux path. true enables the proxy bridge (debug/comparison; restart).
+    CustomOptional<bool> FGDLSSGAmpereMfgOpenSourceCuModuleBridge { false };
     CustomOptional<bool> FGDLSSGSmoothMotion {
         false
     }; // NVIDIA Smooth Motion pacing/interpolation via DRS (strictly opt-in, default false)

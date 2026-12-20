@@ -389,7 +389,7 @@ int main()
             f << "MZ\x90\x00\x03\x00\x00\x00";
             f << "Auto was removed in 0.4.0 and sm86_backend.dll is next to the proxy";
             f.put('\0');
-            f << "DXVK_NVAPI_CUBIN_RETARGET_SM";
+            f << "dlssg_sm86-open-source";
             f.put('\0');
             f << "310.9.16.0";
             f.put('\0');
@@ -407,6 +407,24 @@ int main()
         assert(openSourceVersion == "0.4.3-bugfix2" && "open-source build version must be read from the binary");
         assert(name == "dlssg_sm86-open-source v0.4.3-bugfix2");
         assert(ReadEmbeddedModVersion(sdliOpenSourceDll, ModVariant::DlssgSm86OpenSource) == "0.4.3-bugfix2");
+
+        // 10f3: borrowed markers alone must not identify the open-source reconstruction. A new sdli1995 build could
+        // mention dxvk-nvapi's env var or old diagnostic strings; only the dedicated identity string counts.
+        auto sdliBorrowedMarkerDll = tempDir / "sdli_borrowed_marker.dll";
+        {
+            std::ofstream f(sdliBorrowedMarkerDll, std::ios::binary);
+            f << "MZ\x90\x00\x03\x00\x00\x00";
+            f << "Auto was removed in 0.4.0 and sm86_backend.dll is next to the proxy";
+            f.put('\0');
+            f << "DXVK_NVAPI_CUBIN_RETARGET_SM";
+            f.put('\0');
+            f << "backend_cannot_serve_runtime";
+            f.put('\0');
+            f << "sm75family";
+            f.put('\0');
+        }
+        assert(DetectModVariant(sdliBorrowedMarkerDll, &name, &openSourceVersion) == ModVariant::Sdli1995);
+        assert(name == "sdli1995" && openSourceVersion.empty());
 
         // 10h: SilyNoMeta versions are parsed, not matched against a fixed list (ASCII and UTF-16LE)
         auto silyV036Dll = tempDir / "sily_036.dll";

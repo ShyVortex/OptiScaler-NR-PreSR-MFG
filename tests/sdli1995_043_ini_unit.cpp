@@ -24,6 +24,8 @@
 
 using namespace AmpereMfgSdli043;
 
+// 12. SpoofArchValue is appended by a helper only inside WithSdli043Keys (0.4.3+ builds), never by FormatIniContent030;
+//     LinuxCuModuleBridge is inserted into the existing [DLSSG] section for the open-source proxy only.
 static size_t Count(const std::string& text, const std::string& needle)
 {
     size_t n = 0;
@@ -309,15 +311,19 @@ int main()
     {
         const std::string baseIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A");
         assert(baseIni.find("SpoofArchValue=") == std::string::npos);
-        const std::string adaIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A", "Auto", 0, "Auto", 1, "Auto", false,
-                                                                        0.0f, false, false, 0, "Ada");
-        assert(adaIni.find("SpoofArchValue=Ada\n") != std::string::npos);
-        const std::string blackwellIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A", "Auto", 0, "Auto", 1, "Auto",
-                                                                              false, 0.0f, false, false, 0, "0x1b0");
+        const std::string adaIni = AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "Ada");
+        assert(adaIni.find("[Compatibility]\nSpoofArchValue=Ada\n") != std::string::npos);
+        assert(Count(adaIni, "[Compatibility]\n") == 1);
+        const std::string blackwellIni = AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "0x1b0");
         assert(blackwellIni.find("SpoofArchValue=Blackwell\n") != std::string::npos);
-        const std::string adaHexIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A", "Auto", 0, "Auto", 1, "Auto",
-                                                                           false, 0.0f, false, false, 0, "0x190");
+        const std::string adaHexIni = AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "0x190");
         assert(adaHexIni.find("SpoofArchValue=Ada\n") != std::string::npos);
+        const std::string autoIni = AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "auto");
+        assert(autoIni.find("SpoofArchValue=Auto\n") != std::string::npos);
+        assert(AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "").find("SpoofArchValue=") == std::string::npos);
+        assert(AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "default").find("SpoofArchValue=") ==
+               std::string::npos);
+        assert(AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "bogus").find("SpoofArchValue=") == std::string::npos);
 
         const std::string withBridgeOff = AmpereMfgLoader::AppendLinuxCuModuleBridgeKey(baseIni, false);
         assert(withBridgeOff.find("[DLSSG]\nLinuxCuModuleBridge=false\n") != std::string::npos);
@@ -325,7 +331,8 @@ int main()
         const std::string withBridgeOn = AmpereMfgLoader::AppendLinuxCuModuleBridgeKey(baseIni, true);
         assert(withBridgeOn.find("[DLSSG]\nLinuxCuModuleBridge=true\n") != std::string::npos);
     }
-    std::puts("Test 12 PASS: SpoofArchValue and LinuxCuModuleBridge INI switches are emitted only when selected");
+    std::puts(
+        "Test 12 PASS: SpoofArchValue/LinuxCuModuleBridge helpers append canonical keys to the existing sections");
 
     std::puts("All sdli1995 0.4.3 INI tests passed (12/12).");
     return 0;
