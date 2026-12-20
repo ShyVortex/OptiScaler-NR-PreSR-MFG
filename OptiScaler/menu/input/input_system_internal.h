@@ -113,6 +113,11 @@ struct ButtonState
     // Keep blocked down/up pairs symmetrical.
     bool BlockedDown = false;
 
+    // Set by a Win32 window/queue mouse-down message and cleared once FeedImGui hands button state to ImGui,
+    // the matching up message arrives, or the menu closes. PollMouseButtonLocked must not let an async-key "up"
+    // erase this pending message-driven press first (Assetto Corsa/CSP click timing).
+    bool MessageDownUnconsumed = false;
+
     DWORD LastMessageTime = 0;
 };
 
@@ -543,6 +548,7 @@ bool ShouldApplyBlockingPolicyLocked();
 bool ShouldBlockKeyboardInputLocked();
 bool ShouldBlockMouseInputLocked();
 bool ShouldBlockCursorInputLocked();
+bool IsAssettoCorsaPolledMenuKeyLocked(int vk);
 void HandleBlockingFocusGainLocked();
 void HandleBlockingFocusLossLocked();
 void LogInputHealthSnapshotLocked(const char* origin);

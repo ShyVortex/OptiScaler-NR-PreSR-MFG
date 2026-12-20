@@ -1333,6 +1333,9 @@ static void printQuirks(flag_set<GameQuirk>& quirks)
     if (quirks & GameQuirk::Kcd2NrBeforeFg)
         stringQuirks.push_back("KCD2 finished-picture NR before DLSSG presentation");
 
+    if (quirks & GameQuirk::AssettoCorsaPolledMenuInput)
+        stringQuirks.push_back("Assetto Corsa/CSP polled menu input");
+
     state->detectedQuirks.append_range(stringQuirks);
     for (auto& stringQuirk : stringQuirks)
         spdlog::info("Quirk: {}", stringQuirk);
