@@ -11,6 +11,7 @@
 #include <upscaler_time/UpscalerTime_Vk.h>
 
 #include <misc/FrameLimit.h>
+#include <misc/PresentDiagnostics.h>
 #include "Reflex_Hooks.h"
 
 #include <spoofing/Vulkan_Spoofing.h>
@@ -341,6 +342,8 @@ static VkResult hkvkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPres
     const auto scApi = State::Instance().swapchainApi;
     if (FpsLimitSync::VulkanPresentDrivesReflex(IdentifyGpu::getPrimaryGpu().usesDxvk, scApi == DX11 || scApi == DX12))
         ReflexHooks::update(false, true);
+
+    PresentDiagnostics::Note(PresentDiagnostics::Site::VkQueuePresent);
 
     // original call
     ScopedVulkanCreatingSC scopedVulkanCreatingSC {};

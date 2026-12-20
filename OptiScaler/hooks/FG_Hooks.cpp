@@ -15,6 +15,7 @@
 
 #include <misc/FrameLimit.h>
 #include <misc/VsyncOverridePolicy.h>
+#include <misc/PresentDiagnostics.h>
 
 #include <misc/IdentifyGpu.h>
 #include <hooks/Reflex_Hooks.h>
@@ -1121,6 +1122,10 @@ HRESULT FGHooks::FGPresent(IDXGISwapChain* This, UINT SyncInterval, UINT Flags,
                            const DXGI_PRESENT_PARAMETERS* pPresentParameters)
 {
     auto& state = State::Instance();
+
+    // Log-only FPS limiter diagnostics; every real present of every swapchain that shares this hook.
+    if ((Flags & DXGI_PRESENT_TEST) == 0)
+        PresentDiagnostics::Note(PresentDiagnostics::Site::FgPresent);
 
     // A swapchain other than the registered XeFG one (an old XeFG swapchain the game did not release) shares this
     // hook: present it as is, without FG work, limiter sleep or V-Sync override. Compared by COM identity: the

@@ -568,6 +568,7 @@ bool Config::Reload(std::filesystem::path iniPath)
         // Framerate
         {
             FramerateLimit.set_from_config(readFloat("Framerate", "FramerateLimit"));
+            FramerateLimiterDiagnostics.set_from_config(readBool("Framerate", "LimiterDiagnostics"));
         }
 
         // FSR Common
@@ -1623,6 +1624,8 @@ bool Config::SaveIni(std::filesystem::path destination)
     {
         ini.SetValue("Framerate", "FramerateLimit",
                      GetFloatValue(Instance()->FramerateLimit.value_for_config()).c_str());
+        ini.SetValue("Framerate", "LimiterDiagnostics",
+                     GetBoolValue(Instance()->FramerateLimiterDiagnostics.value_for_config()).c_str());
     }
 
     // Output Scaling

@@ -909,6 +909,7 @@ class Config
 
     // Framerate
     CustomOptional<float> FramerateLimit { 0.0f };
+    CustomOptional<bool> FramerateLimiterDiagnostics { false };
 
     // HDR
     CustomOptional<bool> ForceHDR { false };

@@ -17,6 +17,7 @@
 
 #include <misc/FrameLimit.h>
 #include <misc/VsyncOverridePolicy.h>
+#include <misc/PresentDiagnostics.h>
 
 #include <d3d11.h>
 #include <d3d12.h>
@@ -890,6 +891,9 @@ HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::Present(UINT SyncInterval, UIN
 
     if ((Flags & DXGI_PRESENT_TEST) == 0)
     {
+        PresentDiagnostics::Note(PresentDiagnostics::Site::WrapperPresent);
+        PresentDiagnostics::InspectLowerSwapchain(_real);
+
         result = LocalPresent(_real, SyncInterval, Flags, nullptr, _device, _handle, _uwp);
         ProbeNvPresent();
 
@@ -1264,6 +1268,9 @@ HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::Present1(UINT SyncInterval, UI
 
     if ((Flags & DXGI_PRESENT_TEST) == 0)
     {
+        PresentDiagnostics::Note(PresentDiagnostics::Site::WrapperPresent1);
+        PresentDiagnostics::InspectLowerSwapchain(_real1);
+
         result = LocalPresent(_real1, SyncInterval, Flags, pPresentParameters, _device, _handle, _uwp);
         ProbeNvPresent();
 

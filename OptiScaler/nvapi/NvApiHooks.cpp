@@ -18,6 +18,7 @@
 #include <misc/IdentifyGpu.h>
 #include <low_latency/input/input_reflex.h>
 #include <dlssnr/NrPassBorrow.h>
+#include <misc/PresentDiagnostics.h>
 
 // #define LOG_ALL_DRS_GET_CALLS
 
@@ -584,6 +585,53 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_D3D12_SetFlipConfig(void* pCommandQue
     return NVAPI_OK;
 }
 
+// FPS limiter diagnostics in External FG mode ([Framerate] LimiterDiagnostics, off by default). Reflex belongs to the
+// external FG owner there (upstream a60f3c93), so these only record the game's calls and pass every argument through
+// unchanged. Read at QueryInterface time, like the other External-mode decisions.
+static decltype(&NvAPI_D3D_SetSleepMode) o_DiagSetSleepMode = nullptr;
+static decltype(&NvAPI_D3D_Sleep) o_DiagSleep = nullptr;
+
+static NvAPI_Status __cdecl hkDiagSetSleepMode(IUnknown* pDev, NV_SET_SLEEP_MODE_PARAMS* pSetSleepModeParams)
+{
+    if (pSetSleepModeParams != nullptr)
+        PresentDiagnostics::NoteSleepMode({ pSetSleepModeParams->bLowLatencyMode != 0,
+                                            pSetSleepModeParams->bLowLatencyBoost != 0,
+                                            pSetSleepModeParams->minimumIntervalUs });
+
+    return o_DiagSetSleepMode(pDev, pSetSleepModeParams);
+}
+
+static NvAPI_Status __cdecl hkDiagSleep(IUnknown* pDev)
+{
+    PresentDiagnostics::Note(PresentDiagnostics::Site::ReflexSleep);
+    return o_DiagSleep(pDev);
+}
+
+// Returns a log-only wrapper for SetSleepMode / Sleep, or nullptr when diagnostics are off, for every other id, or
+// when the real function is missing (the caller then returns the real result as before).
+static void* ExternalReflexDiagnostics(unsigned int InterfaceId)
+{
+    if (!PresentDiagnostics::Enabled() || NvApiHooks::o_NvAPI_QueryInterface == nullptr)
+        return nullptr;
+
+    if (InterfaceId == GET_ID(NvAPI_D3D_SetSleepMode))
+    {
+        if (o_DiagSetSleepMode == nullptr)
+            o_DiagSetSleepMode =
+                reinterpret_cast<decltype(&NvAPI_D3D_SetSleepMode)>(NvApiHooks::o_NvAPI_QueryInterface(InterfaceId));
+        return o_DiagSetSleepMode != nullptr ? reinterpret_cast<void*>(&hkDiagSetSleepMode) : nullptr;
+    }
+
+    if (InterfaceId == GET_ID(NvAPI_D3D_Sleep))
+    {
+        if (o_DiagSleep == nullptr)
+            o_DiagSleep = reinterpret_cast<decltype(&NvAPI_D3D_Sleep)>(NvApiHooks::o_NvAPI_QueryInterface(InterfaceId));
+        return o_DiagSleep != nullptr ? reinterpret_cast<void*>(&hkDiagSleep) : nullptr;
+    }
+
+    return nullptr;
+}
+
 void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
 {
     // Native Reflex, flip metering, architecture/capability queries and driver
@@ -623,6 +671,10 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
                      "returning NVAPI_OK");
             return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
         }
+
+        // Log-only limiter diagnostics for the game's Reflex sleep calls (off by default); never changes an argument.
+        if (void* diagFunc = ExternalReflexDiagnostics(InterfaceId))
+            return diagFunc;
 
         // DLSS-NR pass borrowing wraps the NR runtime's CUDA kernel entry points (four CuModule ids, whether the
         // driver or the Linux bridge provides them); every other id comes back unchanged. NR still runs in this mode.

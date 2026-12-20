@@ -371,6 +371,9 @@
     <ClInclude Include="misc\FrameLimitPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="misc\PresentDiagnostics.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="misc\VsyncOverridePolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1332,6 +1335,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="misc\FrameLimit.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="misc\PresentDiagnostics.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="hooks\Reflex_Hooks.cpp">

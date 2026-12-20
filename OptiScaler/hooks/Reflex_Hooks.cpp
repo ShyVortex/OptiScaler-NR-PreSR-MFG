@@ -3,6 +3,7 @@
 #include <Config.h>
 
 #include <nvapi/fakenvapi.h>
+#include <misc/PresentDiagnostics.h>
 
 #include <proxies/Streamline_Proxy.h>
 
@@ -31,6 +32,11 @@ NvAPI_Status ReflexHooks::hkNvAPI_D3D_SetSleepMode(IUnknown* pDev, NV_SET_SLEEP_
 #ifdef LOG_REFLEX_CALLS
     LOG_FUNC();
 #endif
+    // Log-only diagnostics: the game's own values, before OptiScaler's interval is injected below.
+    PresentDiagnostics::NoteSleepMode({ pSetSleepModeParams->bLowLatencyMode != 0,
+                                        pSetSleepModeParams->bLowLatencyBoost != 0,
+                                        pSetSleepModeParams->minimumIntervalUs });
+
     // Store for later so we can adjust the fps whenever we want
     memcpy(&_lastSleepParams, pSetSleepModeParams, sizeof(NV_SET_SLEEP_MODE_PARAMS));
     _lastSleepDev = pDev;
@@ -55,6 +61,8 @@ NvAPI_Status ReflexHooks::hkNvAPI_D3D_Sleep(IUnknown* pDev)
 #ifdef LOG_REFLEX_CALLS
     LOG_FUNC();
 #endif
+
+    PresentDiagnostics::Note(PresentDiagnostics::Site::ReflexSleep);
 
     static bool skip = false;
     if (State::Instance().activeFgOutput == FGOutput::DLSSG &&
