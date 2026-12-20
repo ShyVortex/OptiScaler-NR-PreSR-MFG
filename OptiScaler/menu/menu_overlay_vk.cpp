@@ -9,6 +9,7 @@
 #include <imgui/imgui_impl_vulkan.h>
 #include <imgui/imgui_impl_win32.h>
 
+#include "MenuOverlayBackendPolicy.h"
 #include "MenuOverlayVkPolicy.h"
 
 #include <atomic>
@@ -24,6 +25,35 @@
 static bool _isInited = false;
 
 static bool _vulkanObjectsCreated = false;
+
+static bool IsVulkanImGuiBackendActive()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return false;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return io.BackendRendererUserData != nullptr && io.BackendRendererName != nullptr &&
+           MenuOverlayBackendPolicy::IsVulkanImGuiBackend(io.BackendRendererName);
+}
+
+static bool HasForeignImGuiBackend()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return false;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return io.BackendRendererUserData != nullptr && !IsVulkanImGuiBackendActive();
+}
+
+static const char* ActiveImGuiBackendName()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return "<none>";
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return io.BackendRendererName ? io.BackendRendererName : "<null>";
+}
+
 // One lock for all Vulkan overlay state. With the Dx11wDx12 bridge on Proton there are two Vulkan devices
 // (DXVK's hidden real11 swapchain, recreated every present, and vkd3d-proton's fg12); each creates and
 // presents swapchains from its own thread, while the render pass, framebuffers, extent and the single ImGui
@@ -88,12 +118,25 @@ static void CreateVulkanObjects(VkDevice device, VkPhysicalDevice pd, VkInstance
     {
         LOG_DEBUG("_vulkanObjectsCreated, releasing objects");
 
-        if (ImGui::GetIO().BackendRendererUserData != nullptr)
+        if (IsVulkanImGuiBackendActive())
             ImGui_ImplVulkan_Shutdown(false);
+        else if (HasForeignImGuiBackend())
+            LOG_WARN("MenuOverlayVk: active ImGui renderer is '{}', not Vulkan; leaving it intact",
+                     ActiveImGuiBackendName());
 
         MenuOverlayVk::DestroyVulkanObjects(false);
 
         _vulkanObjectsCreated = false;
+    }
+
+    // Never overwrite another active renderer backend (DX11/DX12). ImGui stores one process-wide
+    // BackendRendererUserData; treating that pointer as ImGui_ImplVulkan_Data corrupts the overlay and can crash
+    // the next present. Only the backend that owns the context may initialize or shut down its own objects.
+    if (HasForeignImGuiBackend())
+    {
+        LOG_WARN("MenuOverlayVk: active ImGui renderer is '{}', not Vulkan; skipping Vulkan overlay init",
+                 ActiveImGuiBackendName());
+        return;
     }
 
     // Initialize ImGui
@@ -793,13 +836,21 @@ void MenuOverlayVk::CreateSwapchain(VkDevice device, VkPhysicalDevice pd, VkInst
                   pCreateInfo->imageExtent.height, ownerStale);
     }
 
+    if (HasForeignImGuiBackend())
+    {
+        LOG_WARN("MenuOverlayVk::CreateSwapchain: active ImGui renderer is '{}', not Vulkan; skipping swapchain",
+                 ActiveImGuiBackendName());
+        return;
+    }
+
     if (MenuOverlayBase::Handle() != hwnd)
     {
         LOG_DEBUG("MenuOverlayBase::Handle() != _hwnd");
 
         if (MenuOverlayBase::IsInited())
         {
-            ImGui_ImplVulkan_Shutdown(false);
+            if (IsVulkanImGuiBackendActive())
+                ImGui_ImplVulkan_Shutdown(false);
             LOG_DEBUG("MenuOverlayBase::Shutdown();");
             MenuOverlayBase::Shutdown();
         }

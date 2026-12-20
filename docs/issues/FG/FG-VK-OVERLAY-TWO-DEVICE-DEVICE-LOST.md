@@ -164,6 +164,10 @@ constexpr bool ShouldTakeOver(bool hasObjects, bool sameDevice, uint64_t candida
     if (candidateArea >= overlayArea)
         return true;
 
+    // Never hand a larger owner to DXVK's hidden 1x1 real11 swapchain during a loading stall.
+    if (candidateArea <= 1)
+        return false;
+
     return ownerStale;
 }
 ```
@@ -176,10 +180,12 @@ const bool ownerStale = _vkLastOwnerPresent.time_since_epoch().count() == 0 ||
                         (std::chrono::steady_clock::now() - _vkLastOwnerPresent) > std::chrono::milliseconds(1000);
 ```
 
-A foreign swapchain then takes the overlay over when it is at least as large as the current one **or** when the
-owner has not presented for a second; only a smaller foreign swapchain with a live owner is ignored. Both decisions
-are logged (`Taking over the overlay with swapchain ... owner stale: ...` / `Ignoring swapchain ...`), so a report
-shows which branch ran.
+A foreign swapchain then takes the overlay over when it is at least as large as the current one **or** when it is a
+visible smaller swapchain and the owner has not presented for a second; a smaller foreign swapchain with a live owner,
+and the hidden 1x1 swapchain even with a stale owner, are ignored. Both decisions are logged (`Taking over the overlay
+with swapchain ... owner stale: ...` / `Ignoring swapchain ...`), so a report shows which branch ran. The 1x1 guard
+was added after a loading stall let DXVK's hidden real11 swapchain steal the overlay and leave the menu/FPS overlay
+invisible; see `docs/issues/FG/FG-VK-OVERLAY-HIDDEN-1X1-TAKEOVER.md`.
 
 Limit: the stale check runs only when the other device creates a swapchain, because taking the overlay over needs that
 swapchain's create info. If the other device's swapchain was refused once and is never recreated, the menu does not
@@ -189,12 +195,12 @@ move after the owner stops presenting; it moves at that device's next `vkCreateS
 ## 6. Tests
 
 - `tests/vk_overlay_owner_unit.cpp` - truth table for `ShouldTakeOver`, including the stale cases
-  (stale + smaller foreign -> take over, not stale + smaller foreign -> ignore, not stale + equal foreign -> take
-  over, same device -> take over): **10/10 checks passed**.
+  (stale + visible smaller foreign -> take over, stale + hidden 1x1 -> ignore, not stale + smaller foreign -> ignore,
+  not stale + equal foreign -> take over, same device -> take over): **11/11 checks passed**.
 - `tests/fixes_regression_guard_unit.cpp` - read-only source assertions: `vulkanSkipHooks` is
   `static inline thread_local`, exactly one `_vkObjectsMutex`, `_vkDevice` and `_vkLastOwnerPresent` are tracked,
   `CreateSwapchain` calls `ShouldTakeOver` with `ownerStale`, plus the `MenuOverlayVkPolicy.h` truth table:
-  **19/19 checks passed**.
+  **20/20 checks passed**.
 - Verified in game: the menu and FPS overlay appear on Assetto Corsa through the `Dx11wDx12` bridge, and no Xid 13
   follows a swapchain rebuild on the other device.
 

@@ -280,6 +280,7 @@ int main()
         };
 
         constexpr std::uint64_t fullHd = 1920ull * 1080ull;
+        constexpr std::uint64_t hd720 = 1280ull * 720ull;
         constexpr std::uint64_t onePixel = 1ull;
 
         const Case cases[] = {
@@ -288,7 +289,9 @@ int main()
             { true, false, fullHd, onePixel, false, true, "truth table: foreign larger -> take over" },
             { true, false, fullHd, fullHd, false, true, "truth table: foreign equal -> take over" },
             { true, false, onePixel, fullHd, false, false, "truth table: foreign smaller, owner presenting -> ignore" },
-            { true, false, onePixel, fullHd, true, true, "truth table: foreign smaller, owner stale -> take over" },
+            { true, false, hd720, fullHd, true, true,
+              "truth table: foreign smaller visible, owner stale -> take over" },
+            { true, false, onePixel, fullHd, true, false, "truth table: foreign hidden 1x1, owner stale -> ignore" },
             { true, false, fullHd, fullHd, true, true, "truth table: foreign equal, owner stale -> take over" },
             { true, true, onePixel, fullHd, true, true, "truth table: same device, owner stale -> take over" },
         };

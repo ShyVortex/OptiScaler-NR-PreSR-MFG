@@ -1888,13 +1888,16 @@ DWORD WINAPI getGpuInfo(LPVOID hModuleVoid)
         Config::Instance()->DxgiSpoofing.set_volatile_value(true);
     }
 
+    // Load the sideloaded Ampere MFG mod before any D3D12 capability probe can block, so its nvngx_dlssg.dll
+    // substitution owns Streamline's first slInit (internal mode). TrySetup is idempotent and self-gating.
+    AmpereMfgLoader::TrySetup();
+
     // If DX12 already loaded then grab the full GPU info right away
     if (hModuleVoid)
         IdentifyGpu::updateD3d12Capabilities();
 
-    // This existing worker runs after DLL_PROCESS_ATTACH has returned. GPU
-    // enumeration and loading another graphics proxy must not run in DllMain.
-    AmpereMfgLoader::TrySetup();
+    // NVSmooth30 loads another graphics proxy (nvsmooth30.dll / winmm-style). This existing worker runs after
+    // DLL_PROCESS_ATTACH has returned; loading another graphics proxy must not run in DllMain.
     NVSmooth30Loader::TrySetup();
 
     return 0;

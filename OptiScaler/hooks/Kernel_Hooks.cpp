@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "Kernel_Hooks.h"
 
 #include "Gdi32_Hooks.h"
@@ -92,6 +92,20 @@ static inline HMODULE CheckLoad(const std::wstring& name)
 // GetModuleHandle masquerade hooks; fires exactly once per process.
 static std::atomic<bool> s_ampereMfgDlssgIdentityLogged { false };
 
+// Guard the lazy LoadLibraryW(NVNGX_DLSSG_Path) against re-entering itself through a sideloaded DLSS-G proxy's
+// LoadLibrary hook (e.g. released sdli1995 dlssg_sm86 0.4.3-bugfix2, whose prepareLoadRequest calls
+// GetModuleHandleW("nvngx_dlssg.dll")). Without this, the inner GetModuleHandleW calls LoadLibraryW again until
+// the stack overflows. On re-entry return the pure lookup result nullptr so the proxy's own loader can finish.
+// See docs/issues/FG/FG-ASSETTO-CORSA-OPTIFG-PROXY-RECURSION.md.
+static thread_local bool s_nvngxDlssgLazyLoadActive = false;
+
+struct ScopedNvngxDlssgLazyLoadGuard
+{
+    bool& flag;
+    explicit ScopedNvngxDlssgLazyLoadGuard(bool& active) : flag(active) { flag = true; }
+    ~ScopedNvngxDlssgLazyLoadGuard() { flag = false; }
+};
+
 static inline void LogAmpereMfgDlssgIdentity(HMODULE module)
 {
     if (!State::Instance().ampereMfgInternalActive || s_ampereMfgDlssgIdentityLogged.exchange(true))
@@ -165,8 +179,9 @@ HMODULE WINAPI KernelHooks::hk_K32_GetModuleHandleA(LPCSTR lpModuleName)
             if (State::Instance().externalFrameGeneration ||
                 State::Instance().activeFgNvngx == FGNvngxReplacement::None)
             {
-                if (State::Instance().NVNGX_DLSSG_Path.has_value())
+                if (State::Instance().NVNGX_DLSSG_Path.has_value() && !s_nvngxDlssgLazyLoadActive)
                 {
+                    ScopedNvngxDlssgLazyLoadGuard lazyLoadGuard(s_nvngxDlssgLazyLoadActive);
                     original = LoadLibraryW(State::Instance().NVNGX_DLSSG_Path.value().c_str());
                     if (original != nullptr)
                     {
@@ -225,8 +240,9 @@ HMODULE WINAPI KernelHooks::hk_K32_GetModuleHandleW(LPCWSTR lpModuleName)
             if (State::Instance().externalFrameGeneration ||
                 State::Instance().activeFgNvngx == FGNvngxReplacement::None)
             {
-                if (State::Instance().NVNGX_DLSSG_Path.has_value())
+                if (State::Instance().NVNGX_DLSSG_Path.has_value() && !s_nvngxDlssgLazyLoadActive)
                 {
+                    ScopedNvngxDlssgLazyLoadGuard lazyLoadGuard(s_nvngxDlssgLazyLoadActive);
                     original = LoadLibraryW(State::Instance().NVNGX_DLSSG_Path.value().c_str());
                     if (original != nullptr)
                     {
