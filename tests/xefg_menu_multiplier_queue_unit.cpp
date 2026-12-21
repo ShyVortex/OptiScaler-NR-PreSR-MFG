@@ -88,8 +88,9 @@ int main()
     // Test 1
     assert(Count(menu, "currentFG->SetInterpolatedFrameCount(") == 0 &&
            "the menu must not call into the FG runtime from inside Present");
-    // Four sites: XeMFG enable, source change, the multiplier slider and Dynamic MFG off (back to the fixed count).
-    assert(Count(menu, "currentFG->RequestInterpolatedFrameCount(") == 4 && "all four XeMFG menu sites must queue");
+    // Five sites: XeMFG enable, source change, the multiplier slider (Source=OptiScaler, and Source=Game lowering a
+    // running count to the new maximum) and Dynamic MFG off (back to the fixed count).
+    assert(Count(menu, "currentFG->RequestInterpolatedFrameCount(") == 5 && "all five XeMFG menu sites must queue");
     std::puts("Test 1 PASS: menu queues every XeMFG multiplier change");
 
     // Test 2

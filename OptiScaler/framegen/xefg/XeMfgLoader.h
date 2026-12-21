@@ -66,6 +66,10 @@ unsigned int UnlockedMax();
 // Clamps or reports effective maximum given native capability
 unsigned int EffectiveMax(unsigned int nativeMaximum = 1);
 
+// The maximum reported to the game: EffectiveMax, lowered to [XeMFG] MaxInterpolatedFrames with Source=Game
+// (XeMfgGameCeiling.h). The provider ceiling stays EffectiveMax.
+unsigned int GameFacingMax(unsigned int nativeMaximum = 1);
+
 // Applies the 5 unlock patches to libxess_fg.dll / igxess_fg.dll
 void TryApply(HMODULE module = nullptr);
 

@@ -849,7 +849,7 @@ class Config
     // XeMFG Unlock & Unified Pipeline
     CustomOptional<bool> XeMfgUnlock { false };
     CustomOptional<int> XeMfgSourceType { static_cast<int>(XeMfgSource::Game) };
-    CustomOptional<int> XeMfgMaxFrames { 2 };
+    CustomOptional<int> XeMfgMaxFrames { 3 };
     CustomOptional<bool> XeMfgExtraPacing { false }; // Optional native DXGI VBlank pacing, not provider thunk hooks
     CustomOptional<bool> XeMfgForceUiRecomposition { false }; // Source=OptiScaler: HUDFix + XeFG UI composition
     CustomOptional<bool> XeMfgDynamic { false };              // Source=OptiScaler: frame count follows a target FPS
