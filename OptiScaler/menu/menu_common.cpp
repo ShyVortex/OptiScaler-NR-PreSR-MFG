@@ -36,6 +36,7 @@
 
 #include <nvapi/fakenvapi.h>
 #include <hooks/Reflex_Hooks.h>
+#include <low_latency/Reflex2Bridge.h>
 
 #include <version_check.h>
 
@@ -198,6 +199,7 @@ static float lastMenuScale = 0.0f;
 static CustomOptional<uint32_t> comboPreset { 0 };
 static int lastKey = 0;
 static bool inputDlssNr = false;
+static bool inputReflex2 = false;
 static bool capturingKey = false;
 
 template <typename T, size_t N> struct RingBuffer
@@ -336,6 +338,8 @@ void MenuCommon::UpdateManualInput(HWND targetHwnd)
                       "Menu key pressed, will be switching FPS mode");
         CheckShortcut(config->DlssNrToggleKey.value_or_default(), inputDlssNr,
                       "Neural Rendering key pressed, will be toggling the pass");
+        CheckShortcut(config->Reflex2ToggleKey.value_or_default(), inputReflex2,
+                      "Reflex 2 key pressed, will be toggling Frame Warp");
     }
     else if (capturingKey)
     {
@@ -1568,6 +1572,30 @@ void MenuCommon::HandleMenuShortcuts(RenderMenuContext& ctx)
             ImGuiToast toast { ImGuiToastType::Info, 2000 };
             toast.setTitle("DLSS Neural Rendering");
             toast.setContent(config->DlssNrEnabled.value_or_default() ? "On" : "Off");
+            ImGui::InsertNotification(toast);
+        }
+
+        if (inputReflex2 && !Reflex2Bridge::IsRuntimeAvailable() && !config->Reflex2FrameWarp.value_or_default())
+        {
+            inputReflex2 = false;
+            ImGuiToast toast { ImGuiToastType::Warning, 4000 };
+            toast.setTitle("Reflex 2 Frame Warp");
+            toast.setContent("nvngx_latewarp.dll not found next to the game EXE or OptiScaler DLL");
+            ImGui::InsertNotification(toast);
+        }
+
+        if (inputReflex2)
+        {
+            inputReflex2 = false;
+            const bool nextEnabled = !config->Reflex2FrameWarp.value_or_default();
+            config->Reflex2FrameWarp = nextEnabled;
+            if (!nextEnabled)
+                OptiInput::RestoreReflex2OriginalMouseRegistration();
+            LOG_DEBUG("Reflex 2 toggle key pressed, setting Reflex2FrameWarp to {}", nextEnabled);
+
+            ImGuiToast toast { ImGuiToastType::Info, 2000 };
+            toast.setTitle("Reflex 2 Frame Warp");
+            toast.setContent(nextEnabled ? "On" : "Off");
             ImGui::InsertNotification(toast);
         }
 
@@ -3989,11 +4017,11 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 ShowHelpMarker("The mod's own corner HUD: SR / RR mode and GPU time, FG time and markers for real "
                                "and generated frames. Save Settings and restart to apply.");
 
-                const int optiScalerKeys[] = { config->ShortcutKey.value_or_default(),
-                                               config->FpsShortcutKey.value_or_default(),
-                                               config->FpsCycleShortcutKey.value_or_default(),
-                                               config->FGShortcutKey.value_or_default(),
-                                               config->DlssNrToggleKey.value_or_default() };
+                const int optiScalerKeys[] = {
+                    config->ShortcutKey.value_or_default(),         config->FpsShortcutKey.value_or_default(),
+                    config->FpsCycleShortcutKey.value_or_default(), config->FGShortcutKey.value_or_default(),
+                    config->DlssNrToggleKey.value_or_default(),     config->Reflex2ToggleKey.value_or_default()
+                };
                 const std::string toggleKey =
                     AmpereMfgSdli043::NormalizeToggleKey(config->FGDLSSGAmpereMfgToggleOfficialKey.value_or(""));
                 const std::string toggleKeyPreview = toggleKey.empty() ? "None" : toggleKey;
@@ -9043,6 +9071,7 @@ void MenuCommon::RenderKeybindSettings(RenderMenuContext& ctx)
         static auto fpsOverlayCycle = Keybind("FPS Overlay Cycle", 12);
         static auto fgEnable = Keybind("Frame Generation", 13);
         static auto dlssNrToggle = Keybind("Neural Rendering", 14);
+        static auto reflex2Toggle = Keybind("Reflex 2 Frame Warp", 15);
 
         menu.Render(config->ShortcutKey, config->ShortcutKeyRequireCtrl.value_or_default(),
                     config->ShortcutKeyRequireAlt.value_or_default());
@@ -9050,6 +9079,7 @@ void MenuCommon::RenderKeybindSettings(RenderMenuContext& ctx)
         fpsOverlayCycle.Render(config->FpsCycleShortcutKey);
         fgEnable.Render(config->FGShortcutKey);
         dlssNrToggle.Render(config->DlssNrToggleKey);
+        reflex2Toggle.Render(config->Reflex2ToggleKey);
     }
 }
 
@@ -9088,6 +9118,8 @@ void MenuCommon::RenderMainMenuTable(RenderMenuContext& ctx)
         MarkMenuSection("Image settings");
         DlssNr::RenderMenu(ctx.config, ctx.menuResScale);
         MarkMenuSection("DLSS Neural Rendering");
+        Reflex2Bridge::RenderMenu(ctx.config, ctx.menuResScale);
+        MarkMenuSection("Reflex 2 Frame Warp");
         RenderMagnifierSettings(ctx);
         MarkMenuSection("Magnifier");
         RenderQuirksSettings(ctx);

@@ -126,6 +126,7 @@ void SetTargetWindow(HWND hwnd, bool isUwp, bool useWndProcSubclass)
     _state.TargetProcessId = processId;
     _state.TargetThreadId = threadId;
     _state.ExternalTargetProcess = externalTargetProcess;
+    UpdateReflex2FallbackHwnd(_state.InputHwnd != nullptr ? _state.InputHwnd : _state.TargetHwnd);
 
     // If the caller did not provide a separate input HWND, injected/in-process
     // mode uses the target HWND as the input HWND. In external mode the target
@@ -197,6 +198,7 @@ void SetInputWindow(HWND hwnd, bool useWndProcSubclass, bool explicitInputHwnd)
     _state.InputThreadId = threadId;
     _state.HasExplicitInputHwnd = explicitInputHwnd;
     _state.UseWndProcSubclass = useWndProcSubclass;
+    UpdateReflex2FallbackHwnd(_state.InputHwnd != nullptr ? _state.InputHwnd : _state.TargetHwnd);
 
     if (useWndProcSubclass)
     {
@@ -256,6 +258,7 @@ void ClearTargetWindowLocked()
     _state.TargetThreadId = 0;
     _state.ExternalTargetProcess = false;
     _state.Focused = false;
+    UpdateReflex2FallbackHwnd(_state.InputHwnd);
 
     if (wasFocused)
         HandleBlockingFocusLossLocked();
@@ -283,6 +286,7 @@ void ClearInputWindowLocked()
 
     _state.WndProcSubclassed = false;
     _state.OriginalWndProc = nullptr;
+    UpdateReflex2FallbackHwnd(_state.TargetHwnd);
 }
 
 bool ValidateTargetWindowLocked()
@@ -604,6 +608,7 @@ bool RemoveWindowSubclass(bool preserveLostChain)
 
     _state.WndProcSubclassed = false;
     _state.OriginalWndProc = nullptr;
+    UpdateReflex2FallbackHwnd(_state.TargetHwnd);
     return true;
 }
 
