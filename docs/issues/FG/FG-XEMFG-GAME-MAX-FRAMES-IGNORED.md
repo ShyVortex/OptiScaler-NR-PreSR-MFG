@@ -158,8 +158,13 @@ Split the two meanings of "ceiling".
 - **Task 6, test build:** `0.10.17-pre2` (`0702bc41`), Build (No Signing) run 50770364757: success (first MSVC compile).
 - **Task 6, Linux (maintainer, 2026-12-21):** `Source=OptiScaler` regression run on the environment of §1: no
   regressions, behaves as before.
-- **Open:** the Windows `Source=Game` checks (TLOU2 and Lost Soul Aside, `MaxInterpolatedFrames` 4 and 2, the game's
-  list stops at 5X / 3X; slider moved live after an FG toggle and a swapchain recreation, no `cannot be greater than the
-  maximum` error). (TLOU2 and Lost
-Soul Aside on Windows with `MaxInterpolatedFrames` 4 and 2; slider moved live after an FG toggle and a swapchain
-recreation; `Source=OptiScaler` in Metro 2033 Redux on Linux unchanged).
+- **Task 6, Windows (maintainer, 2026-12-21):** `Source=Game` confirmed in game in The Last of Us Part II and Lost
+  Soul Aside: the game's list stops at the configured maximum, and the slider works live. Both logs are from
+  `v0.10.17-pre2 (0702bc4)`, all five patches applied, ceiling 5:
+  - TLOU2: `MaxInterpolatedFrames: 3` at start. The game ran 3X, was turned off and on twice
+    (`eOff` → count 0, `eOn` → 2); no count above the maximum.
+  - Lost Soul Aside: `MaxInterpolatedFrames: 3` at start, a `ResizeBuffers` swapchain change, then counts 3, 2, 3, 1,
+    2, 1, 2, 3 within a minute. Two of the count-1 sets come right before the game's own 1, which fits the slider
+    bringing a running count down (`CountToQueueOnNewMax`).
+  - Neither log has `cannot be greater than the maximum`, an XeFG `INVALID_ARGUMENT` or a `capped at` line: the game
+    never asked above what it was offered. The only errors are Streamline's OTA manifest lines, as before.
