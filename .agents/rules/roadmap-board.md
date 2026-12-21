@@ -1,6 +1,6 @@
 # Roadmap Board (GitHub Projects)
 
-The roadmap is the GitHub Projects board **"OptiScaler NR-PreSR-MFG Roadmap"**: <https://github.com/users/ShyVortex/projects/2>. It is the only roadmap tracker; do not create roadmap issues or pinned lists. Board changes (adding, moving and removing items, notes) are made without asking and reported in the reply. Comments, closing issues and merges still need the user's approval, as elsewhere.
+The roadmap is the GitHub Projects board **"DLSS Unlocked - Roadmap"**: <https://github.com/users/ShyVortex/projects/2>. It is the only roadmap tracker; do not create roadmap issues or pinned lists. Board changes (adding, moving and removing items, notes) are made without asking and reported in the reply. Comments, closing issues and merges still need the user's approval, as elsewhere.
 
 ## IDs
 
