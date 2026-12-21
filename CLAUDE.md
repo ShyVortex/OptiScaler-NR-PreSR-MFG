@@ -21,3 +21,4 @@ The plan must:
 @.agents/rules/browser-tools.md
 @.agents/rules/ai-commit-coauthor.md
 @.agents/rules/issue-references.md
+@.agents/rules/roadmap-board.md
