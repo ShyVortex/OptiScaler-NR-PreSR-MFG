@@ -10,6 +10,7 @@
 #include <menu/MfgSectionPolicy.h>
 #include <misc/HagsPolicy.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
+#include <framegen/xefg/XeMfgGameCeiling.h>
 #include <framegen/xefg/XeMfgLoader.h>
 #include <framegen/xefg/XeMfgOffPolicy.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
@@ -4518,6 +4519,15 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 ShowHelpMarker("In-game multiplier will be reported once the game's Streamline DLSS-G option is set.");
             }
 
+            // Source=Game: the most generated frames offered to the game (XeMfgGameCeiling.h).
+            const bool gameOwnsCount = !XeMfgLoader::IsSourceOptiScaler();
+            if (xeActive && gameOwnsCount)
+            {
+                ImGui::TextDisabled("Offered to the game: up to %uX", XeMfgLoader::GameFacingMax(1) + 1);
+                ShowHelpMarker("The highest multiplier the game can choose, set with the slider below.\n"
+                               "A higher request from the game is capped to it.");
+            }
+
             // MaxInterpolatedFrames slider
             // With Source=OptiScaler the slider starts at "Off" (session only, XeMfgOffPolicy.h).
             const bool ownsOnOff = xeActive && XeMfgLoader::IsSourceOptiScaler();
@@ -4538,20 +4548,33 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     config->FGEnabled.set_volatile_value(change.fgEnabled);
                 }
 
-                // With Dynamic MFG the slider is only the ceiling: the present thread picks the count, and writing
-                // FGXeFGInterpolationCount here would make Dispatch apply the ceiling for a frame.
                 config->XeMfgMaxFrames = change.savedFrames;
-                if (!dynamicOn)
-                    config->FGXeFGInterpolationCount = change.savedFrames;
-                if (change.setCeiling && XeMfgLoader::IsEnabled())
-                    XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(change.savedFrames));
-                if (change.requestCount && !dynamicOn && state.currentFG != nullptr &&
-                    !state.currentFG->IsPassthrough())
-                    state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(change.savedFrames));
+                if (gameOwnsCount)
+                {
+                    // Source=Game: the slider only sets the maximum offered to the game. No provider ceiling
+                    // rewrite, no forced count: only a running count above the new maximum is brought down.
+                    const uint32_t lowerCount = XeMfgGameCeiling::CountToQueueOnNewMax(
+                        state.dlssgDetectedInterpolationCount, XeMfgLoader::GameFacingMax(1));
+                    if (xeActive && lowerCount > 0 && state.currentFG != nullptr && !state.currentFG->IsPassthrough())
+                        state.currentFG->RequestInterpolatedFrameCount(lowerCount);
+                }
+                else
+                {
+                    // With Dynamic MFG the slider is only the ceiling: the present thread picks the count, and writing
+                    // FGXeFGInterpolationCount here would make Dispatch apply the ceiling for a frame.
+                    if (!dynamicOn)
+                        config->FGXeFGInterpolationCount = change.savedFrames;
+                    if (change.setCeiling && XeMfgLoader::IsEnabled())
+                        XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(change.savedFrames));
+                    if (change.requestCount && !dynamicOn && state.currentFG != nullptr &&
+                        !state.currentFG->IsPassthrough())
+                        state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(change.savedFrames));
+                }
             }
-            ShowHelpMarker("Number of interpolated frames generated per real rendered frame (allowed in XeFG and "
-                           "advertised to Streamline).\n"
-                           "With Dynamic MFG on, this is the most frames it may pick.\n"
+            ShowHelpMarker("Most interpolated frames generated per real rendered frame.\n"
+                           "Source=Game: the highest multiplier offered to the game. The game still picks the\n"
+                           "multiplier; reopen its frame generation menu to see the new list.\n"
+                           "Source=OptiScaler: the multiplier used. With Dynamic MFG on, the most frames it may pick.\n"
                            "Off = no frame generation (Source=OptiScaler only; lasts until the game exits)\n"
                            "1 = 2X FG (1 interpolated frame)\n"
                            "2 = 3X FG (2 interpolated frames)\n"

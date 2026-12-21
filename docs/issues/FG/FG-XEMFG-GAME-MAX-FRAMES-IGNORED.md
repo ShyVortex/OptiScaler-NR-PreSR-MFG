@@ -148,6 +148,13 @@ Split the two meanings of "ceiling".
   `ReflexHooks::setDlssgFrameCount` (`reflexFrameCount`); eOff still gives 0. Test 9 passes, 9/9.
   `tests/reflex_fg_count_flap_unit.cpp` Test 5 now checks the `reflexFrameCount` form (same intent: eOff gives 0). All 12
   tests that read `Streamline_Hooks.cpp` pass.
-- To be filled in by Tasks 5–6: menu, then in-game checks (TLOU2 and Lost
+- **Task 5:** with `Source=Game` the slider saves `MaxInterpolatedFrames` and, through
+  `XeMfgGameCeiling::CountToQueueOnNewMax`, queues a count only to bring a running count down. It no longer calls
+  `SetMaxGeneratedFrames` or writes `FGXeFGInterpolationCount`. The `Source=OptiScaler` branch is unchanged. New line
+  "Offered to the game: up to NX" and new help text. Tests 10–11 pass, 11/11. Two source-shape checks were updated with
+  the same intent: `xefg_menu_multiplier_queue_unit` (5 queueing sites) and `xemfg_dynamic_mfg_unit` (indentation).
+  All XeMFG / XeFG tests and every test reading `menu_common.cpp` or `Streamline_Hooks.cpp` pass. Not compiled with
+  MSVC yet: the Task 6 build does that.
+- To be filled in by Task 6: in-game checks (TLOU2 and Lost
 Soul Aside on Windows with `MaxInterpolatedFrames` 4 and 2; slider moved live after an FG toggle and a swapchain
 recreation; `Source=OptiScaler` in Metro 2033 Redux on Linux unchanged).

@@ -43,4 +43,14 @@ constexpr uint32_t ClampRequest(uint32_t requested, unsigned int gameFacingMax)
     return std::min(requested, static_cast<uint32_t>(std::max(1u, gameFacingMax)));
 }
 
+// Menu slider with Source=Game: it only sets the maximum. It never calls XeMfgLoader::SetMaxGeneratedFrames (a lowered
+// provider ceiling makes later swapchains refuse a higher count) and never raises the running count: the game picks it.
+// Returns the count to queue to bring a running count down to the new maximum, or 0 for nothing to queue.
+constexpr uint32_t CountToQueueOnNewMax(int runningCount, unsigned int gameFacingMax)
+{
+    if (gameFacingMax < 1 || runningCount <= static_cast<int>(gameFacingMax))
+        return 0;
+    return gameFacingMax;
+}
+
 } // namespace XeMfgGameCeiling

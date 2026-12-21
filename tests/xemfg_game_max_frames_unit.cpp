@@ -23,6 +23,10 @@
 // 9. Wiring: hkslDLSSGSetOptions caps the game's count with ClampRequest before XeFG, only while XeMFG runs, and the
 //    capped count feeds SetInterpolatedFrameCount, dlssgDetectedInterpolationCount and Reflex. No Deactivate, no
 //    fg->Mutex, eOff still gives 0.
+// 10. Menu rule (Source=Game): a slider move queues a count only to bring a running count down to the new maximum.
+// 11. Menu wiring: with Source=Game the slider saves MaxInterpolatedFrames, never calls SetMaxGeneratedFrames, never
+//     writes FGXeFGInterpolationCount, and queues only through RequestInterpolatedFrameCount. Source=OptiScaler keeps
+//     its branch (Dynamic MFG, ceiling rewrite, queued count). The menu shows the maximum offered to the game.
 //
 // g++ -std=c++20 -Wall -Wextra tests/xemfg_game_max_frames_unit.cpp -o /tmp/xemfg_game_max_frames_unit
 
@@ -177,6 +181,46 @@ static void Test9RequestClampWiring()
     std::printf("Test 9 PASS: the game's request is capped before XeFG and Reflex\n");
 }
 
+static void Test10MenuLowerCount()
+{
+    static_assert(CountToQueueOnNewMax(5, 3) == 3); // running 6X, maximum 4X: bring it down
+    static_assert(CountToQueueOnNewMax(3, 3) == 0); // already at the maximum
+    static_assert(CountToQueueOnNewMax(2, 4) == 0); // raising the maximum never raises the count
+    static_assert(CountToQueueOnNewMax(0, 2) == 0); // FG off in the game stays off
+    static_assert(CountToQueueOnNewMax(-1, 2) == 0);
+    static_assert(CountToQueueOnNewMax(4, 0) == 0); // unknown maximum: nothing to queue
+    std::printf("Test 10 PASS: the slider only brings a running count down\n");
+}
+
+static void Test11MenuWiring()
+{
+    const std::string menu = ReadFile("OptiScaler/menu/menu_common.cpp");
+    const std::string slider =
+        Between(menu, "if (ImGui::SliderInt(\"Max Interpolated Frames##xemfg\"", "ShowHelpMarker(\"Most interpolated");
+
+    const size_t save = slider.find("config->XeMfgMaxFrames = change.savedFrames;");
+    const size_t game = slider.find("if (gameOwnsCount)");
+    const size_t other = slider.find("else", game);
+    assert(save != std::string::npos && game != std::string::npos && other != std::string::npos);
+    assert(save < game && game < other);
+
+    const std::string gameBranch = slider.substr(game, other - game);
+    assert(gameBranch.find("XeMfgGameCeiling::CountToQueueOnNewMax(") != std::string::npos);
+    assert(gameBranch.find("state.currentFG->RequestInterpolatedFrameCount(lowerCount);") != std::string::npos);
+    assert(gameBranch.find("SetMaxGeneratedFrames") == std::string::npos);
+    assert(gameBranch.find("FGXeFGInterpolationCount") == std::string::npos);
+    assert(gameBranch.find("SetInterpolatedFrameCount") == std::string::npos);
+
+    const std::string optiBranch = slider.substr(other);
+    assert(optiBranch.find("XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(change.savedFrames));") !=
+           std::string::npos);
+    assert(optiBranch.find("if (!dynamicOn)") != std::string::npos);
+
+    assert(menu.find("const bool gameOwnsCount = !XeMfgLoader::IsSourceOptiScaler();") != std::string::npos);
+    assert(menu.find("\"Offered to the game: up to %uX\", XeMfgLoader::GameFacingMax(1) + 1") != std::string::npos);
+    std::printf("Test 11 PASS: the Source=Game slider only sets the maximum\n");
+}
+
 int main()
 {
     Test1ConfiguredUnderProvider();
@@ -188,6 +232,8 @@ int main()
     Test7OneDefault();
     Test8ReportingWiring();
     Test9RequestClampWiring();
-    std::printf("All 9 tests PASS\n");
+    Test10MenuLowerCount();
+    Test11MenuWiring();
+    std::printf("All 11 tests PASS\n");
     return 0;
 }
