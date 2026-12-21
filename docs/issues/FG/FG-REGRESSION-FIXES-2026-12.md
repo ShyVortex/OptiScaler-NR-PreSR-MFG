@@ -49,7 +49,9 @@
   other call site.
 - **Solution:** added `AmpereMfgLoader::OpenSourceProxyBridgeHookSupported()` mirroring the INI decision (explicit
   `1`/`true` enables; `0`/`false` disables; otherwise unavailable on Turing/internal). The menu now disables the
-  checkbox when the proxy hook cannot exist and explains how to enable it; the configured value is preserved.
+  checkbox when the proxy hook cannot exist and explains how to enable it; the configured value is preserved. The
+  checkbox is only drawn when `State::Instance().isRunningOnLinux` is true, because the proxy CuModule bridge never
+  runs on Windows.
 - **Tests:** helper cases in `tests/sdli1995_043_ini_unit.cpp`; menu/helper wiring in
   `tests/dlssg_sm86_open_source_unit.cpp`.
 

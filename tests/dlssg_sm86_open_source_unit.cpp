@@ -109,7 +109,8 @@ int main()
     assert(Contains(menu, "Try proxy CuModule bridge##sm86"));
     assert(Contains(menu, "OpenSourceProxyBridgeHookSupported("));
     assert(Contains(menu, "ImGui::BeginDisabled(!hookSupported);"));
-    assert(Contains(menu, "status.Variant == AmpereMfgLoader::ModVariant::DlssgSm86OpenSource && canReadSdli043"));
+    assert(Contains(menu, "status.Variant == AmpereMfgLoader::ModVariant::DlssgSm86OpenSource && canReadSdli043 &&"));
+    assert(Contains(menu, "State::Instance().isRunningOnLinux)"));
     assert(Contains(menu, "dlssg_sm86-open-source"));
     assert(!Contains(menu, "sdli1995 Ampere/Turing unlock"));
     assert(!Contains(statusH, "sdli1995 0.4.1 and newer"));

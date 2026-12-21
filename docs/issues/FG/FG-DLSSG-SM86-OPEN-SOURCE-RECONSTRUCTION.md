@@ -193,9 +193,9 @@ Genuine integration/process gaps verified from source, binaries, and builds:
     while OptiScaler's own `LinuxCuModuleBridge` is on, and turns it on when OptiScaler's bridge is
     explicitly off so Linux DLSS-G always has one bridge. Explicit `true`/`false` in
     `AmpereMfgOpenSourceCuModuleBridge` (SoftDefault, parsed/saved, documented in `OptiScaler.ini`, exposed
-    as **Try proxy CuModule bridge** only for the loaded open-source 0.4.3+ build) wins; the toggle is
-    disabled with an explanation when `SpoofArchToGame=0` prevents the proxy NVAPI hook (RTX 20 or Internal
-    mode). OptiScaler's own `[DLSSG] LinuxCuModuleBridge` is consulted only for this auto fallback.
+    as **Try proxy CuModule bridge** only on Linux (`isRunningOnLinux`) for the loaded open-source 0.4.3+ build) wins;
+    the toggle is disabled with an explanation when `SpoofArchToGame=0` prevents the proxy NVAPI hook (RTX 20 or
+    Internal mode), and is hidden on Windows where the proxy bridge never runs. OptiScaler's own `[DLSSG] LinuxCuModuleBridge` is consulted only for this auto fallback.
   - Standalone / factory use keeps the proxy bridge on (`[DLSSG] LinuxCuModuleBridge=auto` in
     the factory INI). `false` disables both the proxy CuModule functions and its Cubin retarget
     wrapper; `DXVK_NVAPI_CUBIN_RETARGET_SM=0` disables only the Cubin wrapper. The proxy applies the

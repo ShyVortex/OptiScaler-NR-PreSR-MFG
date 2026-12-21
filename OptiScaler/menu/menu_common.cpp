@@ -4187,7 +4187,8 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                                "Save Settings and restart to apply.");
             }
 
-            if (status.Variant == AmpereMfgLoader::ModVariant::DlssgSm86OpenSource && canReadSdli043)
+            if (status.Variant == AmpereMfgLoader::ModVariant::DlssgSm86OpenSource && canReadSdli043 &&
+                State::Instance().isRunningOnLinux)
             {
                 const bool hookSupported = AmpereMfgLoader::OpenSourceProxyBridgeHookSupported(
                     config->FGDLSSGAmpereMfgSpoofArchToGame.value_or("auto"), State::Instance().ampereMfgInternalActive,
