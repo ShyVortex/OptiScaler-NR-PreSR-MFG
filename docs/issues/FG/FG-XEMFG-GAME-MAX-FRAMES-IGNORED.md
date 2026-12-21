@@ -155,6 +155,11 @@ Split the two meanings of "ceiling".
   the same intent: `xefg_menu_multiplier_queue_unit` (5 queueing sites) and `xemfg_dynamic_mfg_unit` (indentation).
   All XeMFG / XeFG tests and every test reading `menu_common.cpp` or `Streamline_Hooks.cpp` pass. Not compiled with
   MSVC yet: the Task 6 build does that.
-- To be filled in by Task 6: in-game checks (TLOU2 and Lost
+- **Task 6, test build:** `0.10.17-pre2` (`0702bc41`), Build (No Signing) run 50770364757: success (first MSVC compile).
+- **Task 6, Linux (maintainer, 2026-12-21):** `Source=OptiScaler` regression run on the environment of §1: no
+  regressions, behaves as before.
+- **Open:** the Windows `Source=Game` checks (TLOU2 and Lost Soul Aside, `MaxInterpolatedFrames` 4 and 2, the game's
+  list stops at 5X / 3X; slider moved live after an FG toggle and a swapchain recreation, no `cannot be greater than the
+  maximum` error). (TLOU2 and Lost
 Soul Aside on Windows with `MaxInterpolatedFrames` 4 and 2; slider moved live after an FG toggle and a swapchain
 recreation; `Source=OptiScaler` in Metro 2033 Redux on Linux unchanged).
