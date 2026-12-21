@@ -569,6 +569,9 @@
     <ClInclude Include="framegen\xefg\XeFGPacingPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="framegen\xefg\XeMfgGameCeiling.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="framegen\xefg\XeMfgOffPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>

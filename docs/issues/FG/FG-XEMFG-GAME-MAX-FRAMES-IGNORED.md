@@ -92,7 +92,9 @@ override can reach 6X too.
 - `OptiScaler.ini` ("Default (auto) is 3"), the menu (`value_or(XeMfgOffPolicy::DefaultFrames)` = 3) and `.agents/CONTEXT.md`
   say 3.
 - With `MaxInterpolatedFrames=auto`, `Source=OptiScaler` starts at 3X while the menu shows 4X.
-- The new game-facing maximum must not add a third reading. Task 2 asks which default to use everywhere.
+- **Decision (2026-12-21): 3 (4X) everywhere.** `Config.h` now defaults to 3 and `dllmain.cpp` reads
+  `value_or_default()`. With `MaxInterpolatedFrames=auto`, `Source=OptiScaler` now starts at 4X, as the INI and the menu
+  always said.
 
 ## 5. Audit of Earlier Attempts
 
@@ -133,6 +135,9 @@ Split the two meanings of "ceiling".
 
 ## 7. Verification
 
-To be filled in by Tasks 2–6: unit test `tests/xemfg_game_max_frames_unit.cpp`, then in-game checks (TLOU2 and Lost
+- **Task 2:** `OptiScaler/framegen/xefg/XeMfgGameCeiling.h` (`ConfiguredMax`, `GameFacingMax`, `ClampRequest`) and
+  `tests/xemfg_game_max_frames_unit.cpp`, 7/7 PASS. Not wired yet. Existing XeMFG tests still pass (off switch, menu
+  exclusion, SR, loader, Dynamic MFG, off reason, Streamline MFG).
+- To be filled in by Tasks 3–6: wiring, then in-game checks (TLOU2 and Lost
 Soul Aside on Windows with `MaxInterpolatedFrames` 4 and 2; slider moved live after an FG toggle and a swapchain
 recreation; `Source=OptiScaler` in Metro 2033 Redux on Linux unchanged).
