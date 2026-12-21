@@ -17,6 +17,7 @@
 #include <menu/menu_overlay_base.h>
 #include <framegen/nvngx/Nvngx_FG.h>
 #include <framegen/dlssg/MfgUnlock.h>
+#include <framegen/xefg/XeMfgGameCeiling.h>
 #include <framegen/xefg/XeMfgLoader.h>
 #include <dlssnr/DlssNr_MemoryRelease.h>
 #include <dlssnr/DlssNr_VideoMemory.h>
@@ -1269,11 +1270,34 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
         if (result == sl::Result::eOk)
         {
             const auto previousMode = state.dlssgLastSetMode;
+            uint32_t reflexFrameCount = newOptions.mode == sl::DLSSGMode::eOff ? 0 : newOptions.numFramesToGenerate;
             if (state.activeFgOutput == FGOutput::XeFG)
             {
                 static bool initialSyncDone = false;
-                const uint32_t targetCount =
-                    (newOptions.mode == sl::DLSSGMode::eOff) ? 0 : newOptions.numFramesToGenerate;
+                const uint32_t requestedCount = reflexFrameCount;
+                uint32_t targetCount = requestedCount;
+
+                // XeMFG Source=Game: MaxInterpolatedFrames caps what the game asked for (XeMfgGameCeiling.h). The
+                // game's options never reach Streamline in this mode (FGInput=DLSSG), so only XeFG's count changes.
+                if (XeMfgLoader::EnabledForSession())
+                {
+                    const unsigned int gameMax = XeMfgLoader::GameFacingMax(1);
+                    targetCount = XeMfgGameCeiling::ClampRequest(requestedCount, gameMax);
+
+                    static uint32_t lastLoggedRequest = 0;
+                    static uint32_t lastLoggedTarget = 0;
+                    if (targetCount != requestedCount &&
+                        (requestedCount != lastLoggedRequest || targetCount != lastLoggedTarget))
+                    {
+                        LOG_INFO("XeMFG: game asked for {}X, capped at {}X (maximum offered to the game: {} "
+                                 "generated frames)",
+                                 requestedCount + 1, targetCount + 1, gameMax);
+                    }
+                    lastLoggedRequest = targetCount != requestedCount ? requestedCount : 0;
+                    lastLoggedTarget = targetCount != requestedCount ? targetCount : 0;
+                }
+                reflexFrameCount = targetCount;
+
                 const bool modeChanged = (previousMode != newOptions.mode);
                 const bool countChanged = (state.dlssgDetectedInterpolationCount != static_cast<int>(targetCount));
 
@@ -1302,8 +1326,7 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
                 }
             }
             state.dlssgLastSetMode = newOptions.mode;
-            ReflexHooks::setDlssgFrameCount(newOptions.mode == sl::DLSSGMode::eOff ? 0
-                                                                                   : newOptions.numFramesToGenerate);
+            ReflexHooks::setDlssgFrameCount(reflexFrameCount);
             // The runtime can accept native/safety options while individual UI
             // overrides remain unapplied. Acknowledge only a fully applied request.
             const bool requestedActive =

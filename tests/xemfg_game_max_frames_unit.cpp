@@ -20,6 +20,9 @@
 // 7. One default everywhere: Config.h, dllmain.cpp, the menu policy and the INI say 3.
 // 8. Wiring: every maximum reported to the game (Streamline GetState / SetOptions, NGX MultiFrameCountMax) goes through
 //    XeMfgLoader::GameFacingMax; the RTX 40 lines are untouched.
+// 9. Wiring: hkslDLSSGSetOptions caps the game's count with ClampRequest before XeFG, only while XeMFG runs, and the
+//    capped count feeds SetInterpolatedFrameCount, dlssgDetectedInterpolationCount and Reflex. No Deactivate, no
+//    fg->Mutex, eOff still gives 0.
 //
 // g++ -std=c++20 -Wall -Wextra tests/xemfg_game_max_frames_unit.cpp -o /tmp/xemfg_game_max_frames_unit
 
@@ -123,7 +126,7 @@ static void Test8ReportingWiring()
 
     const std::string streamline = ReadFile("OptiScaler/hooks/Streamline_Hooks.cpp");
     assert(streamline.find("XeMfgLoader::EffectiveMax") == std::string::npos);
-    assert(Count(streamline, "XeMfgLoader::GameFacingMax(") == 5);
+    assert(Count(streamline, "XeMfgLoader::GameFacingMax(") == 6); // 5 reports + the request clamp
     assert(streamline.find("? XeMfgLoader::GameFacingMax(1)") != std::string::npos);
     assert(streamline.find("state.numFramesToGenerateMax = XeMfgLoader::GameFacingMax(1);") != std::string::npos);
     assert(
@@ -140,6 +143,40 @@ static void Test8ReportingWiring()
     std::printf("Test 8 PASS: every game-facing maximum goes through GameFacingMax\n");
 }
 
+static std::string Between(const std::string& text, const std::string& from, const std::string& to)
+{
+    const size_t start = text.find(from);
+    assert(start != std::string::npos);
+    const size_t end = text.find(to, start);
+    assert(end != std::string::npos);
+    return text.substr(start, end - start);
+}
+
+static void Test9RequestClampWiring()
+{
+    const std::string streamline = ReadFile("OptiScaler/hooks/Streamline_Hooks.cpp");
+    const std::string branch =
+        Between(streamline, "uint32_t reflexFrameCount = ", "state.dlssgLastSetMode = newOptions.mode;");
+
+    assert(branch.find("newOptions.mode == sl::DLSSGMode::eOff ? 0 : newOptions.numFramesToGenerate") !=
+           std::string::npos);
+    const size_t gate = branch.find("if (XeMfgLoader::EnabledForSession())");
+    const size_t clamp = branch.find("targetCount = XeMfgGameCeiling::ClampRequest(requestedCount, gameMax);");
+    const size_t set = branch.find("state.currentFG->SetInterpolatedFrameCount(targetCount)");
+    assert(gate != std::string::npos && clamp != std::string::npos && set != std::string::npos);
+    assert(gate < clamp && clamp < set);
+    assert(branch.find("const unsigned int gameMax = XeMfgLoader::GameFacingMax(1);") != std::string::npos);
+    assert(branch.find("reflexFrameCount = targetCount;") != std::string::npos);
+    assert(branch.find("state.dlssgDetectedInterpolationCount = static_cast<int>(targetCount);") != std::string::npos);
+    assert(branch.find("Deactivate(") == std::string::npos);
+    assert(branch.find("Mutex") == std::string::npos);
+
+    assert(streamline.find("ReflexHooks::setDlssgFrameCount(reflexFrameCount);") != std::string::npos);
+    assert(streamline.find("ReflexHooks::setDlssgFrameCount(newOptions.mode == sl::DLSSGMode::eOff ? 0") ==
+           std::string::npos);
+    std::printf("Test 9 PASS: the game's request is capped before XeFG and Reflex\n");
+}
+
 int main()
 {
     Test1ConfiguredUnderProvider();
@@ -150,6 +187,7 @@ int main()
     Test6RequestClamp();
     Test7OneDefault();
     Test8ReportingWiring();
-    std::printf("All 8 tests PASS\n");
+    Test9RequestClampWiring();
+    std::printf("All 9 tests PASS\n");
     return 0;
 }

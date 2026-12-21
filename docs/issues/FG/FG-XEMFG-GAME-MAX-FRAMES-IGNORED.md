@@ -142,6 +142,12 @@ Split the two meanings of "ceiling".
   replaces `EffectiveMax` at the six places of §4.2. The test's wiring check (Test 8) passes, 8/8. The `MfgUnlock` lines
   are unchanged; `streamline_mfg_options`, `ada_mfg_streamline_caps`, `xefg_mfg_streamline`, `ngx_parameter_dlssg` and
   `streamline_dlssg_hook_ownership` still pass. `tests/xemfg_config` (MSVC only) was not run here.
-- To be filled in by Tasks 4–6: request clamp, menu, then in-game checks (TLOU2 and Lost
+- **Task 4:** the XeFG branch of `hkslDLSSGSetOptions` caps the game's count with `ClampRequest(requested,
+  GameFacingMax(1))` while XeMFG runs, and logs `XeMFG: game asked for NX, capped at MX ...` once per change. The capped
+  count feeds `SetInterpolatedFrameCount`, `dlssgDetectedInterpolationCount`, `FGXeFGInterpolationCount` and
+  `ReflexHooks::setDlssgFrameCount` (`reflexFrameCount`); eOff still gives 0. Test 9 passes, 9/9.
+  `tests/reflex_fg_count_flap_unit.cpp` Test 5 now checks the `reflexFrameCount` form (same intent: eOff gives 0). All 12
+  tests that read `Streamline_Hooks.cpp` pass.
+- To be filled in by Tasks 5–6: menu, then in-game checks (TLOU2 and Lost
 Soul Aside on Windows with `MaxInterpolatedFrames` 4 and 2; slider moved live after an FG toggle and a swapchain
 recreation; `Source=OptiScaler` in Metro 2033 Redux on Linux unchanged).
