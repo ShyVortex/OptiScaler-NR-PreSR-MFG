@@ -420,8 +420,8 @@ description: Architecture, frame generation, and safety rules for OptiScaler
        - Never force `SyncInterval=1` / strip the tearing flag on the unlocker's DLSS-G presents as a tearing fix: it was tried for XeMFG and kept only as opt-in `ExtraPacing`. For tearing with the RTX 20/30 unlocker, point users to XeMFG + Extra Pacing + an output FPS cap.
        - Documentation: `docs/issues/FG/FG-VSYNC-EXTERNAL-FG-MODE-MENU.md`. Associated test: `tests/vsync_external_mode_unit.cpp`.
      - **Multiplier Ceiling Uncap (`XeFG_Dx12.cpp`)**:
-       - `_maxInterpolationCount` must be initialized to `std::max(_maxInterpolationCount, 5)` in `CreateSwapchain` / `CreateSwapchain1` when `XeMfgLoader::EnabledForSession()`.
-       - `SetInterpolatedFrameCount` and `Dispatch` must compute `effectiveMax` via `std::max(_maxInterpolationCount, XeMfgLoader::EffectiveMax(_maxInterpolationCount))` rather than stock ceiling 1, dynamically raising `_maxInterpolationCount` and synchronizing `XeMfgLoader::SetMaxGeneratedFrames(count)` live.
+       - While XeMFG runs (`XeMfgLoader::AnyEnabledForSession()`), `CreateSwapchain` / `CreateSwapchain1` raise `_maxInterpolationCount` to at least 5 after `GetProperties`. The swapchain init, `Dispatch` and `SetInterpolatedFrameCount` compute `effectiveMax` as `std::max(_maxInterpolationCount, 5)` instead of the stock ceiling 1. 5 is the provider ceiling that `TryApply` always patches.
+       - `SetInterpolatedFrameCount` only clamps to that maximum, sets the active count and raises `_maxInterpolationCount` if needed. It never calls `XeMfgLoader::SetMaxGeneratedFrames`, because the active count is separate from the provider ceiling (`9b5b38fd`). The only live ceiling rewrite is the `Source=OptiScaler` slider. Associated test: `tests/xemfg_multiplier_and_burst_pacing_unit.cpp` (Tests 1–3, and Test 17 reads `XeFG_Dx12.cpp`).
      - **`Source=Game` offers only `MaxInterpolatedFrames` (verified in-game on Windows, The Last of Us Part II and Lost Soul Aside, v0.10.17-pre2; `Source=OptiScaler` unchanged on Linux; [fork #70](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/issues/70))**:
        - The provider ceiling and the maximum offered to the game are separate. `TryApply` always patches 5, and it must stay 5: the provider copies `U4` into its swapchain context at init and refuses a later count above it with `INVALID_ARGUMENT`. Never patch the INI value at startup (`ff631e1d`).
        - Everything the game is told goes through `XeMfgLoader::GameFacingMax(native)` (`OptiScaler/framegen/xefg/XeMfgGameCeiling.h`): `EffectiveMax`, lowered to `MaxInterpolatedFrames` only with `Source=Game`, read live. It replaces `EffectiveMax` in the dummy and real `hkslDLSSGGetState` reports, `numFramesToGenerateMax`, `optiState.dlssgMfgMax`, `state.dlssgMfgMax` ("Override DLSSG Ratio" clamp) and the NGX `countMax` (`NVNGX_Parameter.cpp`). The `MfgUnlock::EffectiveMax` lines (RTX 40) stay as they are.
@@ -523,7 +523,7 @@ description: Architecture, frame generation, and safety rules for OptiScaler
        - `tests/xefg_diagnostic_ring_unit.cpp` (Tests 1–6)
        - `tests/xefg_main_pacing_alignment_unit.cpp` (Tests 1–6)
        - `tests/xefg_pacing_engine_unit.cpp` (Tests 1–7)
-       - `tests/xemfg_multiplier_and_burst_pacing_unit.cpp` (Tests 1–16)
+       - `tests/xemfg_multiplier_and_burst_pacing_unit.cpp` (Tests 1–17)
        - `tests/xemfg_sr_crash_fix_unit.cpp` (Tests 1–5)
        - `tests/xemfg_sr_parity_unit.cpp` (Tests 1–6)
        - `tests/xemfg_sr_unit.cpp` (Tests 1–11)
