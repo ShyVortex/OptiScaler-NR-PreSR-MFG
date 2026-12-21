@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -39,21 +41,26 @@
 //     pure engine render time measurement (subtracting anti-clump wait from deltaNs).
 // 16. Pacing deduplication under provider scheduler: avoids redundant WaitUntil while preserving
 //     full cadence on the final generated frame (0x220467).
+// 17. Source shape of XeFG_Dx12.cpp: effectiveMax is std::max(_maxInterpolationCount, 5) while XeMFG runs, and
+//     XeFG_Dx12 never rewrites the provider ceiling (no SetMaxGeneratedFrames, no EffectiveMax; 9b5b38fd).
 
 namespace XeMfgPacingTest
 {
 
 constexpr int32_t SampleCount = 15;
 
-// Mock XeMfgLoader session state
+// Mock XeMfgLoader session state. XeFG_Dx12 only asks whether XeMFG runs: the provider ceiling is always patched to
+// 5 by TryApply, and the active count never rewrites it (9b5b38fd). ceilingRewrites counts any rewrite the simulated
+// XeFG_Dx12 would make, so the tests can assert there are none.
 struct MockXeMfgLoader
 {
     static inline bool sessionActive = false;
-    static inline int liveCeiling = 5;
+    static inline int ceilingRewrites = 0;
+
+    static constexpr int kProviderCeiling = 5; // XeMfgLoader kMaxSupportedFrames
 
     static bool AnyEnabledForSession() { return sessionActive; }
-    static int EffectiveMax(int stockMax) { return sessionActive ? liveCeiling : stockMax; }
-    static void SetMaxGeneratedFrames(int count) { liveCeiling = count; }
+    static void SetMaxGeneratedFrames(int) { ++ceilingRewrites; }
 };
 
 // Simulated XeFG_Dx12 multiplier management logic
@@ -68,16 +75,16 @@ struct SimulatedXeFGContext
     {
         if (MockXeMfgLoader::AnyEnabledForSession())
         {
-            maxInterpolationCount = std::max(maxInterpolationCount, 5);
+            maxInterpolationCount = std::max(maxInterpolationCount, MockXeMfgLoader::kProviderCeiling);
         }
     }
 
     bool SetInterpolatedFrameCount(uint32_t count)
     {
-        const int effectiveMax =
-            MockXeMfgLoader::AnyEnabledForSession()
-                ? std::max(maxInterpolationCount, MockXeMfgLoader::EffectiveMax(maxInterpolationCount))
-                : maxInterpolationCount;
+        // Same as XeFG_Dx12.cpp: int effectiveMax = _maxInterpolationCount; if XeMFG runs, std::max(effectiveMax, 5).
+        int effectiveMax = maxInterpolationCount;
+        if (MockXeMfgLoader::AnyEnabledForSession())
+            effectiveMax = std::max(effectiveMax, MockXeMfgLoader::kProviderCeiling);
 
         uint32_t clampedCount = count;
         if (effectiveMax > 0 && clampedCount > static_cast<uint32_t>(effectiveMax))
@@ -95,20 +102,16 @@ struct SimulatedXeFGContext
         activeInterpolationCount = clampedCount;
         maxInterpolationCount = std::max(maxInterpolationCount, static_cast<int>(clampedCount));
 
-        if (MockXeMfgLoader::AnyEnabledForSession())
-        {
-            MockXeMfgLoader::SetMaxGeneratedFrames(clampedCount);
-        }
-
+        // No XeMfgLoader::SetMaxGeneratedFrames here: the active count is separate from the provider ceiling.
         return !clamped;
     }
 
     uint32_t ValidateDispatchCount(uint32_t requestedCount)
     {
-        const int effectiveMax =
-            MockXeMfgLoader::AnyEnabledForSession()
-                ? std::max(maxInterpolationCount, MockXeMfgLoader::EffectiveMax(maxInterpolationCount))
-                : maxInterpolationCount;
+        // Same as XeFG_Dx12.cpp: int effectiveMax = _maxInterpolationCount; if XeMFG runs, std::max(effectiveMax, 5).
+        int effectiveMax = maxInterpolationCount;
+        if (MockXeMfgLoader::AnyEnabledForSession())
+            effectiveMax = std::max(effectiveMax, MockXeMfgLoader::kProviderCeiling);
 
         if (effectiveMax > 0 && requestedCount > static_cast<uint32_t>(effectiveMax))
             return static_cast<uint32_t>(effectiveMax);
@@ -423,7 +426,7 @@ int main()
     // Test 1: Multiplier uncap in XeFG_Dx12 with active XeMFG session
     {
         XeMfgPacingTest::MockXeMfgLoader::sessionActive = true;
-        XeMfgPacingTest::MockXeMfgLoader::liveCeiling = 5;
+        XeMfgPacingTest::MockXeMfgLoader::ceilingRewrites = 0;
 
         XeMfgPacingTest::SimulatedXeFGContext ctx;
         ctx.OnInitSwapchain();
@@ -436,8 +439,13 @@ int main()
             assert(ok && "SetInterpolatedFrameCount must succeed for 1..5 without clamping");
             assert(ctx.activeInterpolationCount == static_cast<int>(count));
             assert(!ctx.clamped && "No clamping warning should be triggered");
-            assert(XeMfgPacingTest::MockXeMfgLoader::liveCeiling == static_cast<int>(count));
         }
+
+        // Lowering the active count never lowers what is accepted next: 2 then 5 still succeeds.
+        assert(ctx.SetInterpolatedFrameCount(2) && ctx.activeInterpolationCount == 2);
+        assert(ctx.SetInterpolatedFrameCount(5) && ctx.activeInterpolationCount == 5);
+        assert(XeMfgPacingTest::MockXeMfgLoader::ceilingRewrites == 0 &&
+               "SetInterpolatedFrameCount must never rewrite the provider ceiling");
 
         printf("  [PASS] Test 1: XeFG_Dx12 multiplier ceiling uncap supports 2X-6X live without clamping.\n");
     }
@@ -463,7 +471,6 @@ int main()
     // Test 3: Dispatch validation allows un-capped interpolation count up to effectiveMax
     {
         XeMfgPacingTest::MockXeMfgLoader::sessionActive = true;
-        XeMfgPacingTest::MockXeMfgLoader::liveCeiling = 5;
 
         XeMfgPacingTest::SimulatedXeFGContext ctx;
         ctx.OnInitSwapchain();
@@ -885,6 +892,34 @@ int main()
         }
 
         printf("  [PASS] Test 16: Pacing deduplication under provider scheduler verified (no redundant WaitUntil).\n");
+    }
+
+    // Test 17: source shape of XeFG_Dx12.cpp matches the simulation above
+    {
+        std::ifstream in("OptiScaler/framegen/xefg/XeFG_Dx12.cpp", std::ios::binary);
+        assert(in && "run from the repository root");
+        std::stringstream ss;
+        ss << in.rdbuf();
+        const std::string src = ss.str();
+
+        auto count = [&src](const std::string& needle)
+        {
+            size_t n = 0;
+            for (size_t pos = src.find(needle); pos != std::string::npos; pos = src.find(needle, pos + needle.size()))
+                ++n;
+            return n;
+        };
+
+        // CreateSwapchain / CreateSwapchain1 raise the stored maximum after GetProperties.
+        assert(count("_maxInterpolationCount = std::max(_maxInterpolationCount, 5);") == 2);
+        // Both swapchain inits, Dispatch and SetInterpolatedFrameCount use the provider ceiling 5.
+        assert(count("effectiveMax = std::max(effectiveMax, 5);") == 4);
+        assert(count("if (XeMfgLoader::AnyEnabledForSession())") >= 6);
+        // XeFG_Dx12 never rewrites or reads the live ceiling (9b5b38fd).
+        assert(count("SetMaxGeneratedFrames") == 0);
+        assert(count("XeMfgLoader::EffectiveMax") == 0);
+
+        printf("  [PASS] Test 17: XeFG_Dx12 uses the provider ceiling 5 and never rewrites it.\n");
     }
 
     printf("[+] All XeMFG Multiplier Unlock, Non-Blocking Pacing & Swapchain Init Unit Tests PASSED successfully!\n");
