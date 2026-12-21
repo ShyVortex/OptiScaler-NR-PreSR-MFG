@@ -18,6 +18,8 @@
 // 5. Out-of-range MaxInterpolatedFrames gives the default (3 = 4X).
 // 6. A request above the maximum is capped; at or below it is unchanged; 0 (eOff) stays 0.
 // 7. One default everywhere: Config.h, dllmain.cpp, the menu policy and the INI say 3.
+// 8. Wiring: every maximum reported to the game (Streamline GetState / SetOptions, NGX MultiFrameCountMax) goes through
+//    XeMfgLoader::GameFacingMax; the RTX 40 lines are untouched.
 //
 // g++ -std=c++20 -Wall -Wextra tests/xemfg_game_max_frames_unit.cpp -o /tmp/xemfg_game_max_frames_unit
 
@@ -102,6 +104,42 @@ static void Test7OneDefault()
     std::printf("Test 7 PASS: MaxInterpolatedFrames defaults to 3 everywhere\n");
 }
 
+static size_t Count(const std::string& text, const std::string& needle)
+{
+    size_t count = 0;
+    for (size_t pos = text.find(needle); pos != std::string::npos; pos = text.find(needle, pos + needle.size()))
+        ++count;
+    return count;
+}
+
+static void Test8ReportingWiring()
+{
+    const std::string loader = ReadFile("OptiScaler/framegen/xefg/XeMfgLoader.cpp");
+    assert(loader.find("unsigned int GameFacingMax(unsigned int nativeMaximum)") != std::string::npos);
+    assert(loader.find("const unsigned int providerMax = EffectiveMax(nativeMaximum);") != std::string::npos);
+    assert(loader.find("XeMfgGameCeiling::GameFacingMax(providerMax, config->XeMfgMaxFrames.value_or_default(),") !=
+           std::string::npos);
+    assert(loader.find("!IsSourceOptiScaler());") != std::string::npos);
+
+    const std::string streamline = ReadFile("OptiScaler/hooks/Streamline_Hooks.cpp");
+    assert(streamline.find("XeMfgLoader::EffectiveMax") == std::string::npos);
+    assert(Count(streamline, "XeMfgLoader::GameFacingMax(") == 5);
+    assert(streamline.find("? XeMfgLoader::GameFacingMax(1)") != std::string::npos);
+    assert(streamline.find("state.numFramesToGenerateMax = XeMfgLoader::GameFacingMax(1);") != std::string::npos);
+    assert(
+        streamline.find("static_cast<int>(XeMfgLoader::GameFacingMax(std::max(0, state.dlssgMfgMax.value_or(0))));") !=
+        std::string::npos);
+    assert(streamline.find("optiState.dlssgMfgMax = static_cast<int>(XeMfgLoader::GameFacingMax(optiState.dlssgMfgMax."
+                           "value_or(0)));") != std::string::npos);
+    // RTX 40 unlocker reporting stays on its own ceiling (rule 1).
+    assert(Count(streamline, "MfgUnlock::EffectiveMax(") >= 3);
+
+    const std::string ngx = ReadFile("OptiScaler/NVNGX_Parameter.cpp");
+    assert(ngx.find("XeMfgLoader::EffectiveMax") == std::string::npos);
+    assert(ngx.find("countMax = static_cast<int>(XeMfgLoader::GameFacingMax(1));") != std::string::npos);
+    std::printf("Test 8 PASS: every game-facing maximum goes through GameFacingMax\n");
+}
+
 int main()
 {
     Test1ConfiguredUnderProvider();
@@ -111,6 +149,7 @@ int main()
     Test5OutOfRange();
     Test6RequestClamp();
     Test7OneDefault();
-    std::printf("All 7 tests PASS\n");
+    Test8ReportingWiring();
+    std::printf("All 8 tests PASS\n");
     return 0;
 }

@@ -138,6 +138,10 @@ Split the two meanings of "ceiling".
 - **Task 2:** `OptiScaler/framegen/xefg/XeMfgGameCeiling.h` (`ConfiguredMax`, `GameFacingMax`, `ClampRequest`) and
   `tests/xemfg_game_max_frames_unit.cpp`, 7/7 PASS. Not wired yet. Existing XeMFG tests still pass (off switch, menu
   exclusion, SR, loader, Dynamic MFG, off reason, Streamline MFG).
-- To be filled in by Tasks 3–6: wiring, then in-game checks (TLOU2 and Lost
+- **Task 3:** `XeMfgLoader::GameFacingMax(native)` (= `EffectiveMax`, lowered with `Source=Game`, config read live)
+  replaces `EffectiveMax` at the six places of §4.2. The test's wiring check (Test 8) passes, 8/8. The `MfgUnlock` lines
+  are unchanged; `streamline_mfg_options`, `ada_mfg_streamline_caps`, `xefg_mfg_streamline`, `ngx_parameter_dlssg` and
+  `streamline_dlssg_hook_ownership` still pass. `tests/xemfg_config` (MSVC only) was not run here.
+- To be filled in by Tasks 4–6: request clamp, menu, then in-game checks (TLOU2 and Lost
 Soul Aside on Windows with `MaxInterpolatedFrames` 4 and 2; slider moved live after an FG toggle and a swapchain
 recreation; `Source=OptiScaler` in Metro 2033 Redux on Linux unchanged).

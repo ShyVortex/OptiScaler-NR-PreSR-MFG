@@ -334,7 +334,7 @@ static sl::Result dummy_slDLSSGGetState(const sl::ViewportHandle& viewport, sl::
     {
         const unsigned int maximum =
             State::Instance().activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession()
-                ? XeMfgLoader::EffectiveMax(1)
+                ? XeMfgLoader::GameFacingMax(1)
                 : 1;
         state.numFramesToGenerateMax = maximum;
         state.bIsVsyncSupportAvailable = sl::Boolean::eTrue;
@@ -1375,7 +1375,8 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
 #endif
         if (state.activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession())
         {
-            state.dlssgMfgMax = static_cast<int>(XeMfgLoader::EffectiveMax(std::max(0, state.dlssgMfgMax.value_or(0))));
+            state.dlssgMfgMax =
+                static_cast<int>(XeMfgLoader::GameFacingMax(std::max(0, state.dlssgMfgMax.value_or(0))));
         }
 
         // Do not issue an extra GetState here: it consumes the runtime's
@@ -1441,7 +1442,7 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
 
         const unsigned int maximum =
             State::Instance().activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession()
-                ? XeMfgLoader::EffectiveMax(1)
+                ? XeMfgLoader::GameFacingMax(1)
                 : 1;
         if (originalStructVersion >= 2)
         {
@@ -1521,7 +1522,7 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
 #endif
     if (optiState.activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession())
     {
-        optiState.dlssgMfgMax = static_cast<int>(XeMfgLoader::EffectiveMax(optiState.dlssgMfgMax.value_or(0)));
+        optiState.dlssgMfgMax = static_cast<int>(XeMfgLoader::GameFacingMax(optiState.dlssgMfgMax.value_or(0)));
     }
 
     if (optiState.activeFgInput == FGInput::DLSSG)
@@ -1551,7 +1552,7 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
         if (originalStructVersion >= 2)
         {
             if (optiState.activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession())
-                state.numFramesToGenerateMax = XeMfgLoader::EffectiveMax(1);
+                state.numFramesToGenerateMax = XeMfgLoader::GameFacingMax(1);
             else
                 state.numFramesToGenerateMax = 1;
         }
