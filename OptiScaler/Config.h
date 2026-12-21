@@ -746,10 +746,11 @@ class Config
     // Linux / vkd3d-proton D3D12 CuModule bridge for DLSS-G (FG-LINUX-DLSSG-CUMODULE-BRIDGE.md). auto = on; false
     // turns off both the CuModule functions and the Cubin retarget wrapper. Read when the game queries NVAPI: restart.
     CustomOptional<bool> FGDLSSGLinuxCuModuleBridge { true };
-    // Open-source dlssg_sm86 reconstruction only: try the proxy's own CuModule bridge under OptiScaler. Default
-    // false: OptiScaler writes [DLSSG] LinuxCuModuleBridge=false into the proxy INI so its verified
-    // NvApiCuModuleBridge is the active Linux path. true enables the proxy bridge (debug/comparison; restart).
-    CustomOptional<bool> FGDLSSGAmpereMfgOpenSourceCuModuleBridge { false };
+    // Open-source dlssg_sm86 reconstruction only: try the proxy's own CuModule bridge under OptiScaler.
+    // auto/unset (default): off while OptiScaler's LinuxCuModuleBridge is on; on when OptiScaler's bridge is
+    // explicitly off, so Linux DLSS-G always has one bridge. true/false explicitly enable/disable the proxy bridge.
+    // Only effective when the proxy installs its NVAPI hook (not with SpoofArchToGame=0 on Turing/Internal mode).
+    CustomOptional<bool, SoftDefault> FGDLSSGAmpereMfgOpenSourceCuModuleBridge { false };
     CustomOptional<bool> FGDLSSGSmoothMotion {
         false
     }; // NVIDIA Smooth Motion pacing/interpolation via DRS (strictly opt-in, default false)

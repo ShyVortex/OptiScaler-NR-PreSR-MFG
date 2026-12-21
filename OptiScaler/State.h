@@ -178,6 +178,12 @@ class State
     uint64_t dlssgLastFrame = 0;
     uint32_t delayMenuRenderBy = 0;
     bool menuOverlayIsVulkan = false;
+    // Persistent D3D indicator: set once a DX11/DX12 swapchain or API is seen and not overwritten by Vulkan
+    // present hooks setting swapchainApi = Vulkan for vkd3d-proton. Used by the DLSS-G menu-delay interlock.
+    bool d3dSwapchainPresented = false;
+    // Set when the Vulkan overlay fails to initialize or stay owner of the process-wide ImGui backend; lets the
+    // DX overlay fall back immediately instead of waiting for the bounded deferral.
+    bool menuOverlayVulkanFailed = false;
 
     // FSR Common
     float lastFsrCameraNear = 0.0f;

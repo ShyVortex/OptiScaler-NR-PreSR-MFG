@@ -3670,6 +3670,12 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         {
             {
                 const auto& probeStatus = AmpereMfgLoader::LastStatus();
+                const char* unlockFamily =
+                    probeStatus.Variant == AmpereMfgLoader::ModVariant::SilyNoMeta
+                        ? "SilyNoMeta"
+                        : (probeStatus.Variant == AmpereMfgLoader::ModVariant::DlssgSm86OpenSource
+                               ? "dlssg_sm86-open-source"
+                               : "sdli1995");
                 const std::string helpText =
                     (probeStatus.Variant == AmpereMfgLoader::ModVariant::SilyNoMeta)
                         ? ("SilyNoMeta Ampere/Turing unlock (" + probeStatus.ModName +
@@ -3680,7 +3686,8 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                            "Supports RTX 20 (SM75) and RTX 30 (SM86) series. Save Settings and restart.\n"
                            "With AmpereMfgMode=Internal, OptiScaler's own FG route stays active and the mod "
                            "serves its DLSS-G output (experimental; startup-only).")
-                        : ("sdli1995 Ampere/Turing unlock. Sideloads the dlssg_for_sm86 proxy.\n"
+                        : (std::string(unlockFamily) +
+                           " Ampere/Turing unlock. Sideloads the dlssg_for_sm86 proxy.\n"
                            "Auto-enables External FG mode: the game controls MFG from its own menu.\n"
                            "Supports RTX 20 (SM75) and RTX 30 (SM86) series. Save Settings and restart.\n"
                            "With AmpereMfgMode=Internal, OptiScaler's own FG route stays active and the mod "
@@ -3863,7 +3870,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 config->FGDLSSGAmpereMfgPreset = std::string(storedPresetOptions[presetIdx]);
             }
             ShowHelpMarker("Preset for UI / HUD recomposition / FG Lite:\n"
-                           "Auto: Let the game or driver profile decide (default). sdli1995 0.4.1 and newer run "
+                           "Auto: Let the game or driver profile decide (default). 0.4.1 and newer run "
                            "Auto as A.\n"
                            "A: Force UI recomposition off.\n"
                            "B: Force UI recomposition on for cleaner HUD inside generated frames (only takes effect if "
@@ -3888,7 +3895,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                                       : 0;
                 if (ImGui::Combo("FG Kernel Mode##sm86", &fgKernelIdx, fgKernelModes, 2))
                     config->FGDLSSGAmpereMfgFgKernelMode = std::string(AmpereMfgSdli043::FgKernelModes[fgKernelIdx]);
-                ShowHelpMarker("Kernels for generated frames (sdli1995 0.4.3+):\n"
+                ShowHelpMarker("Kernels for generated frames (0.4.3+):\n"
                                "Quality: the default, same image as NVIDIA's runtime.\n"
                                "Performance: INT8 2:4 sparse kernels, faster and less video memory, slightly "
                                "different image.\n"
@@ -3937,7 +3944,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     config->FGDLSSGAmpereMfgSrMode = std::string(AmpereMfgSdli043::SrModes[srIdx]);
                 ImGui::EndDisabled();
                 ShowHelpMarker("DLSS Super Resolution on RTX 20 / RTX 30 with the mod's own 310.9.16 DLSS and INT8 "
-                               "kernels (sdli1995 0.4.3+, SR/RR add-on).\n"
+                               "kernels (0.4.3+, SR/RR add-on).\n"
                                "Auto-*: speeds up the Performance and Ultra Performance modes (presets M / L); "
                                "DLAA, Quality and Balanced stay on the game's own model.\n"
                                "M-* / L-*: preset M or L on every quality mode (slower than preset K on Quality).\n"
@@ -3959,7 +3966,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     config->FGDLSSGAmpereMfgRrMode = std::string(AmpereMfgSdli043::RrModes[rrIdx]);
                 ImGui::EndDisabled();
                 ShowHelpMarker("DLSS Ray Reconstruction on RTX 20 / RTX 30 with the mod's own 310.9.0 DLSS-D "
-                               "(preset F) and INT8 kernels (sdli1995 0.4.3+, SR/RR add-on, driver 580+).\n"
+                               "(preset F) and INT8 kernels (0.4.3+, SR/RR add-on, driver 580+).\n"
                                "Mixed: closest to NVIDIA's image. Performance: fastest.\n"
                                "While it runs, the mod's preset F wins over OptiScaler's DLSS-D preset override.\n"
                                "Save Settings and restart to apply.");
@@ -4073,7 +4080,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
             ShowHelpMarker(hwBilinearHonoured
                                ? "SM86 (RTX 30 series) only. 0 = exact output (default); 1 = optional approximate\n"
                                  "hardware bilinear sampling for ~2-4% additional GPU latency reduction.\n"
-                                 "sdli1995 0.4.1 and newer no longer read this setting; it has no effect there.\n"
+                                 "0.4.1 and newer no longer read this setting; it has no effect there.\n"
                                  "Save Settings and restart to apply."
                                : AmpereMfgStatusText::HardwareBilinearIgnoredText);
 
@@ -4182,14 +4189,31 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
 
             if (status.Variant == AmpereMfgLoader::ModVariant::DlssgSm86OpenSource && canReadSdli043)
             {
-                bool proxyBridge = config->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.value_or_default();
+                const bool hookSupported = AmpereMfgLoader::OpenSourceProxyBridgeHookSupported(
+                    config->FGDLSSGAmpereMfgSpoofArchToGame.value_or("auto"), State::Instance().ampereMfgInternalActive,
+                    static_cast<uint32_t>(IdentifyGpu::getPrimaryGpu().nvidiaArchInfo.architecture_id));
+                bool proxyBridge = AmpereMfgLoader::OpenSourceProxyCuModuleBridgeEnabled(
+                    config->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.value_or_default(),
+                    config->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.has_value(),
+                    config->FGDLSSGLinuxCuModuleBridge.value_or_default());
+                ImGui::BeginDisabled(!hookSupported);
                 if (ImGui::Checkbox("Try proxy CuModule bridge##sm86", &proxyBridge))
                     config->FGDLSSGAmpereMfgOpenSourceCuModuleBridge = proxyBridge;
+                ImGui::EndDisabled();
                 ShowHelpMarker(
-                    "Open-source dlssg_sm86 reconstruction only:\n"
-                    "Off (default): OptiScaler writes [DLSSG] LinuxCuModuleBridge=false to the proxy INI so "
-                    "OptiScaler's verified NvApiCuModuleBridge handles Linux DLSS-G.\n"
-                    "On: let the proxy's own CuModule bridge run under OptiScaler (debug/comparison; restart).");
+                    hookSupported
+                        ? "Open-source dlssg_sm86 reconstruction only:\n"
+                          "Auto/unset (default): proxy bridge is off while OptiScaler's NvApiCuModuleBridge is on, "
+                          "and on when OptiScaler's [DLSSG] LinuxCuModuleBridge is explicitly false, so Linux DLSS-G "
+                          "always has a bridge.\n"
+                          "On: let the proxy's own CuModule bridge run under OptiScaler (debug/comparison; "
+                          "restart).\n"
+                          "Off: explicitly disable the proxy bridge (with OptiScaler's bridge off, DLSS-G then has "
+                          "no bridge)."
+                        : "Unavailable: [Compatibility] SpoofArchToGame=0 is generated for this GPU/mode (RTX 20 or "
+                          "AmpereMfgMode=Internal), so the proxy does not install the NVAPI hook that owns its "
+                          "CuModule bridge. Set Game Arch Spoofing=Enabled or keep OptiScaler's own "
+                          "LinuxCuModuleBridge on.");
             }
 
             // Mod Logging Level combo

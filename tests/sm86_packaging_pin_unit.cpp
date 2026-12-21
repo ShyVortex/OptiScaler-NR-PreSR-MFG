@@ -92,6 +92,9 @@ int main()
     assert(Contains(packageScript, "does not state version $Sm86ModVersion; use -UpdateAmpereMfg"));
     assert(Contains(packageScript, "[switch]$UpdateAmpereMfg"));
     assert(Contains(packageScript, "$sm863101Dll = \"$sm86Src\\310.1\\version.dll\""));
+    assert(Contains(packageScript, "if ($UpdateAmpereMfg) {"));
+    assert(Contains(packageScript, "Copy-Item -Path (Join-Path $sm86Src '*') -Destination $localSm86 -Recurse -Force"));
+    assert(Contains(packageScript, "if ($sm86Work) {"));
     assert(packageScript.find("Get-FileHash") < packageScript.find("& 7z x") &&
            "the sdli1995 release zip hash is checked before extraction");
 

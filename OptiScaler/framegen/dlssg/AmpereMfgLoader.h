@@ -390,6 +390,31 @@ inline std::string AppendLinuxCuModuleBridgeKey(const std::string& ini, bool ena
     return out;
 }
 
+/// Effective value of the open-source proxy's own Linux CuModule bridge under OptiScaler.
+/// An explicit AmpereMfgOpenSourceCuModuleBridge value wins; unset ("auto") keeps the proxy bridge off while
+/// OptiScaler's own bridge is on, and turns it on when OptiScaler's bridge is explicitly off so Linux DLSS-G never
+/// ends up with no bridge at all.
+inline bool OpenSourceProxyCuModuleBridgeEnabled(bool explicitValue, bool hasExplicitValue,
+                                                 bool optiScalerBridgeEnabled) noexcept
+{
+    return hasExplicitValue ? explicitValue : !optiScalerBridgeEnabled;
+}
+
+/// Whether the proxy's NVAPI QueryInterface hook (which owns both architecture spoofing and the CuModule bridge) is
+/// installed for the given generated INI. Mirrors FormatIniContent030's SpoofArchToGame selection.
+inline bool OpenSourceProxyBridgeHookSupported(const std::string& spoofArch, bool internalModeActive,
+                                               uint32_t realArch) noexcept
+{
+    std::string lower = spoofArch;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower == "1" || lower == "true")
+        return true;
+    if (lower == "0" || lower == "false")
+        return false;
+    return !(internalModeActive || IsTuringArch(realArch));
+}
+
 /// Resolves the SilyNoMeta DLSSG_RequestControl mode and multiplier based on configured options:
 /// - Dynamic MFG active: mode 1 (Dynamic), multiplier 0
 /// - Explicit user override active (FGDLSSGOverrideInterpolationCount > 0): mode 2 (Fixed Multiplier), multiplier =

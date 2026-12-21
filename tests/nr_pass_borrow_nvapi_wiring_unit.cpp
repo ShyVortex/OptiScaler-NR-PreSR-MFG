@@ -157,6 +157,27 @@ static void TestLog()
     CHECK(src.find("\"DLSS-NR pass borrow: {}\"") != std::string::npos, "log lines carry the borrow prefix");
 }
 
+// Test 6: Unhook clears the borrow log callback after the detour is detached/committed, so a detached runtime hash
+// thread cannot call into OptiScaler's torn-down logger.
+static void TestUnhookLog()
+{
+    std::printf("Test 6: Unhook drops the borrow log callback\n");
+    const auto src = ReadFile("OptiScaler/nvapi/NvApiHooks.cpp");
+    const auto begin = src.find("void NvApiHooks::Unhook()");
+    const auto end = begin == std::string::npos ? std::string::npos : src.find("\n}\n", begin);
+    CHECK(begin != std::string::npos && end != std::string::npos, "Unhook body found");
+    if (begin == std::string::npos || end == std::string::npos)
+        return;
+    const auto body = src.substr(begin, end - begin);
+    const auto detach = body.find("DetourDetach(&(PVOID&) o_NvAPI_QueryInterface, hkNvAPI_QueryInterface);");
+    const auto commit = body.find("DetourTransactionCommit();");
+    const auto clear = body.find("NrPassBorrow::SetLog(nullptr);");
+    CHECK(detach != std::string::npos, "Unhook detaches NvAPI_QueryInterface");
+    CHECK(commit != std::string::npos, "Unhook commits the detour transaction");
+    CHECK(clear != std::string::npos, "Unhook clears NrPassBorrow's log callback");
+    CHECK(detach < commit && commit < clear, "SetLog(nullptr) runs after detach/commit");
+}
+
 int main()
 {
     const auto hook = ReadHook();
@@ -171,11 +192,12 @@ int main()
     TestOrder(hook);
     TestModuleIds();
     TestLog();
+    TestUnhookLog();
     if (g_failures)
     {
         std::printf("FAILED: %d check(s)\n", g_failures);
         return 1;
     }
-    std::printf("ALL PASS (5 tests)\n");
+    std::printf("ALL PASS (6 tests)\n");
     return 0;
 }

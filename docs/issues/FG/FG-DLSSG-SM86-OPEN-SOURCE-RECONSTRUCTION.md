@@ -141,10 +141,10 @@ Genuine integration/process gaps verified from source, binaries, and builds:
   remain excluded.
 - `ReadEmbeddedModVersion` supports the detached open-source version literal for the new variant;
   the old sdli1995 path is unchanged. Logs/menu/details print `Mod: dlssg_sm86-open-source v...`.
-- Tests: `tests/dynamic_mfg_detection_unit.cpp`, `tests/sdli1995_043_ini_unit.cpp` (12/12),
+- Tests: `tests/dynamic_mfg_detection_unit.cpp`, `tests/sdli1995_043_ini_unit.cpp` (13/13),
   `tests/ampere_mfg_status_text_unit.cpp` (15/15), and new
-  `tests/dlssg_sm86_open_source_unit.cpp` cover detection, identity, gates, INI keys and opt-in
-  wiring.
+  `tests/dlssg_sm86_open_source_unit.cpp` cover detection, identity, gates, INI keys, auto bridge fallback,
+  disabled-hook reasons and opt-in wiring.
 
 ### 4.3 Opt-in packaging and CI
 
@@ -188,22 +188,28 @@ Genuine integration/process gaps verified from source, binaries, and builds:
     `IsSdli1995AtLeast043(status) && status.DllFound`.
 - **`[DLSSG] LinuxCuModuleBridge`** (open-source variant only):
   - `WithSdli043Keys` appends `LinuxCuModuleBridge=true|false` inside the existing `[DLSSG]`
-    section only for `ModVariant::DlssgSm86OpenSource`. Under OptiScaler the default is `false`,
-    driven by the separate `[DLSSG] AmpereMfgOpenSourceCuModuleBridge` config (default `false`,
-    parsed/saved, documented in `OptiScaler.ini`, exposed as **Try proxy CuModule bridge** only
-    for the loaded open-source 0.4.3+ build). This makes OptiScaler's verified
-    `NvApiCuModuleBridge` the active Linux path; OptiScaler's own `[DLSSG] LinuxCuModuleBridge`
-    setting controls only OptiScaler's bridge and is not copied into the proxy INI.
+    section only for `ModVariant::DlssgSm86OpenSource`. Under OptiScaler `AmpereMfgOpenSourceCuModuleBridge`
+    is `auto` by default: the helper `OpenSourceProxyCuModuleBridgeEnabled()` keeps the proxy bridge off
+    while OptiScaler's own `LinuxCuModuleBridge` is on, and turns it on when OptiScaler's bridge is
+    explicitly off so Linux DLSS-G always has one bridge. Explicit `true`/`false` in
+    `AmpereMfgOpenSourceCuModuleBridge` (SoftDefault, parsed/saved, documented in `OptiScaler.ini`, exposed
+    as **Try proxy CuModule bridge** only for the loaded open-source 0.4.3+ build) wins; the toggle is
+    disabled with an explanation when `SpoofArchToGame=0` prevents the proxy NVAPI hook (RTX 20 or Internal
+    mode). OptiScaler's own `[DLSSG] LinuxCuModuleBridge` is consulted only for this auto fallback.
   - Standalone / factory use keeps the proxy bridge on (`[DLSSG] LinuxCuModuleBridge=auto` in
     the factory INI). `false` disables both the proxy CuModule functions and its Cubin retarget
-    wrapper; `DXVK_NVAPI_CUBIN_RETARGET_SM=0` disables only the Cubin wrapper.
+    wrapper; `DXVK_NVAPI_CUBIN_RETARGET_SM=0` disables only the Cubin wrapper. The proxy applies the
+    setting early in `DllMain` (before the NVAPI hook can resolve bridge interfaces) and again in the
+    authoritative full INI parse; the factory INI under `Engine=XeSS` logs no cross-engine warning for
+    `LinuxCuModuleBridge=auto`, and the image embeds an adjacent `version\0` + `0.4.3-bugfix2\0` marker
+    for OptiScaler version detection (dlssg-release commit `2764a7b`).
 
 ### 4.5 Deliberate differences from the shipped sdli1995 0.4.3-bugfix2 binary
 
 | Area | sdli1995 0.4.3-bugfix2 | Reconstructed proxy/backend (`fbd107f`) | Switch / baseline |
 |---|---|---|---|
 | `nvapi_QueryInterface` interception | Export-table redirect via a 14-byte trampoline in executable padding; fails when dxvk-nvapi has no padding | Detours hook on the resolved export function; corrected `NvAPI_GPU_GetArchInfo` interface ID `0xD8265D24` | Not independently switchable (bugfix). `SpoofArchToGame=0` disables the NVAPI hook/arch spoof and (with it) the proxy bridge; baseline is the default sdli1995 package. |
-| vkd3d-proton CuModule bridge | No proxy CuModule bridge (DLSS-G hits `0xBAD00002` with stock dxvk-nvapi unless OptiScaler's bridge is active) | Proxy provides CuModule functions and Cubin retarget wrapper (`src/proxy/loader/nvapi_cu_bridge*`) | Standalone/factory INI keeps the proxy bridge on (`LinuxCuModuleBridge=auto`); under OptiScaler the companion INI writes `LinuxCuModuleBridge=false` by default, so OptiScaler's verified `NvApiCuModuleBridge` runs. Separate opt-in `[DLSSG] AmpereMfgOpenSourceCuModuleBridge=true` tries the proxy bridge instead. `DXVK_NVAPI_CUBIN_RETARGET_SM=0` disables only the Cubin wrapper. |
+| vkd3d-proton CuModule bridge | No proxy CuModule bridge (DLSS-G hits `0xBAD00002` with stock dxvk-nvapi unless OptiScaler's bridge is active) | Proxy provides CuModule functions and Cubin retarget wrapper (`src/proxy/loader/nvapi_cu_bridge*`) | Standalone/factory INI keeps the proxy bridge on (`LinuxCuModuleBridge=auto`); under OptiScaler `AmpereMfgOpenSourceCuModuleBridge=auto` writes `LinuxCuModuleBridge=false` while OptiScaler's bridge is on and `true` when OptiScaler's `LinuxCuModuleBridge` is explicitly `false` (one bridge always remains). Explicit `true`/`false` in `AmpereMfgOpenSourceCuModuleBridge` overrides; the menu toggle is disabled when `SpoofArchToGame=0` prevents the proxy NVAPI hook. `DXVK_NVAPI_CUBIN_RETARGET_SM=0` disables only the Cubin wrapper. |
 | Missing `SpoofArchValue` default | Parser supports the key; absent/invalid = `Auto` (Turing -> Blackwell, Ampere -> Ada); factory INI omits it | Same: absent/invalid = `Auto`; factory INI omits `SpoofArchValue`; explicit `Ada`/`Blackwell` remain available | No longer a difference. OptiScaler `AmpereMfgSpoofArchValue` is optional: unset omits the key, `auto`/`ada`/`blackwell` writes the canonical value only for 0.4.3-family builds inside `WithSdli043Keys`; the menu combo appears only when the loaded build can read it. |
 | Turing (RTX 20 / SM75) and 310.1 | Ships an optional `310.1/` proxy/runtime next to 310.9; OptiScaler prioritizes it on Turing for native SM75 kernels and its 4X ceiling. | OpenSource packaging stages the 310.9 proxy/backend and pinned 310.9.16 runtime only (no `310.1/`). `HasSm75KernelFamily` detects the backend's `DlssgMod_TuringHost` / SM75 routing, `Is3101Runtime` is false, and `ResolveRouter` keeps `Router=Auto` on 310.9. The 310.9 backend then picks the SM75 family for the physical Turing GPU and runs the SM75 kernels from `kernels/fg_kernels.dll` (same hash-pinned NVIDIA pack); ceiling is 310.9's 6X (`MaxGeneratedFrames` up to 5), not 310.1's 4X. | Not independently switchable; an RTX 20 parity run is required before flipping the default. Under OptiScaler Turing writes `SpoofArchToGame=0` by default; standalone `SpoofArchValue=Auto` reports Blackwell on Turing. |
 | Proxy `LoadLibrary` existing-module lookup | Calls `GetModuleHandleW`, recursing through OptiScaler's lazy-load `GetModuleHandleW` hook on Assetto Corsa | Uses pure `GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, ...)` | Not switchable (bugfix; stack overflow otherwise); OptiScaler also has its own `thread_local` lazy-load guard on PR 62. |
@@ -212,8 +218,8 @@ Genuine integration/process gaps verified from source, binaries, and builds:
 
 ## 5. Verification
 
-- Submodule portable tests after `fbd107f`: `ctest` 2/2 (`sm86_tests` 102 passed, Python 34 tests);
-  Windows MSVC/Wine suite `105 passed, 0 failed`.
+- Submodule portable tests after `fbd107f` and follow-up `2764a7b`: `ctest` 2/2
+  (`sm86_tests` 105 passed, Python 34 tests); Windows MSVC/Wine suite `108 passed, 0 failed`.
 - Submodule release tree (`ENABLE_KERNELS=1 KERNELS_SOURCE=... external/dlssg_sm86/scripts/build_release_linux.sh
   /tmp/opencode/sm86-open-release-final`): built proxy/backend and staged pinned NVIDIA
   runtimes/kernels; `SpoofArchValue` and the dedicated `dlssg_sm86-open-source` identity string
@@ -224,7 +230,7 @@ Genuine integration/process gaps verified from source, binaries, and builds:
   `ResolveRouter(0x160, RTX 2070, Auto, sm75=1, is3101=0) = Auto`; closed `version.dll` stays
   `variant=1 name=sdli1995 v0.4.3-bugfix2`.
 - Unit tests (after final edits): `sm86_packaging_pin_unit` (6/6), `dynamic_mfg_detection_unit`
-  (including the negative borrowed-marker case), `sdli1995_043_ini_unit` (12/12),
+  (including the negative borrowed-marker case), `sdli1995_043_ini_unit` (13/13),
   `ampere_mfg_status_text_unit` (15/15), `dlssg_sm86_open_source_unit`,
   `dlssg_sm86_ini_smoke`, `dlssg_sm86_v030_ini_unit`, `ampere_mfg_mode_config_unit`,
   `ampere_mfg_internal_control_unit`, `ampere_mfg_asi_init_unit`, `turing_dual_runtime_unit`,
@@ -235,9 +241,8 @@ Genuine integration/process gaps verified from source, binaries, and builds:
   /p:Configuration=Release /p:Platform=x64 /p:WindowsTargetPlatformVersion=10.0.26100.0
   /v:minimal`): exit 0; clang-format 23.1.5 `--dry-run --Werror` and UTF-8 BOM checks pass on all
   modified C++ files.
-- Submodule release artifacts built with msvc-wine; `build_windows_artifacts_msvc_wine.sh`, portable
-  tests (`102` native + `34` Python), and Windows MSVC/Wine tests (`105 passed, 0 failed`) pass
-  after `fbd107f`.
+- Portable tests (`105` native + `34` Python) and Windows MSVC/Wine tests (`108 passed, 0 failed`) pass
+  after `2764a7b`; the Windows release artifacts were not rebuilt during this follow-up.
 - PowerShell validation (PowerShell 7.7.1): `[System.Management.Automation.Language.Parser]::ParseFile`
   passes for `package_release.ps1`, `package_sm86_srrr_addon.ps1`, and `get_sm86_assets.ps1`.
   Running `get_sm86_assets.ps1 -Destination ... -Archive dlssg-release-0.4.3-bugfix2-x64.zip`

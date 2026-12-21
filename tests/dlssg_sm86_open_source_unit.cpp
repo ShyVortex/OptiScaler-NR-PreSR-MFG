@@ -12,8 +12,8 @@
 // 1. Open-source reconstruction has its own ModVariant/display name and dedicated identity marker.
 // 2. 0.4.3-compatible gates include the open-source variant explicitly.
 // 3. AmpereMfgSpoofArchValue is written only inside WithSdli043Keys for 0.4.3+ builds and its menu combo is gated.
-// 4. LinuxCuModuleBridge is written false by default for the open-source variant under OptiScaler; the proxy's own
-//    bridge is a separate off-by-default setting. OptiScaler's own [DLSSG] LinuxCuModuleBridge is not reused.
+// 4. LinuxCuModuleBridge is written inside [DLSSG] for the open-source variant; explicit true/false wins and
+//    auto keeps the proxy bridge off while OptiScaler's bridge is on, on when OptiScaler's bridge is off.
 // 5. Turing is served from 310.9 without a 310.1 folder; the difference is documented.
 // 6. The OpenSource packaging path is opt-in (sdli1995 remains the default).
 
@@ -68,9 +68,10 @@ int main()
     assert(Contains(statusH, "open-source reconstruction"));
 
     // 3. SpoofArchValue config/menu wiring: omitted by default, emitted only inside WithSdli043Keys, combo gated to a
-    //    loaded 0.4.3+ build that can read the key.
+    //    loaded 0.4.3+ build that can read the key. Auto must be read raw because readString() treats "auto" as absent.
     assert(Contains(configH, "FGDLSSGAmpereMfgSpoofArchValue"));
-    assert(Contains(configCpp, "readString(\"DLSSG\", \"AmpereMfgSpoofArchValue\")"));
+    assert(Contains(configCpp, "ini.GetValue(\"DLSSG\", \"AmpereMfgSpoofArchValue\", \"default\")"));
+    assert(!Contains(configCpp, "readString(\"DLSSG\", \"AmpereMfgSpoofArchValue\")"));
     assert(Contains(configCpp, "ini.SetValue(\"DLSSG\", \"AmpereMfgSpoofArchValue\""));
     assert(Contains(configCpp, "value_for_config_or(\"default\")"));
     assert(Contains(ini, "AmpereMfgSpoofArchValue=default"));
@@ -93,18 +94,25 @@ int main()
     const auto gatePos = menu.find("if (canReadSdli043)", canReadPos);
     assert(gatePos != std::string::npos && gatePos < comboPos);
 
-    // 4. Open-source-only LinuxCuModuleBridge companion key, false by default under OptiScaler via a separate opt-in.
+    // 4. Open-source-only LinuxCuModuleBridge companion key: explicit true/false wins; auto keeps it off while
+    //    OptiScaler's bridge is on and turns it on when OptiScaler's bridge is explicitly off. OptiScaler's own
+    //    [DLSSG] LinuxCuModuleBridge is not reused as a direct value, only consulted for the auto fallback.
     assert(Contains(loaderCpp, "status.Variant == ModVariant::DlssgSm86OpenSource"));
-    assert(Contains(
-        withSdli043,
-        "AppendLinuxCuModuleBridgeKey(out, cfg->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.value_or_default())"));
-    assert(!Contains(loaderCpp, "FGDLSSGLinuxCuModuleBridge"));
-    assert(Contains(configH, "CustomOptional<bool> FGDLSSGAmpereMfgOpenSourceCuModuleBridge { false };"));
+    assert(Contains(withSdli043, "OpenSourceProxyCuModuleBridgeEnabled("));
+    assert(Contains(withSdli043, "cfg->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.has_value()"));
+    assert(Contains(withSdli043, "cfg->FGDLSSGLinuxCuModuleBridge.value_or_default()"));
+    assert(Contains(withSdli043, "AppendLinuxCuModuleBridgeKey(out, proxyBridge)"));
+    assert(Contains(configH, "CustomOptional<bool, SoftDefault> FGDLSSGAmpereMfgOpenSourceCuModuleBridge { false };"));
     assert(Contains(configCpp, "readBool(\"DLSSG\", \"AmpereMfgOpenSourceCuModuleBridge\")"));
     assert(Contains(configCpp, "ini.SetValue(\"DLSSG\", \"AmpereMfgOpenSourceCuModuleBridge\""));
-    assert(Contains(ini, "AmpereMfgOpenSourceCuModuleBridge=false"));
+    assert(Contains(ini, "AmpereMfgOpenSourceCuModuleBridge=auto"));
     assert(Contains(menu, "Try proxy CuModule bridge##sm86"));
+    assert(Contains(menu, "OpenSourceProxyBridgeHookSupported("));
+    assert(Contains(menu, "ImGui::BeginDisabled(!hookSupported);"));
     assert(Contains(menu, "status.Variant == AmpereMfgLoader::ModVariant::DlssgSm86OpenSource && canReadSdli043"));
+    assert(Contains(menu, "dlssg_sm86-open-source"));
+    assert(!Contains(menu, "sdli1995 Ampere/Turing unlock"));
+    assert(!Contains(statusH, "sdli1995 0.4.1 and newer"));
 
     // 5. Turing/310.1 difference documented and OpenSource packaging stays opt-in.
     assert(Contains(issueDoc, "Turing (RTX 20 / SM75) and 310.1"));

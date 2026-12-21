@@ -2025,12 +2025,20 @@ void StreamlineHooks::updateDlssgOptions()
 void StreamlineHooks::applyMenuDlssgInterlock(sl::DLSSGOptions& options, bool potentiallyActive)
 {
     auto& state = State::Instance();
-    if (state.externalFrameGeneration || (state.swapchainApi != API::Vulkan && !state.menuOverlayIsVulkan))
+
+    if (state.swapchainApi == API::DX11 || state.swapchainApi == API::DX12 || state.api == API::DX11 ||
+        state.api == API::DX12)
+        state.d3dSwapchainPresented = true;
+
+    if (state.externalFrameGeneration ||
+        (!state.menuOverlayIsVulkan && (state.d3dSwapchainPresented || state.swapchainApi != API::Vulkan)))
         return;
     // Proton D3D games (Dx11wDx12 / vkd3d-proton) present the OptiScaler overlay through the Vulkan overlay
     // while DLSSG_Dx12::Dispatch calls this every frame. There the delay must only be armed on Off -> On, or
     // the overlay never draws while DLSS-G is active. Native Vulkan DLSS-G keeps the upstream per-frame arming.
-    const bool d3dSwapchainVulkanOverlay = state.swapchainApi != API::Vulkan && state.menuOverlayIsVulkan;
+    // Do not use swapchainApi here: hkvkQueuePresentKHR overwrites it with Vulkan for vkd3d-proton, while
+    // d3dSwapchainPresented persists from the D3D swapchain.
+    const bool d3dSwapchainVulkanOverlay = state.menuOverlayIsVulkan && state.d3dSwapchainPresented;
     if (potentiallyActive && !MenuOverlayBase::IsVisible() &&
         (!d3dSwapchainVulkanOverlay || state.dlssgLastSetMode == sl::DLSSGMode::eOff))
         state.delayMenuRenderBy = 10;

@@ -12,6 +12,8 @@
 // 5. The node writes only this pass's three borrow keys.
 // 6. The status says why nothing borrows: a pass beyond Passes, or a pass with no box ticked, never shows the stale
 //    "Waiting for a borrowing frame" (Metro 2033 Redux on Linux, v0.10.16-pre1); otherwise the runtime status.
+// 7. When the borrow controls are unavailable (native Vulkan / independent resolution), the status shows that reason
+//    instead of a stale runtime status; the 4-argument overload stays compatible.
 
 #include "NrPassBorrow.h"
 #include "NrPassBorrowMenuText.h"
@@ -137,7 +139,8 @@ int main()
     // 6
     {
         CHECK(Has(node, "NrPassBorrowMenu::StatusText(\n        selectedPass, runPasses, "
-                        "pass.borrowTransformer.value_or(false) || pass.borrowBelow.value_or(false), status);"));
+                        "pass.borrowTransformer.value_or(false) || pass.borrowBelow.value_or(false), status,\n"
+                        "        unavailable);"));
         const char* waiting = "Waiting for a borrowing frame";
         // Pass 2 edited, Passes = 1 (the pre1 report): the pass does not run.
         const auto notRun = NrPassBorrowMenu::StatusText(1, 1, true, waiting);
@@ -151,12 +154,35 @@ int main()
         CHECK(NrPassBorrowMenu::StatusText(1, 2, true, nullptr).empty());
         std::puts("Test 6 done");
     }
+    // 7
+    {
+        const char* vulkan = "Unavailable on native Vulkan: borrowing intercepts the D3D12 NR runtime's kernel "
+                             "launches.";
+        const char* independent = "Unavailable with independent resolution: every pass must run the same model at "
+                                  "the same size.";
+        CHECK(NrPassBorrowMenu::StatusText(1, 2, true, "Borrowing: transformer (Model A, 310.9.16)", vulkan) == vulkan);
+        CHECK(NrPassBorrowMenu::StatusText(1, 2, true, "Waiting for a borrowing frame", independent) == independent);
+        // Unavailable wins even when the pass would not run or no box is ticked: the controls are disabled.
+        CHECK(NrPassBorrowMenu::StatusText(3, 2, false, "Borrowing: transformer (Model A, 310.9.16)", vulkan) ==
+              vulkan);
+        // An empty reason keeps the old behaviour and default-arg calls remain source compatible.
+        CHECK(NrPassBorrowMenu::StatusText(1, 2, true, "Borrowing: transformer (Model A, 310.9.16)", "") ==
+              "Borrowing: transformer (Model A, 310.9.16)");
+        CHECK(NrPassBorrowMenu::StatusText(1, 2, false, "Waiting for a borrowing frame", nullptr) ==
+              "Pass 2 borrows nothing: tick a box above.");
+        // The menu passes its computed unavailable reason to the call site (native Vulkan / independent resolution).
+        const auto reason = node.find("const char* unavailable =");
+        const auto call = node.find("NrPassBorrowMenu::StatusText(");
+        CHECK(reason != std::string::npos && call != std::string::npos && reason < call);
+        CHECK(Has(node.substr(call), "status,\n        unavailable);"));
+        std::puts("Test 7 done");
+    }
 
     if (failures)
     {
         std::printf("FAILED: %d check(s)\n", failures);
         return 1;
     }
-    std::puts("ALL PASS (6 tests)");
+    std::puts("ALL PASS (7 tests)");
     return 0;
 }

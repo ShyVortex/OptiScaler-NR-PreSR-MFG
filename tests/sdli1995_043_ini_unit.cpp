@@ -334,6 +334,30 @@ int main()
     std::puts(
         "Test 12 PASS: SpoofArchValue/LinuxCuModuleBridge helpers append canonical keys to the existing sections");
 
-    std::puts("All sdli1995 0.4.3 INI tests passed (12/12).");
+    // Test 13: open-source proxy bridge auto fallback and NVAPI hook availability mirror the generated INI
+    {
+        using AmpereMfgLoader::OpenSourceProxyBridgeHookSupported;
+        using AmpereMfgLoader::OpenSourceProxyCuModuleBridgeEnabled;
+
+        assert(!OpenSourceProxyCuModuleBridgeEnabled(false, false, true) &&
+               "auto/OptiScaler bridge on keeps proxy bridge off");
+        assert(OpenSourceProxyCuModuleBridgeEnabled(false, false, false) &&
+               "auto with OptiScaler bridge off enables proxy bridge");
+        assert(!OpenSourceProxyCuModuleBridgeEnabled(false, true, false) &&
+               "explicit false keeps proxy bridge off even when OptiScaler bridge is off");
+        assert(OpenSourceProxyCuModuleBridgeEnabled(true, true, true) && "explicit true enables proxy bridge");
+
+        assert(OpenSourceProxyBridgeHookSupported("auto", false, 0x1b0));
+        assert(!OpenSourceProxyBridgeHookSupported("auto", false, 0x160) &&
+               "Turing writes SpoofArchToGame=0, so the proxy NVAPI hook is not installed");
+        assert(!OpenSourceProxyBridgeHookSupported("auto", true, 0x1b0) && "Internal mode writes SpoofArchToGame=0");
+        assert(OpenSourceProxyBridgeHookSupported("1", true, 0x160));
+        assert(OpenSourceProxyBridgeHookSupported("true", false, 0x160));
+        assert(!OpenSourceProxyBridgeHookSupported("0", false, 0x1b0));
+        assert(!OpenSourceProxyBridgeHookSupported("false", false, 0x1b0));
+    }
+    std::puts("Test 13 PASS: open-source proxy bridge auto fallback and hook availability match the INI");
+
+    std::puts("All sdli1995 0.4.3 INI tests passed (13/13).");
     return 0;
 }

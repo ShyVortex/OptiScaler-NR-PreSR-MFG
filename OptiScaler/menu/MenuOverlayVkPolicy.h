@@ -40,14 +40,19 @@ constexpr bool ShouldDraw(Handle presentedSwapchain, Handle overlaySwapchain, ui
 constexpr bool ShouldTakeOver(bool hasObjects, bool sameDevice, uint64_t candidateArea, uint64_t overlayArea,
                               bool ownerStale = false)
 {
-    if (!hasObjects || sameDevice)
+    if (!hasObjects)
+        return true;
+
+    // DXVK's hidden real11 swapchain is 1x1 and recreated every present. Even on the same device it must never take
+    // over a larger owner: the menu/FPS overlay would draw invisibly on it until the visible swapchain is recreated.
+    if (candidateArea <= 1 && overlayArea > candidateArea)
+        return false;
+
+    if (sameDevice)
         return true;
 
     if (candidateArea >= overlayArea)
         return true;
-
-    if (candidateArea <= 1)
-        return false;
 
     return ownerStale;
 }

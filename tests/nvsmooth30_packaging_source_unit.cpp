@@ -108,8 +108,12 @@ int main()
 
     // Test 6
     const std::regex sha("[0-9a-f]{40}");
-    assert(!std::regex_search(script, sha));
-    assert(!std::regex_search(workflow, sha));
+    // SHA-256 asset pins are 64 hex digits and legitimately contain a 40-hex substring; ignore those before looking
+    // for a hard-coded 40-hex git commit.
+    const std::regex sha256("[0-9a-f]{64}");
+    const auto withoutSha256 = [&](const std::string& text) { return std::regex_replace(text, sha256, "<sha256>"); };
+    assert(!std::regex_search(withoutSha256(script), sha));
+    assert(!std::regex_search(withoutSha256(workflow), sha));
     std::puts("Test 6 PASS: no commit is pinned");
 
     std::puts("All 6 NVSmooth30 packaging source tests passed.");

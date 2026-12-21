@@ -232,6 +232,8 @@ def derive_cut(traces, evidence, model, layout, cut, log):
 
 
 def main():
+    if "--self-test" in sys.argv:
+        return self_test()
     log = []
     hashes = {}
     for name, (path, prefix, suffix) in RUNTIMES.items():
@@ -279,7 +281,9 @@ def main():
     print("\n".join(log))
     if "--check" in sys.argv:
         current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
-        if current != text:
+        # emit() is already clang-format compatible; ignore only line-ending/trailing-whitespace differences so a
+        # checkout with CRLF line endings does not fail the check.
+        if normalize(current) != normalize(text):
             print(f"{OUT} is out of date")
             return 1
         print(f"{OUT} is up to date")
@@ -287,6 +291,30 @@ def main():
     OUT.write_text(text, encoding="utf-8", newline="\n")
     print(f"wrote {OUT}")
     return 0
+
+
+def normalize(text):
+    """Strip trailing whitespace and normalize line endings; not formatting (emit is clang-format compatible)."""
+    return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
+
+
+def wrap_initializer(line, limit=120, continuation="      "):
+    """Wrap a long braced initializer like clang-format does at the last comma that fits."""
+    if len(line) <= limit:
+        return [line]
+    lines = []
+    remaining = line
+    while len(remaining) > limit:
+        split = -1
+        for i in range(len(remaining)):
+            if remaining.startswith(", ", i) and i + 1 <= limit:
+                split = i
+        if split < 0:
+            break
+        lines.append(remaining[:split + 1])
+        remaining = continuation + remaining[split + 2:]
+    lines.append(remaining)
+    return lines
 
 
 def emit(variants, hashes):
@@ -371,21 +399,66 @@ def emit(variants, hashes):
             w(f"// {cut}: unsupported: {reason}")
         if v["cuts"]:
             w(f"inline constexpr CutSpec k{ident}Cuts[] = {{")
+            rows = []
             for c in v["cuts"]:
-                w(f"    {{ {cut_ids[c['cut']]}, {c['first']}, {c['last']}, {c['output']}, {c['dims']}, {c['rows']}, "
-                  f"{c['cols']}, {c['check_rows']}, {c['check_cols']}, {c['scale']} }}, // {c['cut']}, "
-                  f"{c['resolutions']} resolution(s)")
+                code = (f"    {{ {cut_ids[c['cut']]}, {c['first']}, {c['last']}, {c['output']}, {c['dims']}, "
+                        f"{c['rows']}, {c['cols']}, {c['check_rows']}, {c['check_cols']}, {c['scale']} }},")
+                rows.append((code, f"// {c['cut']}, {c['resolutions']} resolution(s)"))
+            width = max(len(code) for code, _ in rows) if rows else 0
+            for code, comment in rows:
+                w(code.ljust(width) + " " + comment)
             w("};")
         cuts = f"k{ident}Cuts" if v["cuts"] else "nullptr"
-        names.append(f'    {{ "{v["model"]}", Runtime::R{v["runtime"].replace(".", "_")}, "{v["runtime"]}", '
-                     f'"{v["layout"]}", {t.clear}, k{ident}Kernels, {len(t)}, {cuts}, {len(v["cuts"])} }},')
+        line = (f'    {{ "{v["model"]}", Runtime::R{v["runtime"].replace(".", "_")}, "{v["runtime"]}", '
+                f'"{v["layout"]}", {t.clear}, k{ident}Kernels, {len(t)}, {cuts}, {len(v["cuts"])} }},')
+        names.extend(wrap_initializer(line))
         w("")
     w("inline constexpr Variant kVariants[] = {")
     out.extend(names)
     w("};")
     w("")
     w("} // namespace NrPassBorrow::Tables")
-    return "\n".join(out) + "\n"
+    # Match the repository's UTF-8 BOM convention and clang-format output so --check compares equal byte for byte
+    # (after normalize()).
+    return "\ufeff" + "\n".join(out) + "\n"
+
+
+def self_test():
+    """Formatting/emit test that needs no traces: synthetic minimal variants, deterministic stdlib-only."""
+    require(normalize("a \r\nb\t\r\n") == "a\nb\n", "normalize ignores CRLF and trailing whitespace")
+    long_line = ("    { \"A\", Runtime::R310_9_16, \"310.9.16\", \"Cinematic\", 0, "
+                 "kA_310_9_16_CinematicKernels, 2, kA_310_9_16_CinematicCuts, 2 },")
+    wrapped = wrap_initializer(long_line)
+    require(len(wrapped) == 2 and len(wrapped[0]) <= 120 and wrapped[0].endswith(",") and
+            wrapped[1].startswith("      ") and wrapped[1].endswith("},"), "long initializer wraps like clang-format")
+
+    class Trace:
+        def __init__(self):
+            self.names = ["cc_cb_clear", "cc_kernel"]
+            self.sizes = [16, 24]
+            self.clear = 0
+
+        def __len__(self):
+            return len(self.names)
+
+    def cut(name, first, last, res):
+        return dict(cut=name, first=first, last=last, output=8, dims=1, rows=16, cols=20, check_rows=16,
+                    check_cols=20, scale=1024, resolutions=res)
+
+    variants = [dict(model="A", runtime="310.9.16", layout="Cinematic", trace=Trace(), traces=["synthetic"],
+                     cuts=[cut("Transformer", 20, 61, 1), cut("Below2", 3, 78, 3)], unsupported=[("Below8", "synthetic")])]
+    text = emit(variants, {"310.9.16": "0" * 64})
+    require(text.startswith("\ufeff"), "emit starts with UTF-8 BOM")
+    require(normalize(text) == normalize(text.replace("\n", "\r\n")), "normalize treats CRLF output as current")
+    lines = text.splitlines()
+    require(all(len(line) <= 120 for line in lines), "emit lines fit the 120-column clang-format limit")
+    comments = [line.index("//") for line in lines if line.startswith("    { 1,") or line.startswith("    { 6,")]
+    require(len(comments) == 2 and comments[0] == comments[1], "cut trailing comments align in one column")
+    require(any(line.startswith("      ") and line.endswith("},") for line in lines),
+            "long variant row is wrapped at a comma")
+    require("// Below8: unsupported: synthetic" in text, "unsupported reason is emitted")
+    print("self-test passed")
+    return 0
 
 
 if __name__ == "__main__":

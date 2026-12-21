@@ -106,6 +106,23 @@ int main()
     Check(Ordered(gpuInfo, "AmpereMfgLoader::TrySetup();", "IdentifyGpu::updateD3d12Capabilities();"),
           "getGpuInfo loads the Ampere MFG mod before the D3D12 capability probe");
 
+    const std::string loaderCpp = ReadSource(root / "OptiScaler" / "framegen" / "dlssg" / "AmpereMfgLoader.cpp");
+    Check(!loaderCpp.empty(), "read AmpereMfgLoader.cpp");
+    const auto latchPos = loaderCpp.find("s_setupAttempted = true;");
+    const auto guardPos = loaderCpp.find("if (!isAmpere && !isTuring)");
+    const auto guardEnd = guardPos == std::string::npos ? std::string::npos : loaderCpp.find('\n', guardPos);
+    const auto latchCount = [&]
+    {
+        size_t count = 0;
+        for (auto pos = loaderCpp.find("s_setupAttempted = true;"); pos != std::string::npos;
+             pos = loaderCpp.find("s_setupAttempted = true;", pos + 1))
+            ++count;
+        return count;
+    }();
+    Check(guardPos != std::string::npos && guardEnd != std::string::npos && latchPos != std::string::npos &&
+              latchCount == 1 && latchPos > guardEnd,
+          "TrySetup latches only after the NVIDIA Turing/Ampere GPU guards so early GPU-info failures can retry");
+
     std::printf("ampere_mfg_streamline_load_order_unit: %d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }

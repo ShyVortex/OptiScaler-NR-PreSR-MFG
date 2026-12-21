@@ -261,7 +261,7 @@ inline const char* PresetAutoLabel(const AmpereMfgLoader::Status& status)
 }
 
 inline constexpr const char* HardwareBilinearIgnoredText =
-    "sdli1995 0.4.1 and newer no longer read this setting, so it is locked for this build.\n"
+    "dlssg_sm86 0.4.1 and newer no longer read this setting, so it is locked for this build.\n"
     "Your saved value is kept and applies again with builds that still read it.";
 
 // Technical fields for bug reports, shown in the headline's help marker.

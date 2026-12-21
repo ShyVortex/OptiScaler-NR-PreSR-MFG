@@ -164,10 +164,19 @@ static void TestChooseCut()
                 return cut;
         return std::string(tail[1]);
     };
+    // A negative INI level wraps to a huge unsigned; ChooseCut clamps past-32 values to the default 1/32 via
+    // NormalizeBorrowLevel in the header.
+    CHECK(body.find("level = NormalizeBorrowLevel(level);") != std::string::npos,
+          "ChooseCut clamps levels above 32 (including wrapped negatives) to 32");
+    const auto header = ReadFile("OptiScaler/dlssnr/NrPassBorrow.h");
+    CHECK(header.find("inline unsigned NormalizeBorrowLevel(unsigned level) { return level > 32 ? 32u : level; }") !=
+              std::string::npos,
+          "NormalizeBorrowLevel maps wrapped negatives/out-of-range levels to 32");
     const std::pair<unsigned, const char*> expected[] = {
-        { 0, "Below2" },   { 2, "Below2" },   { 3, "Below4" },   { 4, "Below4" },     { 5, "Below4" },
-        { 6, "Below8" },   { 8, "Below8" },   { 11, "Below8" },  { 12, "Below16" },   { 16, "Below16" },
-        { 23, "Below16" }, { 24, "Below32" }, { 32, "Below32" }, { 1000, "Below32" },
+        { 0, "Below2" },   { 2, "Below2" },   { 3, "Below4" },     { 4, "Below4" },
+        { 5, "Below4" },   { 6, "Below8" },   { 8, "Below8" },     { 11, "Below8" },
+        { 12, "Below16" }, { 16, "Below16" }, { 23, "Below16" },   { 24, "Below32" },
+        { 32, "Below32" }, { 33, "Below32" }, { 1000, "Below32" }, { 0xffffffffu, "Below32" },
     };
     for (const auto& [level, cut] : expected)
         CHECK(choose(level) == cut, "level maps to the nearest of 2/4/8/16/32");
@@ -185,6 +194,101 @@ static void TestEnum()
         CHECK(src.find(name) != std::string::npos, "CutName has the menu's names");
 }
 
+// Test 7: Reset() clears every transient field (not just the template/latch/status), while keeping GPU state.
+static void TestResetCompleteness()
+{
+    std::printf("Test 7: Reset clears transient state\n");
+    const auto src = ReadFile("OptiScaler/dlssnr/NrPassBorrow.cpp");
+    const auto begin = src.find("void Reset()");
+    const auto end = src.find("void Status(char* buf, size_t size)", begin);
+    CHECK(begin != std::string::npos && end != std::string::npos && begin < end, "Reset found");
+    if (begin == std::string::npos || end == std::string::npos || begin >= end)
+        return;
+    const auto body = src.substr(begin, end - begin);
+    const char* cleared[] = {
+        "active = false",
+        "includesNativePlan = false",
+        "list = nullptr",
+        "evaluations = 0",
+        "next = 0",
+        "std::fill(std::begin(s.cuts)",
+        "std::fill(std::begin(s.source)",
+        "std::fill(std::begin(s.snapshots)",
+        "templateValid = false",
+        "templateFrame = 0",
+        "templ.Clear()",
+        "variant = -1",
+        "inEvaluation = false",
+        "matches = true",
+        "skipping = false",
+        "borrowed = false",
+        "index = 0",
+        "mode = Mode::Off",
+        "cut = Cut::None",
+        "spec = nullptr",
+        "bytes = 0",
+        "arena = 0",
+        "arenaEnd = 0",
+        "candidates = 0",
+        "pendingCheck = 0",
+        "current.Clear()",
+        "before.clear()",
+        "skippedCounters.clear()",
+        "latched = false",
+        "latchReason.clear()",
+        "frameReason.clear()",
+        "borrowedMask = 0",
+        "status = \"Waiting for a borrowing frame\"",
+        "snapshot.valid = false",
+    };
+    for (const char* field : cleared)
+        CHECK(body.find(field) != std::string::npos, field);
+}
+
+// Test 8: the evaluation plan supports every fork pass (MaxPassCount = 30); bitmasks stay within uint8_t.
+static void TestEvaluationCap()
+{
+    std::printf("Test 8: evaluation cap covers 30 passes\n");
+    const auto src = ReadFile("OptiScaler/dlssnr/NrPassBorrow.cpp");
+    const std::regex cap(R"(kMaxEvaluations = (\d+))");
+    std::smatch m;
+    CHECK(std::regex_search(src, m, cap), "kMaxEvaluations constant found");
+    if (m.size() > 1)
+    {
+        const auto value = std::stoul(m[1]);
+        CHECK(value >= 30 && value <= 256, "kMaxEvaluations is at least 30 and fits an evaluation index");
+    }
+    CHECK(src.find("static_assert(kMaxEvaluations >= 30") != std::string::npos,
+          "evaluation cap is tied to the 30-pass fork limit");
+    CHECK(src.find("Cut cuts[kMaxEvaluations]") != std::string::npos &&
+              src.find("uint8_t source[kMaxEvaluations]") != std::string::npos &&
+              src.find("uint8_t snapshots[kMaxEvaluations]") != std::string::npos,
+          "all per-evaluation arrays use kMaxEvaluations");
+    CHECK(src.find("if (evaluations > kMaxEvaluations)") != std::string::npos,
+          "BeginFrame refuses only plans past the raised cap");
+    CHECK(src.find("static_assert(kCuts <= 8") != std::string::npos,
+          "cut snapshots remain one uint8_t bitmask over the six cuts");
+}
+
+// Test 9: the generator emits BOM + clang-format-compatible text and --check normalizes only line endings/whitespace.
+static void TestGeneratorFormatting()
+{
+    std::printf("Test 9: table generator formatting\n");
+    const auto script = ReadFile("OptiScaler/dlssnr/tools/make_pass_borrow_tables.py");
+    CHECK(script.find("def normalize(text):") != std::string::npos &&
+              script.find("if normalize(current) != normalize(text):") != std::string::npos,
+          "--check compares normalized text");
+    CHECK(script.find("def wrap_initializer(") != std::string::npos &&
+              script.find("code.ljust(width)") != std::string::npos,
+          "emit formats long variant rows and aligns cut comments");
+    CHECK(script.find("return \"\\ufeff\" + \"\\n\".join(out)") != std::string::npos,
+          "emit writes the repository UTF-8 BOM");
+    const auto header = ReadFile("OptiScaler/dlssnr/NrPassBorrowTables.h");
+    CHECK(header.size() >= 3 && header[0] == static_cast<char>(0xEF) && header[1] == static_cast<char>(0xBB) &&
+              header[2] == static_cast<char>(0xBF),
+          "generated header carries a UTF-8 BOM");
+}
+
 int main()
 {
     TestAllowlist();
@@ -193,11 +297,14 @@ int main()
     TestCutNesting();
     TestChooseCut();
     TestEnum();
+    TestResetCompleteness();
+    TestEvaluationCap();
+    TestGeneratorFormatting();
     if (g_failures)
     {
         std::printf("FAILED: %d check(s)\n", g_failures);
         return 1;
     }
-    std::printf("ALL PASS (6 tests)\n");
+    std::printf("ALL PASS (9 tests)\n");
     return 0;
 }

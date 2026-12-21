@@ -13,6 +13,7 @@
 #include <framegen/nvngx/NvngxFgConfigPolicy.h>
 
 #include <SimpleIni.h>
+#include <limits>
 
 static CSimpleIniA ini;
 
@@ -194,15 +195,16 @@ bool Config::Reload(std::filesystem::path iniPath)
                     FGDLSSGAmpereMfgSpoofArchToGame.set_from_config("auto");
                 }
             }
-            if (auto spoofValue = readString("DLSSG", "AmpereMfgSpoofArchValue"); spoofValue.has_value())
             {
-                if (lstrcmpiA(spoofValue.value().c_str(), "auto") == 0)
+                // Read the raw value: Config::readString() treats "auto" as absent, which would discard an explicit
+                // AmpereMfgSpoofArchValue=Auto written by SaveIni and silently fall back to the default (omitted key).
+                const std::string rawSpoofValue = ini.GetValue("DLSSG", "AmpereMfgSpoofArchValue", "default");
+                if (lstrcmpiA(rawSpoofValue.c_str(), "auto") == 0)
                     FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Auto");
-                else if (lstrcmpiA(spoofValue.value().c_str(), "ada") == 0 ||
-                         lstrcmpiA(spoofValue.value().c_str(), "0x190") == 0)
+                else if (lstrcmpiA(rawSpoofValue.c_str(), "ada") == 0 || lstrcmpiA(rawSpoofValue.c_str(), "0x190") == 0)
                     FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Ada");
-                else if (lstrcmpiA(spoofValue.value().c_str(), "blackwell") == 0 ||
-                         lstrcmpiA(spoofValue.value().c_str(), "0x1b0") == 0)
+                else if (lstrcmpiA(rawSpoofValue.c_str(), "blackwell") == 0 ||
+                         lstrcmpiA(rawSpoofValue.c_str(), "0x1b0") == 0)
                     FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Blackwell");
                 else
                     FGDLSSGAmpereMfgSpoofArchValue.reset(); // "default" or unknown: omit the companion INI key
@@ -2524,21 +2526,24 @@ std::optional<uint32_t> Config::readUInt(std::string section, std::string key)
     try
     {
         size_t idx = 0;
-        int result;
+        // std::stoul accepts a leading '-' by wrapping around; reject it so negative values never reach uint32_t.
+        if (s.empty() || s[0] == '-' || s[0] == '+')
+            return std::nullopt;
 
+        unsigned long result;
         // detect hex prefix
         if (s.size() > 2 && (s[0] == '0') && (s[1] == 'x' || s[1] == 'X'))
         {
-            result = std::stoi(s, &idx, 16);
+            result = std::stoul(s, &idx, 16);
         }
         else
         {
-            result = std::stoi(s, &idx, 10);
+            result = std::stoul(s, &idx, 10);
         }
 
-        // ensure we consumed the whole string
-        if (idx == s.size())
-            return result;
+        // ensure we consumed the whole string and it fits uint32_t
+        if (idx == s.size() && result <= std::numeric_limits<uint32_t>::max())
+            return static_cast<uint32_t>(result);
         else
             return std::nullopt;
     }

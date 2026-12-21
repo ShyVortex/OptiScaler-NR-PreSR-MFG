@@ -266,7 +266,11 @@ int main()
 
     {
         CheckContains("MenuOverlayVkPolicy.h: no objects takes over", vkPolicy, "OptiScaler/menu/MenuOverlayVkPolicy.h",
-                      "if (!hasObjects || sameDevice) return true;", "ShouldTakeOver");
+                      "if (!hasObjects) return true;", "ShouldTakeOver");
+        CheckOrder("MenuOverlayVkPolicy.h: hidden 1x1 guard precedes sameDevice takeover", vkPolicy,
+                   "OptiScaler/menu/MenuOverlayVkPolicy.h", "constexpr bool ShouldTakeOver(", "}",
+                   "if (candidateArea <= 1 && overlayArea > candidateArea) return false;",
+                   "if (sameDevice) return true;", "ShouldTakeOver");
 
         struct Case
         {
@@ -285,15 +289,19 @@ int main()
 
         const Case cases[] = {
             { false, false, onePixel, fullHd, false, true, "truth table: no objects -> take over" },
-            { true, true, onePixel, fullHd, false, true, "truth table: same device smaller -> take over" },
+            { true, true, onePixel, fullHd, false, false,
+              "truth table: same device hidden 1x1 vs larger owner -> ignore" },
+            { true, true, hd720, fullHd, false, true, "truth table: same device visible smaller -> take over" },
             { true, false, fullHd, onePixel, false, true, "truth table: foreign larger -> take over" },
             { true, false, fullHd, fullHd, false, true, "truth table: foreign equal -> take over" },
             { true, false, onePixel, fullHd, false, false, "truth table: foreign smaller, owner presenting -> ignore" },
             { true, false, hd720, fullHd, true, true,
               "truth table: foreign smaller visible, owner stale -> take over" },
             { true, false, onePixel, fullHd, true, false, "truth table: foreign hidden 1x1, owner stale -> ignore" },
+            { true, true, onePixel, fullHd, true, false, "truth table: same device hidden 1x1, owner stale -> ignore" },
             { true, false, fullHd, fullHd, true, true, "truth table: foreign equal, owner stale -> take over" },
-            { true, true, onePixel, fullHd, true, true, "truth table: same device, owner stale -> take over" },
+            { true, true, hd720, fullHd, true, true,
+              "truth table: same device visible smaller, owner stale -> take over" },
         };
 
         for (const auto& testCase : cases)

@@ -336,6 +336,8 @@ if ($HybridAssetsDirectory) {
 }
 
 if ($IncludeAmpereMfg) {
+    $sm86Work = $null
+    try {
     if ($Sm86Source -eq 'OpenSource') {
 
         $sm86Submodule = "$root\external\dlssg_sm86"
@@ -467,6 +469,7 @@ if ($IncludeAmpereMfg) {
             Write-Host "RTX 20/30 (SM75/SM86) MFG: built from open-source external/dlssg_sm86; staged dlssg_sm86.dll, dlssg_sm86.ini, modular folder (backend, kernels, runtime; sr/xefg excluded), documentation, licence, and notices"
         } finally {
             Remove-Item -LiteralPath $sm86Work -Recurse -Force -ErrorAction SilentlyContinue
+            $sm86Work = $null
         }
     } else {
 
@@ -499,6 +502,22 @@ if ($IncludeAmpereMfg) {
             & 7z x "-o$sm86Src" -y $sm86Zip | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "7z extraction of the SM75/SM86 release failed with exit code $LASTEXITCODE" }
             $sm86Dll = "$sm86Src\version.dll"
+            if (-not (Test-Path -LiteralPath $sm86Dll)) {
+                throw "Ampere/Turing SM86/SM75 binary not found in the release zip at $sm86Dll"
+            }
+            $extractedDllText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sm86Dll))
+            if (-not $extractedDllText.Contains($Sm86ModVersion)) {
+                throw "Ampere/Turing SM86/SM75 binary in the release zip does not state version $Sm86ModVersion"
+            }
+            if ($UpdateAmpereMfg) {
+                # Persist the verified pinned release so the next run without -UpdateAmpereMfg uses it.
+                $localSm86 = "$root\dlssg_for_sm86"
+                if (Test-Path -LiteralPath $localSm86) { Remove-Item -LiteralPath $localSm86 -Recurse -Force }
+                New-Item -ItemType Directory -Force -Path $localSm86 | Out-Null
+                Copy-Item -Path (Join-Path $sm86Src '*') -Destination $localSm86 -Recurse -Force
+                $sm86Src = $localSm86
+                $sm86Dll = "$sm86Src\version.dll"
+            }
         }
         if (-not (Test-Path -LiteralPath $sm86Dll)) {
             throw "Ampere/Turing SM86/SM75 binary not found at $sm86Dll"
@@ -597,6 +616,12 @@ if ($IncludeAmpereMfg) {
         }
 
         Write-Host "RTX 20/30 (SM75/SM86) MFG: dlssg_sm86.dll, dlssg_sm86.ini, modular dlssg_sm86 folder (backend, kernels, runtime; sr/xefg excluded), 310.1 runtime (if present), documentation, and notices staged"
+    }
+    } finally {
+        if ($sm86Work) {
+            Remove-Item -LiteralPath $sm86Work -Recurse -Force -ErrorAction SilentlyContinue
+            $sm86Work = $null
+        }
     }
 }
 

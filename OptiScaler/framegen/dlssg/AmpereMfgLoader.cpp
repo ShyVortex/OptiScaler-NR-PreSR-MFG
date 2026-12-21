@@ -422,7 +422,13 @@ static std::string WithSdli043Keys(const std::string& ini, const Status& status)
     std::string out = AmpereMfgSdli043::AppendSections(ini, options);
     out = AppendSpoofArchValueKey(out, cfg->FGDLSSGAmpereMfgSpoofArchValue.value_or(""));
     if (status.Variant == ModVariant::DlssgSm86OpenSource)
-        out = AppendLinuxCuModuleBridgeKey(out, cfg->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.value_or_default());
+    {
+        const bool proxyBridge =
+            OpenSourceProxyCuModuleBridgeEnabled(cfg->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.value_or_default(),
+                                                 cfg->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.has_value(),
+                                                 cfg->FGDLSSGLinuxCuModuleBridge.value_or_default());
+        out = AppendLinuxCuModuleBridgeKey(out, proxyBridge);
+    }
     return out;
 }
 
@@ -585,7 +591,6 @@ void TrySetup()
 
     if (s_setupAttempted)
         return;
-    s_setupAttempted = true;
 
     const auto& gpu = IdentifyGpu::getPrimaryGpu();
     const bool onLinux = State::Instance().isRunningOnLinux || gpu.usesVkd3dProton;
@@ -636,6 +641,9 @@ void TrySetup()
         LOG_ERROR("AmpereMfgLoader: {}", s_status.ErrorMessage);
         return;
     }
+
+    // latch only after the GPU guards pass so an early probe with incomplete GPU info can retry on the worker call
+    s_setupAttempted = true;
 
     // Locate dlssg_sm86.dll
     auto basePath = Util::DllPath().parent_path();

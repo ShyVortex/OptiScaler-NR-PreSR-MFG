@@ -39,6 +39,10 @@ enum class Cut : uint8_t
     Below2 = 6,
 };
 
+// Clamp a configured level to the supported 2..32 range. Values above 32 (including a negative INI value wrapped
+// to unsigned) select the default 1/32 cut; levels below 2 select 1/2 in ChooseCut.
+inline unsigned NormalizeBorrowLevel(unsigned level) { return level > 32 ? 32u : level; }
+
 // Map the per-pass tick-boxes to a cut. borrowBelow wins over borrowTransformer; level is 2, 4, 8, 16 or 32
 // (other values clamp to the nearest). Neither ticked gives Cut::None.
 Cut ChooseCut(bool borrowTransformer, bool borrowBelow, unsigned level);
