@@ -1,0 +1,198 @@
+#include "../OptiScaler/low_latency/Reflex2ExternalPolicy.h"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+// Verifies PR #71 review guarantees for Reflex 2 Frame Warp:
+// 1. Reflex2ExternalPolicy truth table (observe-only External FG gate & 1x HUD-less FG suppression gate).
+// 2. Streamline_Hooks.cpp:
+//    - hookInterposerLogOnly attaches only slInit (no tag/constants/evaluate/feature hooks before slInit).
+//    - hkslInit_logOnly records pref.renderAPI read-only and gates observe-only hooks via ShouldObserveExternalApi.
+//    - All 5 *_reflex2Only hooks check renderApi == eD3D12 and forward caller arguments unchanged to o_*_reflex2Only.
+//    - unhookInterposerLogOnly detaches *_reflex2Only (never o_slSetTag / o_slSetConstants / o_slSetTagForFrame).
+//    - hkslDLSSGSetOptions gates Reflex2ForceHudlessIn1x via CanSuppressFgFor1xHudless (never XeFG / External FG).
+// 3. Reflex2Bridge.cpp:
+//    - No NVSDK_NGX_D3D12_Init_Ext or hardcoded 231313132 app ID; waits for NVNGXProxy::IsDx12Inited().
+//    - Bounded menu widths via MenuLayout::StatusWrapWidth / StatusWrapPosX; no ImGui::TextWrapped or
+//      GetContentRegionAvail-based toggle/slider widths.
+// 4. input_system_raw.cpp:
+//    - hkRegisterRawInputDevices and EnsureReflex2LiveMouseTakeover gated on Reflex2Bridge::IsD3D12Ready().
+//    - hkGetRawInputBuffer restores registration before returning on result == 0.
+//
+// Run from repository root:
+//   g++ -std=c++20 -Wall -Wextra -Werror -o /tmp/reflex2_external_fg_unit tests/reflex2_external_fg_unit.cpp
+//   /tmp/reflex2_external_fg_unit
+
+static int g_failures = 0;
+
+static void Check(bool condition, const std::string& label)
+{
+    std::printf("%s: %s\n", condition ? "PASS" : "FAIL", label.c_str());
+    if (!condition)
+        ++g_failures;
+}
+
+static std::string ReadSource(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return {};
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+static std::string FunctionBody(const std::string& source, const std::string& signature)
+{
+    const auto start = source.find(signature);
+    if (start == std::string::npos)
+        return {};
+    const auto open = source.find('{', start);
+    if (open == std::string::npos)
+        return {};
+    int depth = 0;
+    for (size_t i = open; i < source.size(); ++i)
+    {
+        if (source[i] == '{')
+            ++depth;
+        else if (source[i] == '}' && --depth == 0)
+            return source.substr(open, i - open + 1);
+    }
+    return {};
+}
+
+int main()
+{
+    using Reflex2ExternalPolicy::CanSuppressFgFor1xHudless;
+    using Reflex2ExternalPolicy::ShouldObserveExternalApi;
+
+    // 1. Policy truth table
+    static_assert(ShouldObserveExternalApi(true, true, true));
+    static_assert(!ShouldObserveExternalApi(false, true, true)); // D3D11 / Vulkan
+    static_assert(!ShouldObserveExternalApi(true, false, true)); // DLL missing
+    static_assert(!ShouldObserveExternalApi(true, true, false)); // Frame Warp off
+    static_assert(!ShouldObserveExternalApi(false, false, false));
+
+    static_assert(CanSuppressFgFor1xHudless(false, false, false)); // native DLSS-G / internal DLSS-G
+    static_assert(!CanSuppressFgFor1xHudless(true, false, false)); // External FG
+    static_assert(!CanSuppressFgFor1xHudless(false, true, false)); // XeFG / FSR FG output
+    static_assert(!CanSuppressFgFor1xHudless(false, false, true)); // OptiScaler intercepts DLSS-G input
+
+    Check(ShouldObserveExternalApi(true, true, true), "External observe gate allows D3D12 + DLL + enabled");
+    Check(!ShouldObserveExternalApi(false, true, true), "External observe gate blocks D3D11/Vulkan");
+    Check(!ShouldObserveExternalApi(true, false, true), "External observe gate blocks missing DLL");
+    Check(!ShouldObserveExternalApi(true, true, false), "External observe gate blocks Frame Warp off");
+    Check(CanSuppressFgFor1xHudless(false, false, false), "Suppress FG gate allows native/internal DLSS-G");
+    Check(!CanSuppressFgFor1xHudless(true, false, false), "Suppress FG gate blocks External FG");
+    Check(!CanSuppressFgFor1xHudless(false, true, false), "Suppress FG gate blocks XeFG/FSR FG output");
+    Check(!CanSuppressFgFor1xHudless(false, false, true), "Suppress FG gate blocks OptiScaler DLSS-G input intercept");
+
+    const auto root = std::filesystem::path(__FILE__).parent_path().parent_path();
+    const std::string slHooks = ReadSource(root / "OptiScaler" / "hooks" / "Streamline_Hooks.cpp");
+    const std::string bridge = ReadSource(root / "OptiScaler" / "low_latency" / "Reflex2Bridge.cpp");
+    const std::string rawIn = ReadSource(root / "OptiScaler" / "menu" / "input" / "input_system_raw.cpp");
+    Check(!slHooks.empty() && !bridge.empty() && !rawIn.empty(), "source files loaded");
+
+    // 2. Streamline_Hooks.cpp checks
+    const std::string hookLogOnly = FunctionBody(slHooks, "void StreamlineHooks::hookInterposerLogOnly(");
+    Check(!hookLogOnly.empty(), "hookInterposerLogOnly found");
+    Check(hookLogOnly.find("hkslSetTag") == std::string::npos &&
+              hookLogOnly.find("hkslSetConstants") == std::string::npos &&
+              hookLogOnly.find("hkslEvaluateFeature") == std::string::npos &&
+              hookLogOnly.find("hkslGetFeatureFunction") == std::string::npos,
+          "hookInterposerLogOnly attaches only slInit (no extra hooks before slInit)");
+
+    const std::string initLogOnly = FunctionBody(slHooks, "sl::Result StreamlineHooks::hkslInit_logOnly(");
+    Check(!initLogOnly.empty(), "hkslInit_logOnly found");
+    Check(initLogOnly.find("renderApi = pref.renderAPI;") != std::string::npos,
+          "hkslInit_logOnly records pref.renderAPI read-only");
+    Check(initLogOnly.find("Reflex2ExternalPolicy::ShouldObserveExternalApi(") != std::string::npos &&
+              initLogOnly.find("renderApi == sl::RenderAPI::eD3D12") != std::string::npos &&
+              initLogOnly.find("attachExternalReflex2ObserveHooks();") != std::string::npos,
+          "hkslInit_logOnly attaches observe-only hooks only via ShouldObserveExternalApi for D3D12");
+
+    const std::string setTagR2 = FunctionBody(slHooks, "sl::Result hkslSetTag_reflex2Only(");
+    const std::string setTagFrameR2 = FunctionBody(slHooks, "sl::Result hkslSetTagForFrame_reflex2Only(");
+    const std::string setConstR2 = FunctionBody(slHooks, "sl::Result hkslSetConstants_reflex2Only(");
+    const std::string evalR2 = FunctionBody(slHooks, "sl::Result hkslEvaluateFeature_reflex2Only(");
+    const std::string getFnR2 = FunctionBody(slHooks, "sl::Result hkslGetFeatureFunction_reflex2Only(");
+
+    Check(!setTagR2.empty() && setTagR2.find("sl::RenderAPI::eD3D12") != std::string::npos &&
+              setTagR2.find("return o_slSetTag_reflex2Only(viewport, tags, numTags, cmdBuffer);") != std::string::npos,
+          "hkslSetTag_reflex2Only checks D3D12 and forwards args unchanged");
+    Check(!setTagFrameR2.empty() && setTagFrameR2.find("sl::RenderAPI::eD3D12") != std::string::npos &&
+              setTagFrameR2.find("return o_slSetTagForFrame_reflex2Only(frame, viewport, resources, numResources, "
+                                 "cmdBuffer);") != std::string::npos,
+          "hkslSetTagForFrame_reflex2Only checks D3D12 and forwards args unchanged");
+    Check(!setConstR2.empty() && setConstR2.find("sl::RenderAPI::eD3D12") != std::string::npos &&
+              setConstR2.find("return o_slSetConstants_reflex2Only(values, frame, viewport);") != std::string::npos,
+          "hkslSetConstants_reflex2Only checks D3D12 and forwards args unchanged");
+    Check(!evalR2.empty() && evalR2.find("sl::RenderAPI::eD3D12") != std::string::npos &&
+              evalR2.find("return o_slEvaluateFeature_reflex2Only(feature, frame, inputs, numInputs, cmdBuffer);") !=
+                  std::string::npos,
+          "hkslEvaluateFeature_reflex2Only checks D3D12 and forwards args unchanged");
+    Check(!getFnR2.empty() && getFnR2.find("sl::RenderAPI::eD3D12") != std::string::npos &&
+              getFnR2.find("o_slGetFeatureFunction_reflex2Only(feature, functionName, function);") != std::string::npos,
+          "hkslGetFeatureFunction_reflex2Only checks D3D12 and forwards args unchanged");
+
+    const std::string unhookLogOnly = FunctionBody(slHooks, "void StreamlineHooks::unhookInterposerLogOnly(");
+    Check(!unhookLogOnly.empty() && unhookLogOnly.find("o_slSetTag_reflex2Only") != std::string::npos &&
+              unhookLogOnly.find("DetourDetach(&(PVOID&) o_slSetTag,") == std::string::npos &&
+              unhookLogOnly.find("DetourDetach(&(PVOID&) o_slSetConstants,") == std::string::npos &&
+              unhookLogOnly.find("DetourDetach(&(PVOID&) o_slSetTagForFrame,") == std::string::npos,
+          "unhookInterposerLogOnly detaches only *_reflex2Only hooks");
+
+    const std::string dlssgOpts = FunctionBody(slHooks, "sl::Result StreamlineHooks::hkslDLSSGSetOptions(");
+    Check(!dlssgOpts.empty() && dlssgOpts.find("o_slDLSSGSetOptions != nullptr") != std::string::npos &&
+              dlssgOpts.find("Reflex2ExternalPolicy::CanSuppressFgFor1xHudless(") != std::string::npos &&
+              dlssgOpts.find("FGOutput::XeFG") != std::string::npos &&
+              dlssgOpts.find("FGOutput::FSRFG") != std::string::npos &&
+              dlssgOpts.find("FGInput::DLSSG") != std::string::npos,
+          "hkslDLSSGSetOptions gates ForceHudlessIn1x for native/internal DLSS-G only");
+
+    // 3. Reflex2Bridge.cpp checks
+    Check(bridge.find("NVSDK_NGX_D3D12_Init_Ext") == std::string::npos && bridge.find("231313132") == std::string::npos,
+          "Reflex2Bridge does not call NVSDK_NGX_D3D12_Init_Ext or hardcode 231313132");
+    Check(bridge.find("NVNGXProxy::IsDx12Inited()") != std::string::npos &&
+              bridge.find("Waiting for NGX D3D12 session") != std::string::npos,
+          "Reflex2Bridge waits for OptiScaler NGX D3D12 session");
+
+    const std::string renderMenu = FunctionBody(bridge, "void RenderMenu(");
+    Check(!renderMenu.empty() && renderMenu.find("ImGui::TextWrapped(") == std::string::npos &&
+              renderMenu.find("GetContentRegionAvail") == std::string::npos &&
+              renderMenu.find("MenuLayout::StatusWrapWidth(menuScale)") != std::string::npos,
+          "Reflex2Bridge RenderMenu uses bounded MenuLayout widths (no TextWrapped/GetContentRegionAvail sizing)");
+    Check(renderMenu.find("Reflex2ExternalPolicy::CanSuppressFgFor1xHudless(") != std::string::npos &&
+              renderMenu.find("OptiInput::RestoreReflex2OriginalMouseRegistration()") != std::string::npos &&
+              renderMenu.find("ImGui::SameLine();\n            if (ImGui::SmallButton(\"Retry\"))") ==
+                  std::string::npos,
+          "Reflex2Bridge RenderMenu gates ForceHudlessIn1x, restores mouse on toggle-off, and wraps Retry cleanly");
+
+    const std::string shutdownFn = FunctionBody(bridge, "void Shutdown()");
+    Check(!shutdownFn.empty() &&
+              shutdownFn.find("OptiInput::RestoreReflex2OriginalMouseRegistration()") != std::string::npos,
+          "Reflex2Bridge Shutdown restores original raw mouse registration");
+
+    // 4. input_system_raw.cpp checks
+    const std::string regRaw = FunctionBody(rawIn, "BOOL WINAPI hkRegisterRawInputDevices(");
+    const std::string getBuf = FunctionBody(rawIn, "UINT WINAPI hkGetRawInputBuffer(");
+    const std::string ensureTakeover = FunctionBody(rawIn, "void EnsureReflex2LiveMouseTakeover(");
+    Check(!regRaw.empty() && regRaw.find("Reflex2Bridge::IsD3D12Ready()") != std::string::npos,
+          "hkRegisterRawInputDevices gated on Reflex2Bridge::IsD3D12Ready()");
+    Check(!ensureTakeover.empty() && ensureTakeover.find("Reflex2Bridge::IsD3D12Ready()") != std::string::npos,
+          "EnsureReflex2LiveMouseTakeover gated on Reflex2Bridge::IsD3D12Ready()");
+    const auto restorePos = getBuf.find("RestoreReflex2OriginalMouseRegistration()");
+    const auto zeroReturnPos = getBuf.find("if (result == 0)");
+    Check(!getBuf.empty() && restorePos != std::string::npos && zeroReturnPos != std::string::npos &&
+              restorePos < zeroReturnPos,
+          "hkGetRawInputBuffer restores original mouse registration before result == 0 return");
+
+    if (g_failures == 0)
+        std::puts("All Reflex 2 External FG / review unit tests passed.");
+    else
+        std::printf("%d check(s) failed.\n", g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

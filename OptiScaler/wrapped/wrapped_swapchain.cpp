@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "wrapped_swapchain.h"
 #include <dlssnr/DlssNr.h>
+#include <low_latency/Reflex2Bridge.h>
 #include <hooks/DxgiSwapchainSizing.h>
 
 #include <Util.h>
@@ -450,6 +451,9 @@ static HRESULT LocalPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT 
         }
         LOG_DEBUG("Final SyncInterval: {}", SyncInterval);
     }
+
+    if (willPresent && cq != nullptr)
+        Reflex2Bridge::OnBeforePresent(pSwapChain, cq, static_cast<uint32_t>(_frameCounter));
 
     // DXVK check, it's here because of upscaler time calculations
     if (IdentifyGpu::getPrimaryGpu().usesDxvk)

@@ -1176,6 +1176,24 @@ bool Config::Reload(std::filesystem::path iniPath)
                 FN_ForceReflex.set_volatile_value(ForceReflex::ForceDisable);
         }
 
+        // Reflex 2 Frame Warp
+        {
+            Reflex2FrameWarp.set_from_config(readBool("Reflex2", "FrameWarp"));
+            Reflex2UseHudless.set_from_config(readBool("Reflex2", "UseHudless"));
+            Reflex2ForceHudlessIn1x.set_from_config(readBool("Reflex2", "ForceHudlessIn1x"));
+            Reflex2LatencyReduction.set_from_config(readFloat("Reflex2", "LatencyReduction"));
+            Reflex2InputDelayMs.set_from_config(readFloat("Reflex2", "InputDelayMs"));
+            Reflex2MaxAngleDeg.set_from_config(readFloat("Reflex2", "MaxAngleDeg"));
+            Reflex2GunMaskDistanceMeters.set_from_config(readFloat("Reflex2", "GunMaskDistanceMeters"));
+            Reflex2EdgeBlur.set_from_config(readBool("Reflex2", "EdgeBlur"));
+            Reflex2EdgeBlurStrength.set_from_config(readFloat("Reflex2", "EdgeBlurStrength"));
+            Reflex2OverscanZoomIn.set_from_config(readFloat("Reflex2", "OverscanZoomIn"));
+            Reflex2FgTimingMode.set_from_config(readInt("Reflex2", "FgTimingMode"));
+            Reflex2ToggleKey.set_from_config(readInt("Reflex2", "ToggleKey"));
+            Reflex2AutoSensitivity.set_from_config(readBool("Reflex2", "AutoSensitivity"));
+            Reflex2SkipWhenCameraStill.set_from_config(readBool("Reflex2", "SkipWhenCameraStill"));
+        }
+
         // Inputs
         {
             EnableDlssInputs.set_from_config(readBool("Inputs", "EnableDlssInputs"));
@@ -2244,6 +2262,37 @@ bool Config::SaveIni(std::filesystem::path destination)
         ini.SetValue("fakenvapi", "LatencyFlexMode",
                      GetIntValue(Instance()->FN_LatencyFlexMode.value_for_config()).c_str());
         ini.SetValue("fakenvapi", "ForceReflex", GetIntValue(Instance()->FN_ForceReflex.value_for_config()).c_str());
+    }
+
+    // Reflex 2 Frame Warp
+    {
+        ini.SetValue("Reflex2", "FrameWarp", GetBoolValue(Instance()->Reflex2FrameWarp.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "UseHudless", GetBoolValue(Instance()->Reflex2UseHudless.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "ForceHudlessIn1x",
+                     GetBoolValue(Instance()->Reflex2ForceHudlessIn1x.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "LatencyReduction",
+                     GetFloatValue(Instance()->Reflex2LatencyReduction.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "InputDelayMs",
+                     GetFloatValue(Instance()->Reflex2InputDelayMs.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "MaxAngleDeg",
+                     GetFloatValue(Instance()->Reflex2MaxAngleDeg.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "GunMaskDistanceMeters",
+                     GetFloatValue(Instance()->Reflex2GunMaskDistanceMeters.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "EdgeBlur", GetBoolValue(Instance()->Reflex2EdgeBlur.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "EdgeBlurStrength",
+                     GetFloatValue(Instance()->Reflex2EdgeBlurStrength.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "OverscanZoomIn",
+                     GetFloatValue(Instance()->Reflex2OverscanZoomIn.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "FgTimingMode",
+                     GetIntValue(Instance()->Reflex2FgTimingMode.value_for_config()).c_str());
+        {
+            auto toggle = Instance()->Reflex2ToggleKey.value_for_config();
+            ini.SetValue("Reflex2", "ToggleKey", GetIntValue(toggle, toggle > 0).c_str());
+        }
+        ini.SetValue("Reflex2", "AutoSensitivity",
+                     GetBoolValue(Instance()->Reflex2AutoSensitivity.value_for_config()).c_str());
+        ini.SetValue("Reflex2", "SkipWhenCameraStill",
+                     GetBoolValue(Instance()->Reflex2SkipWhenCameraStill.value_for_config()).c_str());
     }
 
     // inputs
