@@ -47,7 +47,7 @@ introduced in comments or string literals within either extracted method.
 The state runner also compiles production late-copy arm, cancellation, discard,
 readiness, reset, drain, and owner-retirement methods, plus acquisition and normal/
 held composition selection. Each slot uses the real `GpuLifetime`; COM/queue/fence
-boundaries remain CPU fixtures. Fifteen late-slot cases cover cross-queue replay,
+boundaries remain CPU fixtures. Sixteen late-slot cases cover cross-queue replay,
 reset-before-completion, destruction, failed/abandoned submissions, device removal,
 discarded unsubmitted slots, exact address reuse, and failed-close quarantine.
 The allocation-failure sweep covers fourteen sites.
@@ -55,4 +55,5 @@ The allocation-failure sweep covers fourteen sites.
 Composition and reuse require closed producer recordings and completion of every
 captured execution. Long-lived replayable command lists can delay or skip this
 optional route; status explains the wait and suggests pre-SR if persistent.
+A swapchain resize waits only for submitted compositions, never for the producer.
 No new CPU/GPU wait is inserted. The ordinary pre-SR route does not use these slots.

@@ -31,6 +31,12 @@ producer reset/destruction and completion of all captured executions. This preve
 a later replay from overwriting inputs while late composition reads them. The
 original per-slot fence still protects the late commands.
 
+A swapchain resize does not need the producer closed: the game's recording writes only
+NR-owned textures. It waits only for submitted compositions, through the per-slot fence
+(`DlssNr_ResizeWaitPolicy.h`). Requiring a producer reset there refused the resize and left
+Zenless Zone Zero black ([fork #73](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/issues/73),
+[issue document](issues/NR/NR-FINISHED-PICTURE-RESIZE-REFUSED.md)).
+
 Acquisition reclaims unsubmitted captures after recording destruction or reset,
 without waiting for a signal that was never promised. Failed late-command closure
 remains explicitly quarantined. Submission metadata requires a captured producer
