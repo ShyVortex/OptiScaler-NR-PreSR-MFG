@@ -14,7 +14,7 @@
 
 param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')]
-    [string]$Version = "v0.10.17",
+    [string]$Version = "v0.10.18-pre1",
     # Must stay the release package_release.ps1 pins (tests/sm86_packaging_pin_unit.cpp).
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+)?$')]
     [string]$ModVersion = '0.4.3-bugfix2',
