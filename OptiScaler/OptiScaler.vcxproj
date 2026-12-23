@@ -1072,6 +1072,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="shaders\dlssnr\DlssNr_ResidualHistory.h" />
     <ClInclude Include="dlssnr\DlssNr_MenuPresets.h" />
     <ClInclude Include="dlssnr\DlssNr_FinishedReady.h" />
+    <ClInclude Include="dlssnr\DlssNr_ResizeWaitPolicy.h" />
     <ClInclude Include="dlssnr\DlssNr_StreamlinePicture.h" />
     <ClCompile Include="dlssnr\DlssNr_StreamlinePicture.cpp" />
   </ItemGroup>

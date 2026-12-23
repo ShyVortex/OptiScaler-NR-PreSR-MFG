@@ -4,6 +4,7 @@
 #include "DlssNr_ResidualHistory.h"
 #include <dlssnr/DlssNr_Placement.h>
 #include <dlssnr/DlssNr_FinishedReady.h>
+#include <dlssnr/DlssNr_ResizeWaitPolicy.h>
 #include <dlssnr/PassProfiles.h>
 
 #include <dlssnr/DlssNr_Exposure.h>
