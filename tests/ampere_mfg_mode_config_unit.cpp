@@ -1,4 +1,4 @@
-#include "../OptiScaler/framegen/dlssg/AmpereMfgLoader.h"
+﻿#include "../OptiScaler/framegen/dlssg/AmpereMfgLoader.h"
 #include <cassert>
 #include <cctype>
 #include <cstdint>
@@ -13,10 +13,10 @@
 //  Suite 1 — parsing + State mirroring, MIRRORED from OptiScaler/Config.cpp:75-92 (Config.cpp is
 //            not standalone-compilable: pch.h / SimpleIni / State / Util dependencies), and
 //            State.h:61-65 / :191-192.
-//  Suite 2 — internal-mode companion-INI SpoofArchToGame resolution via the REAL
+//  Suite 2 — companion-INI SpoofArchToGame resolution via the REAL
 //            AmpereMfgLoader::FormatIniContent030 (AmpereMfgLoader.h:230-300), which the loader
-//            calls with internalModeActive = State::ampereMfgInternalActive
-//            (AmpereMfgLoader.cpp:296/309-311; State.h:193).
+//            calls with optiScalerOwnsArchSpoof = State::ampereMfgInternalActive ||
+//            State::externalFrameGeneration (AmpereMfgLoader.cpp).
 
 // Mirrors OptiScaler/State.h:61-65
 enum class AmpereMfgMode : uint32_t
@@ -77,7 +77,8 @@ void SimulateAmpereMfgModeParse(MockState& state, MockModeConfig& cfg, const std
         }
 
         // Startup-only: mirror the effective parsed mode into State (Config.cpp:88-91)
-        state.ampereMfgMode = cfg.value_or("External") == "Internal" ? AmpereMfgMode::Internal : AmpereMfgMode::External;
+        state.ampereMfgMode =
+            cfg.value_or("External") == "Internal" ? AmpereMfgMode::Internal : AmpereMfgMode::External;
     }
 }
 
@@ -159,8 +160,8 @@ int main()
         MockModeConfig cfg;
         bool warn = false;
         SimulateAmpereMfgModeParse(state, cfg, std::nullopt, warn);
-        assert(!cfg.has_value());                      // key stays unset
-        assert(cfg.value_or("External") == "External"); // ...but behaves as External in the callers
+        assert(!cfg.has_value());                               // key stays unset
+        assert(cfg.value_or("External") == "External");         // ...but behaves as External in the callers
         assert(state.ampereMfgMode == AmpereMfgMode::Internal); // startup-only mirror NOT touched
         assert(!warn);
         std::printf("  [PASS] 1.5 Absent key stays unset (effective External) and leaves the State mirror "
@@ -191,12 +192,11 @@ int main()
     // 2.3 Internal mode + explicit "0"/"false"/"true" spellings behave exactly as the key layout
     //     specifies (AmpereMfgLoader.h:285-290)
     {
-        std::string iniFalse = FormatIniContent030(3, 1, "Auto", "Auto", 0, "Auto", 1, "false", false, 0.0f, false,
-                                                   true);
+        std::string iniFalse =
+            FormatIniContent030(3, 1, "Auto", "Auto", 0, "Auto", 1, "false", false, 0.0f, false, true);
         assert(iniFalse.find("SpoofArchToGame=0\n") != std::string::npos);
 
-        std::string iniTrue = FormatIniContent030(3, 1, "Auto", "Auto", 0, "Auto", 1, "true", false, 0.0f, false,
-                                                  true);
+        std::string iniTrue = FormatIniContent030(3, 1, "Auto", "Auto", 0, "Auto", 1, "true", false, 0.0f, false, true);
         assert(iniTrue.find("SpoofArchToGame=1\n") != std::string::npos);
 
         std::string iniZero = FormatIniContent030(3, 1, "Auto", "Auto", 0, "Auto", 1, "0", false, 0.0f, false, true);
@@ -246,8 +246,7 @@ int main()
     // 2.8 Internal mode leaves the full 0.3.x key layout intact: SpoofArchToGame=0 is inserted in
     //     [Compatibility] after HardwareBilinear, all other sections/keys unchanged
     {
-        std::string ini = FormatIniContent030(5, true, "Auto", "Auto", 0, "Auto", 1, "Auto", false, 0.0f, false,
-                                              true);
+        std::string ini = FormatIniContent030(5, true, "Auto", "Auto", 0, "Auto", 1, "Auto", false, 0.0f, false, true);
         assert(ini.find("[General]\nEnabled=1\n") != std::string::npos);
         assert(ini.find("[FrameGeneration]\nOptimized=1\nMaxGeneratedFrames=5\n") != std::string::npos);
         assert(ini.find("[Compatibility]\nPreset=Auto\nRouter=Auto\nKernelImage=Auto\nHardwareBilinear=0\n"

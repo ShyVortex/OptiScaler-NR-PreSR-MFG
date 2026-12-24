@@ -15,8 +15,16 @@ enum class ModVariant : uint32_t
 {
     Unknown = 0,
     Sdli1995 = 1,
-    SilyNoMeta = 2
+    SilyNoMeta = 2,
+    // Open-source reconstruction (A7mdwassa/dlssg_sm86): v0.4.3-bugfix2-compatible ABI, distinct identity so logs,
+    // the menu and bug reports show which binary ran.
+    DlssgSm86OpenSource = 3
 };
+
+inline constexpr bool IsSdli1995Family(ModVariant variant) noexcept
+{
+    return variant == ModVariant::Sdli1995 || variant == ModVariant::DlssgSm86OpenSource;
+}
 
 struct Status
 {
@@ -32,7 +40,7 @@ struct Status
     bool SmoothMotionActive = false; // True if NVIDIA Smooth Motion DRS setting was applied/active
     bool HasDynamicMfgSupport =
         false; // Loaded runtime binary contains Dynamic Multi-Frame Generation support (SilyNoMeta fork)
-    ModVariant Variant = ModVariant::Unknown; // Detected mod variant (Unknown, Sdli1995, SilyNoMeta)
+    ModVariant Variant = ModVariant::Unknown; // Detected mod variant (Unknown, Sdli1995, SilyNoMeta, open-source)
     std::string ModName;                      // Human-readable mod name/version (e.g. "SilyNoMeta", "sdli1995")
     std::string ModVersion;      // Version the mod binary states about itself (e.g. "0.4.1"); empty when it states none
     bool AsiInitInvoked = false; // True if InitializeASI / DLSSG_UniversalProxy export was invoked
@@ -256,16 +264,15 @@ inline int ValidOptimized(int optimized) { return (optimized >= 0 && optimized <
 
 /// Formats dlssg_sm86.ini content with 0.3.x specification ([General], [FrameGeneration] Optimized 0-3,
 /// MaxGeneratedFrames up to 5, [Compatibility] Preset, SpoofArchToGame, DynamicMFG/DynamicTargetFPS).
-/// In internal mode (internalModeActive) or on Turing hardware (realArch == 0x160), auto/absent
-/// SpoofArchToGame resolves to 0: prevents dlssg_sm86.dll from spoofing architecture to Ada for direct
-/// NGX Super Resolution models (which crashes with illegal instruction CTD on SM75). Explicit 1/0 is
-/// still written as-is (escape hatch).
+/// When OptiScaler owns the architecture spoof (Internal or External FG mode with the unlocker) or on Turing hardware
+/// (realArch == 0x160), auto/absent SpoofArchToGame resolves to 0 so the proxy's global NVAPI hook does not conflict
+/// with OptiScaler's caller-scoped GetArchInfo spoof. Explicit 1/0 is still written as-is (escape hatch).
 inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const std::string& preset = "Auto",
                                        const std::string& kernelImg = "Auto", int hwBilinear = 0,
                                        const std::string& router = "Auto", int logLevel = 1,
                                        const std::string& spoofArch = "Auto", bool dynamicMfg = false,
                                        float dynamicTargetFps = 0.0f, bool hasDynamicMfgSupport = false,
-                                       bool internalModeActive = false, uint32_t realArch = 0)
+                                       bool optiScalerOwnsArchSpoof = false, uint32_t realArch = 0)
 {
     // Clamping of MaxGeneratedFrames for 0.3.x: 1 to 5 (5 = 6X)
     if (maxFrames <= 0 || maxFrames > 5)
@@ -327,7 +334,7 @@ inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const s
         ss << "SpoofArchToGame=1\n";
     else if (spoofArch == "0" || spoofArch == "false")
         ss << "SpoofArchToGame=0\n";
-    else if (internalModeActive || isTuring)
+    else if (optiScalerOwnsArchSpoof || isTuring)
         ss << "SpoofArchToGame=0\n";
     ss << "\n";
     ss << "[Logging]\n";
@@ -338,6 +345,73 @@ inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const s
     ss << "CacheDirectory=\n";
 
     return ss.str();
+}
+
+/// Adds [Compatibility] SpoofArchValue to an INI made by FormatIniContent030. Only called for 0.4.3-family builds
+/// (WithSdli043Keys); empty/default leaves the mod's own Auto default untouched. Canonical: Auto / Ada / Blackwell.
+inline std::string AppendSpoofArchValueKey(const std::string& ini, const std::string& value)
+{
+    std::string lower = value;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string canonical;
+    if (lower == "auto")
+        canonical = "Auto";
+    else if (lower == "ada" || lower == "0x190")
+        canonical = "Ada";
+    else if (lower == "blackwell" || lower == "0x1b0")
+        canonical = "Blackwell";
+    if (canonical.empty())
+        return ini;
+
+    const std::string line = "SpoofArchValue=" + canonical + "\n";
+    const std::string header = "[Compatibility]\n";
+    std::string out = ini;
+    if (const auto pos = out.find(header); pos != std::string::npos)
+        out.insert(pos + header.size(), line);
+    else
+        out += "\n" + header + line;
+    return out;
+}
+
+/// Adds the open-source reconstruction's [DLSSG] LinuxCuModuleBridge switch to an INI made by FormatIniContent030.
+/// Goes inside the existing [DLSSG] section (a second header is never written); the key is only emitted for the
+/// open-source ModVariant, never for the closed-source sdli1995 build.
+inline std::string AppendLinuxCuModuleBridgeKey(const std::string& ini, bool enabled)
+{
+    const std::string line = std::string("LinuxCuModuleBridge=") + (enabled ? "true" : "false") + "\n";
+    const std::string header = "[DLSSG]\n";
+    std::string out = ini;
+    if (const auto pos = out.find(header); pos != std::string::npos)
+        out.insert(pos + header.size(), line);
+    else
+        out += "\n" + header + line;
+    return out;
+}
+
+/// Effective value of the open-source proxy's own Linux CuModule bridge under OptiScaler.
+/// An explicit AmpereMfgOpenSourceCuModuleBridge value wins; unset ("auto") keeps the proxy bridge off while
+/// OptiScaler's own bridge is on, and turns it on when OptiScaler's bridge is explicitly off so Linux DLSS-G never
+/// ends up with no bridge at all.
+inline bool OpenSourceProxyCuModuleBridgeEnabled(bool explicitValue, bool hasExplicitValue,
+                                                 bool optiScalerBridgeEnabled) noexcept
+{
+    return hasExplicitValue ? explicitValue : !optiScalerBridgeEnabled;
+}
+
+/// Whether the proxy's NVAPI QueryInterface hook (which owns both architecture spoofing and the CuModule bridge) is
+/// installed for the given generated INI. Mirrors FormatIniContent030's SpoofArchToGame selection.
+inline bool OpenSourceProxyBridgeHookSupported(const std::string& spoofArch, bool optiScalerOwnsArchSpoof,
+                                               uint32_t realArch) noexcept
+{
+    std::string lower = spoofArch;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower == "1" || lower == "true")
+        return true;
+    if (lower == "0" || lower == "false")
+        return false;
+    return !(optiScalerOwnsArchSpoof || IsTuringArch(realArch));
 }
 
 /// Resolves the SilyNoMeta DLSSG_RequestControl mode and multiplier based on configured options:
@@ -482,6 +556,9 @@ inline int ScanSm75Markers(const std::filesystem::path& dllPath)
     const std::string needleCubinSm75 = "cubin_sm75";
     const std::string needleSm75Hw = "executed_on_sm75_hardware";
     const std::string needle3109NoSm75 = "The 310.9 backend has no SM75";
+    // Modular backends export DlssgMod_TuringHost for Turing-host routing; the open-source reconstruction
+    // (external/dlssg_sm86) no longer embeds the old cubin_sm75/ptx_sm75 strings in its backend.
+    const std::string needleTuringHost = "DlssgMod_TuringHost";
 
     auto makeUtf16Le = [](std::string_view ascii) -> std::string
     {
@@ -507,7 +584,7 @@ inline int ScanSm75Markers(const std::filesystem::path& dllPath)
         if (!foundSm75 &&
             (chunk.find(needleSm75Slots) != std::string::npos || chunk.find(needleSm75Family) != std::string::npos ||
              chunk.find(needleCubinSm75) != std::string::npos || chunk.find(needleSm75Hw) != std::string::npos ||
-             chunk.find(needleSm75Bridge16) != std::string::npos))
+             chunk.find(needleSm75Bridge16) != std::string::npos || chunk.find(needleTuringHost) != std::string::npos))
         {
             foundSm75 = true;
         }
@@ -716,7 +793,7 @@ inline std::string ReadEmbeddedModVersion(const std::filesystem::path& dllPath, 
         bool skipNulls;
     };
     std::vector<Needle> needles;
-    if (variant == ModVariant::Sdli1995)
+    if (IsSdli1995Family(variant))
         needles.push_back({ std::string("version\0", 8), 1, true });
     else if (variant == ModVariant::SilyNoMeta)
     {
@@ -758,14 +835,55 @@ inline std::string ReadEmbeddedModVersion(const std::filesystem::path& dllPath, 
         }
         overlap = chunk.size() > overlapSize ? chunk.substr(chunk.size() - overlapSize) : chunk;
     }
+
+    if (IsSdli1995Family(variant))
+    {
+        // The open-source reconstruction (A7mdwassa/dlssg_sm86) keeps the release version literal ("0.4.3-bugfix2")
+        // as a separate string-table entry instead of storing it right after "version\0". Accept only a standalone,
+        // NUL-terminated version token in the neighbourhood of the log-session "version\0" field, preferring the
+        // closest one. Runtime versions (e.g. 310.9.16.0) live farther away; arbitrary strings are never parsed.
+        file.clear();
+        file.seekg(0, std::ios::beg);
+        const std::string data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const std::string needle("version\0", 8);
+        constexpr size_t kWindow = 1024;
+        std::string best;
+        size_t bestDistance = kWindow + 1;
+        for (size_t at = data.find(needle); at != std::string::npos; at = data.find(needle, at + 1))
+        {
+            const size_t lo = at > kWindow ? at - kWindow : 0;
+            const size_t hi = std::min(data.size(), at + needle.size() + kWindow);
+            for (size_t start = lo; start < hi; ++start)
+            {
+                if (start > 0 && data[start - 1] != '\0')
+                    continue;
+                const auto token = ParseModVersionToken(data, start, 1);
+                if (token.empty())
+                    continue;
+                const size_t end = start + token.size();
+                if (end >= data.size() || data[end] != '\0')
+                    continue;
+                const size_t distance = start < at ? at - start : start - at;
+                if (distance < bestDistance)
+                {
+                    best = token;
+                    bestDistance = distance;
+                }
+            }
+        }
+        if (!best.empty())
+            return best;
+    }
+
     return {};
 }
 
 inline std::string ModDisplayName(ModVariant variant, const std::string& version)
 {
-    const char* family = variant == ModVariant::Sdli1995     ? "sdli1995"
-                         : variant == ModVariant::SilyNoMeta ? "SilyNoMeta"
-                                                             : "Unknown";
+    const char* family = variant == ModVariant::Sdli1995              ? "sdli1995"
+                         : variant == ModVariant::SilyNoMeta          ? "SilyNoMeta"
+                         : variant == ModVariant::DlssgSm86OpenSource ? "dlssg_sm86-open-source"
+                                                                      : "Unknown";
     return version.empty() || variant == ModVariant::Unknown ? std::string(family)
                                                              : std::string(family) + " v" + version;
 }
@@ -827,6 +945,33 @@ inline ModVariant DetectModVariant(const std::filesystem::path& dllPath, std::st
     const std::string needleSdliProxyRole = "DlssgProxy_Role";
     const std::string needleSdliNoSm75 = "The 310.9 backend has no SM75";
     const std::string needleSm75Slots = "DLSSG_SM75_SLOTS";
+
+    // Dedicated identity string emitted only by the open-source reconstruction proxy (log_session implementation
+    // field, A7mdwassa/dlssg_sm86). It cannot be borrowed by a future sdli1995 build adding its own Linux bridge.
+    const std::string needleOpenSourceIdentity = "dlssg_sm86-open-source";
+
+    bool isOpenSource = false;
+    {
+        std::ifstream markerFile(dllPath, std::ios::binary);
+        if (markerFile.is_open())
+        {
+            constexpr size_t markerBufferSize = 65536;
+            std::string markerBuffer(markerBufferSize, '\0');
+            std::string markerOverlap;
+            while (markerFile.read(markerBuffer.data(), markerBufferSize) || markerFile.gcount() > 0)
+            {
+                const std::string chunk =
+                    markerOverlap + std::string(markerBuffer.data(), static_cast<size_t>(markerFile.gcount()));
+                if (chunk.find(needleOpenSourceIdentity) != std::string::npos)
+                {
+                    isOpenSource = true;
+                    break;
+                }
+                constexpr size_t maxMarker = 64;
+                markerOverlap = chunk.size() >= maxMarker ? chunk.substr(chunk.size() - maxMarker + 1) : chunk;
+            }
+        }
+    }
 
     bool isSily = false;
     bool isSdli = false;
@@ -901,6 +1046,9 @@ inline ModVariant DetectModVariant(const std::filesystem::path& dllPath, std::st
             *outVersion = version;
         return variant;
     };
+
+    if (isOpenSource && (isSdli040 || isSdli || hasModular040))
+        return setName(ModVariant::DlssgSm86OpenSource);
 
     if (isSdli040)
         return setName(ModVariant::Sdli1995);

@@ -156,7 +156,9 @@ int main()
         gpuAmpere.nvidiaArchInfo.revision = 0xa1;
         gpuAmpere.nvidiaArchInfo.revision_id = 0xa1;
 
-        // 2a: Caller _nvngx.dll (NGX Snippet Loader) MUST be spoofed to Ada (0x190) so snippet validation accepts GPU
+        // 2a: Caller _nvngx.dll (NGX Snippet Loader) MUST be spoofed to Ada (0x190) in normal mode so snippet
+        // validation accepts GPU. Ampere Internal MFG with the 310.9 runtime is the tested exception (Blackwell
+        // 0x1B0): see tests/ngx_arch_spoof_policy_unit.cpp.
         {
             MockArchInfo arch { NV_GPU_ARCHITECTURE_GA100, NV_GPU_ARCHITECTURE_GA100, 0x102, 0x102, 0xa1, 0xa1 };
             FilterArchInfoForCaller(&arch, gpuAmpere, "_nvngx.dll", true);

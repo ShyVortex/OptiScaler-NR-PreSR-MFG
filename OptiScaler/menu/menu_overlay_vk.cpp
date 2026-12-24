@@ -114,19 +114,24 @@ static void CreateVulkanObjects(VkDevice device, VkPhysicalDevice pd, VkInstance
         return;
     }
 
+    struct InitFailureGuard
+    {
+        bool succeeded = false;
+
+        ~InitFailureGuard()
+        {
+            if (!succeeded)
+            {
+                State::Instance().menuOverlayIsVulkan = false;
+                State::Instance().menuOverlayVulkanFailed = true;
+            }
+        }
+    } initGuard;
+
     if (_vulkanObjectsCreated)
     {
         LOG_DEBUG("_vulkanObjectsCreated, releasing objects");
-
-        if (IsVulkanImGuiBackendActive())
-            ImGui_ImplVulkan_Shutdown(false);
-        else if (HasForeignImGuiBackend())
-            LOG_WARN("MenuOverlayVk: active ImGui renderer is '{}', not Vulkan; leaving it intact",
-                     ActiveImGuiBackendName());
-
         MenuOverlayVk::DestroyVulkanObjects(false);
-
-        _vulkanObjectsCreated = false;
     }
 
     // Never overwrite another active renderer backend (DX11/DX12). ImGui stores one process-wide
@@ -520,19 +525,39 @@ static void CreateVulkanObjects(VkDevice device, VkPhysicalDevice pd, VkInstance
 
     _vulkanObjectsCreated = true;
     State::Instance().menuOverlayIsVulkan = true;
+    State::Instance().menuOverlayVulkanFailed = false;
+    initGuard.succeeded = true;
     LOG_FUNC_RESULT(_vulkanObjectsCreated);
 }
 
 void MenuOverlayVk::DestroyVulkanObjects(bool shutdown)
 {
+    std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);
+
+    const bool hadObjects = _vulkanObjectsCreated || _ImVulkan_Info.Device != VK_NULL_HANDLE;
+
+    // Only the Vulkan-owned ImGui backend may be shut down. Do this before clearing menuOverlayIsVulkan so a
+    // concurrent DX present can never observe the flag cleared while Vulkan still owns BackendRendererUserData.
+    if (IsVulkanImGuiBackendActive())
+        ImGui_ImplVulkan_Shutdown(false);
+    else if (hadObjects && !shutdown && HasForeignImGuiBackend())
+        LOG_WARN("MenuOverlayVk: active ImGui renderer is '{}', not Vulkan; leaving it intact",
+                 ActiveImGuiBackendName());
+
     State::Instance().menuOverlayIsVulkan = false;
+    _vulkanObjectsCreated = false;
+
     if (_ImVulkan_Info.Device == VK_NULL_HANDLE)
+    {
+        _ImVulkan_Info = {};
+        _vkSwapchain = VK_NULL_HANDLE;
+        _vkDevice = VK_NULL_HANDLE;
+        _vkExtent = {};
         return;
+    }
 
     if (!shutdown)
         LOG_FUNC();
-
-    std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);
 
     auto result = vkDeviceWaitIdle(_ImVulkan_Info.Device);
     if (result != VK_SUCCESS && !shutdown)
@@ -593,6 +618,37 @@ void MenuOverlayVk::DestroyVulkanObjects(bool shutdown)
     _vkDevice = VK_NULL_HANDLE;
     _vkExtent = {};
 }
+
+namespace MenuOverlayVk
+{
+void OnSwapchainDestroyed(VkDevice device, VkSwapchainKHR swapchain)
+{
+    if (device == VK_NULL_HANDLE || swapchain == VK_NULL_HANDLE)
+        return;
+
+    std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);
+
+    if (swapchain != _vkSwapchain || (_vkDevice != VK_NULL_HANDLE && device != _vkDevice))
+        return;
+
+    LOG_DEBUG("MenuOverlayVk: owner swapchain {:X} destroyed; releasing overlay objects", (UINT64) swapchain);
+    DestroyVulkanObjects(false);
+}
+
+void OnDeviceDestroyed(VkDevice device)
+{
+    if (device == VK_NULL_HANDLE)
+        return;
+
+    std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);
+
+    if (device != _vkDevice && device != _ImVulkan_Info.Device)
+        return;
+
+    LOG_DEBUG("MenuOverlayVk: owner device {:X} destroyed; releasing overlay objects", (UINT64) device);
+    DestroyVulkanObjects(false);
+}
+} // namespace MenuOverlayVk
 
 static const char* SubmitQueueName(MenuOverlayVkPolicy::SubmitQueue choice)
 {
@@ -840,6 +896,8 @@ void MenuOverlayVk::CreateSwapchain(VkDevice device, VkPhysicalDevice pd, VkInst
     {
         LOG_WARN("MenuOverlayVk::CreateSwapchain: active ImGui renderer is '{}', not Vulkan; skipping swapchain",
                  ActiveImGuiBackendName());
+        State::Instance().menuOverlayIsVulkan = false;
+        State::Instance().menuOverlayVulkanFailed = true;
         return;
     }
 

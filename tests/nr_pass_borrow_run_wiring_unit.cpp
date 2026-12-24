@@ -14,7 +14,8 @@
 // 4. A Dropped outcome keeps the previous answer: clampFailed, effectivePasses = pass, break, before the answer is
 // taken.
 // 5. Retired snapshot buffers go through the GPU lifetime tracker, every frame (not only while borrowing).
-// 6. A newly created feature resets the template (Models.cpp); State keeps the cuts per owner.
+// 6. A newly created or internally recreated feature resets every transient borrow state (Models.cpp); State keeps
+//    the cuts per owner.
 // 7. The re-apply dispatch and the fork's denoise-first report are unchanged.
 
 #include <cstdio>
@@ -147,11 +148,16 @@ int main()
     {
         const auto had = Find(models, "const bool hadFeature = nr.models[pass].HasFeature();");
         const auto prepare = Find(models, "const auto prepared = nr.models[pass].Prepare(");
+        // A feature created from scratch (hadFeature false) or retired/recreated inside Prepare while HasFeature
+        // stayed true (success with ready false) must reset borrowing, including its template and latch.
+        const auto has = Find(models, "const bool hasFeature = nr.models[pass].HasFeature();", prepare);
         const auto reset =
-            Find(models, "if (!hadFeature && nr.models[pass].HasFeature())\n            NrPassBorrow::Reset();");
+            Find(models, "if (hasFeature && (!hadFeature || !ready))\n            NrPassBorrow::Reset();", has);
         const auto ready = Find(models, "if (!ready)\n            return false;", reset);
-        CHECK(had != npos && prepare != npos && reset != npos && ready != npos);
-        CHECK(had < prepare && prepare < reset && reset < ready);
+        CHECK(had != npos && prepare != npos && has != npos && reset != npos && ready != npos);
+        CHECK(had < prepare && prepare < has && has < reset && reset < ready);
+        CHECK(Find(models, "if (!hadFeature && nr.models[pass].HasFeature())") == npos);
+        CHECK(Find(models, "device/settings/extent change or a discarded creation") != npos);
         CHECK(Find(models, "#include <dlssnr/NrPassBorrow.h>") != npos);
         CHECK(Find(state, "uint8_t borrowCuts[DlssNr::MaxPassCount] {};") != npos);
         CHECK(Find(state, "std::string lastBorrowStatus;") != npos);

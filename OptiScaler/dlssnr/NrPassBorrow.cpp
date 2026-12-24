@@ -42,7 +42,10 @@ using Microsoft::WRL::ComPtr;
 
 constexpr uint32_t kCreateFunction = 0xe2436e22, kDestroyFunction = 0xdf295ea6, kDestroyModule = 0x41c65285,
                    kLaunch = 0x24973538;
-constexpr unsigned kSlots = 4, kCuts = 7, kMaxEvaluations = 16, kMaxLaunches = 1024, kMaxParams = 4096;
+constexpr unsigned kSlots = 4, kCuts = 7, kMaxEvaluations = 32, kMaxLaunches = 1024, kMaxParams = 4096;
+static_assert(kMaxEvaluations >= 30, "every fork pass (MaxPassCount = 30) must fit in one arm plan");
+static_assert(kMaxEvaluations <= 256, "evaluation indices are stored in uint8_t");
+static_assert(kCuts <= 8, "cut snapshots and borrow results are uint8_t bitmasks");
 constexpr uint64_t kRetireFrames = 8, kMaxBytes = 1ull << 30;
 constexpr uint16_t kUnknown = 0xffff;
 constexpr size_t kVariantCount = std::size(Tb::kVariants);
@@ -1072,6 +1075,8 @@ Cut ChooseCut(bool borrowTransformer, bool borrowBelow, unsigned level)
 {
     if (!borrowBelow)
         return borrowTransformer ? Cut::Transformer : Cut::None;
+    // A negative INI value wraps to a huge unsigned; NormalizeBorrowLevel treats anything past 1/32 as default 32.
+    level = NormalizeBorrowLevel(level);
     if (level < 3)
         return Cut::Below2;
     if (level < 6)
@@ -1398,14 +1403,38 @@ void Reset()
     auto& s = GetState();
     {
         std::lock_guard lock(s.mutex);
+        s.active = false;
         s.includesNativePlan = false;
-        s.latched = false;
-        s.latchReason.clear();
+        s.list = nullptr;
+        s.evaluations = 0;
+        s.next = 0;
+        std::fill(std::begin(s.cuts), std::end(s.cuts), Cut::None);
+        std::fill(std::begin(s.source), std::end(s.source), uint8_t(0));
+        std::fill(std::begin(s.snapshots), std::end(s.snapshots), uint8_t(0));
         s.templateValid = false;
+        s.templateFrame = 0;
         s.templ.Clear();
         s.variant = -1;
-        s.active = s.inEvaluation = false;
+        s.inEvaluation = false;
+        s.matches = true;
+        s.skipping = false;
+        s.borrowed = false;
+        s.index = 0;
         s.mode = Mode::Off;
+        s.cut = Cut::None;
+        s.spec = nullptr;
+        s.bytes = 0;
+        s.arena = 0;
+        s.arenaEnd = 0;
+        s.candidates = 0;
+        s.pendingCheck = 0;
+        s.current.Clear();
+        s.before.clear();
+        s.skippedCounters.clear();
+        s.latched = false;
+        s.latchReason.clear();
+        s.frameReason.clear();
+        s.borrowedMask = 0;
         s.status = "Waiting for a borrowing frame";
         for (auto& snapshot : s.snapshot)
             snapshot.valid = false;

@@ -24,6 +24,8 @@
 
 using namespace AmpereMfgSdli043;
 
+// 12. SpoofArchValue is appended by a helper only inside WithSdli043Keys (0.4.3+ builds), never by FormatIniContent030;
+//     LinuxCuModuleBridge is inserted into the existing [DLSSG] section for the open-source proxy only.
 static size_t Count(const std::string& text, const std::string& needle)
 {
     size_t n = 0;
@@ -138,7 +140,14 @@ int main()
     status.Variant = AmpereMfgLoader::ModVariant::SilyNoMeta;
     status.ModVersion = "0.4.3";
     assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
-    std::puts("Test 6 PASS: only sdli1995 0.4.3+ gets the new keys");
+    status.Variant = AmpereMfgLoader::ModVariant::DlssgSm86OpenSource;
+    status.ModVersion = "0.4.2";
+    assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    status.ModVersion = "0.4.3-bugfix2";
+    assert(AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    status.ModVersion.clear();
+    assert(!AmpereMfgStatusText::IsSdli1995AtLeast043(status));
+    std::puts("Test 6 PASS: sdli1995 and open-source 0.4.3+ (distinct ModVariants) get the new keys");
 
     // Test 7
     {
@@ -282,9 +291,73 @@ int main()
         assert(!FgKernelModeStallsFirstStart(st, "Performance", 0));
         assert(IsSdli1995AtLeast043(st) && "bugfix2 still gets every 0.4.3 key");
         assert(std::string(FgKernelFirstStartStallText).find("0.4.3-bugfix2") != std::string::npos);
-    }
-    std::puts("Test 11 PASS: 0.4.3-bugfix2 and later drop the stall warning; 0.4.3 and 0.4.3-bugfix keep it");
 
-    std::puts("All sdli1995 0.4.3 INI tests passed (11/11).");
+        st.Variant = AmpereMfgLoader::ModVariant::DlssgSm86OpenSource;
+        st.ModVersion = "0.4.3-bugfix2";
+        assert(IsSdli1995Family(st) && IsDlssgSm86OpenSource(st));
+        assert(IsSdli1995AtLeast041(st) && IsSdli1995AtLeast043(st));
+        assert(FgKernelStallFixed(st) && "open-source reconstruction is bugfix2-compatible");
+        assert(!FgKernelModeStallsFirstStart(st, "Performance", 2));
+        assert(!HardwareBilinearHonoured(st) && PresetAutoRunsAsA(st));
+        assert(IsDlssgSm86OpenSource(st));
+        AmpereMfgLoader::Status unknown;
+        assert(!IsSdli1995Family(unknown));
+        unknown.Variant = AmpereMfgLoader::ModVariant::SilyNoMeta;
+        assert(!IsSdli1995Family(unknown));
+    }
+    std::puts("Test 11 PASS: 0.4.3-bugfix2 and later drop the stall warning; open-source has its own explicit gates");
+
+    // Test 12: INI keys used for one-to-one baseline comparison
+    {
+        const std::string baseIni = AmpereMfgLoader::FormatIniContent030(3, 1, "A");
+        assert(baseIni.find("SpoofArchValue=") == std::string::npos);
+        const std::string adaIni = AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "Ada");
+        assert(adaIni.find("[Compatibility]\nSpoofArchValue=Ada\n") != std::string::npos);
+        assert(Count(adaIni, "[Compatibility]\n") == 1);
+        const std::string blackwellIni = AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "0x1b0");
+        assert(blackwellIni.find("SpoofArchValue=Blackwell\n") != std::string::npos);
+        const std::string adaHexIni = AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "0x190");
+        assert(adaHexIni.find("SpoofArchValue=Ada\n") != std::string::npos);
+        const std::string autoIni = AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "auto");
+        assert(autoIni.find("SpoofArchValue=Auto\n") != std::string::npos);
+        assert(AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "").find("SpoofArchValue=") == std::string::npos);
+        assert(AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "default").find("SpoofArchValue=") ==
+               std::string::npos);
+        assert(AmpereMfgLoader::AppendSpoofArchValueKey(baseIni, "bogus").find("SpoofArchValue=") == std::string::npos);
+
+        const std::string withBridgeOff = AmpereMfgLoader::AppendLinuxCuModuleBridgeKey(baseIni, false);
+        assert(withBridgeOff.find("[DLSSG]\nLinuxCuModuleBridge=false\n") != std::string::npos);
+        assert(Count(withBridgeOff, "[DLSSG]\n") == 1);
+        const std::string withBridgeOn = AmpereMfgLoader::AppendLinuxCuModuleBridgeKey(baseIni, true);
+        assert(withBridgeOn.find("[DLSSG]\nLinuxCuModuleBridge=true\n") != std::string::npos);
+    }
+    std::puts(
+        "Test 12 PASS: SpoofArchValue/LinuxCuModuleBridge helpers append canonical keys to the existing sections");
+
+    // Test 13: open-source proxy bridge auto fallback and NVAPI hook availability mirror the generated INI
+    {
+        using AmpereMfgLoader::OpenSourceProxyBridgeHookSupported;
+        using AmpereMfgLoader::OpenSourceProxyCuModuleBridgeEnabled;
+
+        assert(!OpenSourceProxyCuModuleBridgeEnabled(false, false, true) &&
+               "auto/OptiScaler bridge on keeps proxy bridge off");
+        assert(OpenSourceProxyCuModuleBridgeEnabled(false, false, false) &&
+               "auto with OptiScaler bridge off enables proxy bridge");
+        assert(!OpenSourceProxyCuModuleBridgeEnabled(false, true, false) &&
+               "explicit false keeps proxy bridge off even when OptiScaler bridge is off");
+        assert(OpenSourceProxyCuModuleBridgeEnabled(true, true, true) && "explicit true enables proxy bridge");
+
+        assert(OpenSourceProxyBridgeHookSupported("auto", false, 0x1b0));
+        assert(!OpenSourceProxyBridgeHookSupported("auto", false, 0x160) &&
+               "Turing writes SpoofArchToGame=0, so the proxy NVAPI hook is not installed");
+        assert(!OpenSourceProxyBridgeHookSupported("auto", true, 0x1b0) && "Internal mode writes SpoofArchToGame=0");
+        assert(OpenSourceProxyBridgeHookSupported("1", true, 0x160));
+        assert(OpenSourceProxyBridgeHookSupported("true", false, 0x160));
+        assert(!OpenSourceProxyBridgeHookSupported("0", false, 0x1b0));
+        assert(!OpenSourceProxyBridgeHookSupported("false", false, 0x1b0));
+    }
+    std::puts("Test 13 PASS: open-source proxy bridge auto fallback and hook availability match the INI");
+
+    std::puts("All sdli1995 0.4.3 INI tests passed (13/13).");
     return 0;
 }

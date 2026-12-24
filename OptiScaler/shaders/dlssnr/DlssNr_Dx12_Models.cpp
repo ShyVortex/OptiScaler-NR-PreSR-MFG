@@ -225,8 +225,12 @@ bool DlssNr_Dx12::State::PrepareRunModels(ID3D12GraphicsCommandList* cmdList, ID
             return false;
         }
         nr.builtSettings[pass] = PassSettings(cfg, pass);
-        if (!hadFeature && nr.models[pass].HasFeature())
-            NrPassBorrow::Reset(); // A new feature has new kernels and tensors; record the template again.
+        // A created feature has new kernels and tensors; record the template again. Prepare() can also retire and
+        // recreate a feature (device/settings/extent change or a discarded creation) while HasFeature() stays true;
+        // that path returns success without `ready`. Both cases need a full pass-borrow reset.
+        const bool hasFeature = nr.models[pass].HasFeature();
+        if (hasFeature && (!hadFeature || !ready))
+            NrPassBorrow::Reset();
         if (!ready)
             return false;
     }

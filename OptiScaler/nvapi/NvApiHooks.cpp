@@ -2,6 +2,7 @@
 #include "NvApiHooks.h"
 #include "NvApiCuModuleBridge.h"
 #include "LinuxFlipConfigPolicy.h"
+#include "NgxArchSpoofPolicy.h"
 #include <NvApiDriverSettings.h>
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
@@ -98,18 +99,30 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_GPU_GetArchInfo(NvPhysicalGpuHandle h
 
             if (mfgUnlock && isFgCaller)
             {
-                if (pGpuArchInfo->architecture < NV_GPU_ARCHITECTURE_AD100)
-                {
-                    pGpuArchInfo->architecture =
-                        static_cast<decltype(pGpuArchInfo->architecture)>(NV_GPU_ARCHITECTURE_AD100);
-                    pGpuArchInfo->architecture_id =
-                        static_cast<decltype(pGpuArchInfo->architecture_id)>(NV_GPU_ARCHITECTURE_AD100);
-                    pGpuArchInfo->implementation = static_cast<decltype(pGpuArchInfo->implementation)>(0x102);
-                    pGpuArchInfo->implementation_id = static_cast<decltype(pGpuArchInfo->implementation_id)>(0x102);
+                // Ampere Internal/External MFG runs the 310.9.16 DLSS-G NGX module, which NGX core only qualifies when
+                // the NGX core caller sees Blackwell. Everything else keeps the Ada spoof (policy + tests:
+                // NgxArchSpoofPolicy.h, tests/ngx_arch_spoof_policy_unit.cpp).
+                //
+                // Decide from the physical architecture, not pGpuArchInfo->architecture: an underlying proxy/provider
+                // spoof (for example the dlssg_sm86 proxy when the explicit SpoofArchToGame=1 escape hatch is used)
+                // may already have rewritten the struct, and our caller-scoped target must still win.
+                const uint32_t realArch32 = static_cast<uint32_t>(realArch);
+                const bool ampereRuntimeActive =
+                    State::Instance().ampereMfgInternalActive || State::Instance().externalFrameGeneration;
+                const bool needRuntimeProbe =
+                    isNvngxCaller && ampereRuntimeActive && realArch32 == NgxArchSpoofPolicy::kAmpere;
+                const bool is3101Runtime = needRuntimeProbe ? AmpereMfgLoader::GetStatus().Is3101Runtime : false;
+                const bool blackwellForNgx = NgxArchSpoofPolicy::BlackwellForNgxCore(isNvngxCaller, ampereRuntimeActive,
+                                                                                     is3101Runtime, realArch32);
+                const uint32_t spoofTarget = NgxArchSpoofPolicy::SpoofTarget(blackwellForNgx);
 
-                    LOG_INFO("Spoofed GPU arch to Ada (0x190) for FG caller '{}' (real: {:X})", caller,
-                             static_cast<uint32_t>(realArch));
-                }
+                pGpuArchInfo->architecture = static_cast<decltype(pGpuArchInfo->architecture)>(spoofTarget);
+                pGpuArchInfo->architecture_id = static_cast<decltype(pGpuArchInfo->architecture_id)>(spoofTarget);
+                pGpuArchInfo->implementation = static_cast<decltype(pGpuArchInfo->implementation)>(0x102);
+                pGpuArchInfo->implementation_id = static_cast<decltype(pGpuArchInfo->implementation_id)>(0x102);
+
+                LOG_INFO("Spoofed GPU arch to {} (0x{:X}) for FG caller '{}' (real: {:X})",
+                         blackwellForNgx ? "Blackwell" : "Ada", spoofTarget, caller, static_cast<uint32_t>(realArch));
             }
             else if (!isFgCaller && pGpuArchInfo->architecture >= NV_GPU_ARCHITECTURE_AD100)
             {
@@ -586,11 +599,12 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_D3D12_SetFlipConfig(void* pCommandQue
 
 void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
 {
-    // Native Reflex, flip metering, architecture/capability queries and driver
-    // presets belong to the external FG owner in this mode. Returning null for
-    // a Reflex query would disable it, so forward to the real function table.
-    // However, NvAPI_DRS_GetSetting is intercepted to permit multi-frame count overrides,
-    // and NvAPI_D3D12_SetFlipConfig is stubbed if the driver does not implement it (e.g. DXVK-NVAPI on Linux).
+    // Native Reflex, flip metering, capability queries and driver presets belong to the external FG owner in this
+    // mode. Returning null for a Reflex query would disable it, so forward to the real function table. However,
+    // NvAPI_DRS_GetSetting is intercepted to permit multi-frame count overrides, NvAPI_GPU_GetArchInfo is handled
+    // through OptiScaler's caller-scoped spoof (the Ampere unlocker's 310.9.16 DLSS-G module needs Blackwell for NGX
+    // core while Streamline keeps Ada), and NvAPI_D3D12_SetFlipConfig is stubbed if the driver does not implement it
+    // (e.g. DXVK-NVAPI on Linux).
     if (State::Instance().externalFrameGeneration)
     {
         if (InterfaceId == GET_ID(NvAPI_DRS_GetSetting))
@@ -622,6 +636,14 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
             LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig is unimplemented by driver; providing stub "
                      "returning NVAPI_OK");
             return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
+        }
+
+        if (InterfaceId == GET_ID(NvAPI_GPU_GetArchInfo))
+        {
+            if (o_NvAPI_QueryInterface && !o_NvAPI_GPU_GetArchInfo)
+                o_NvAPI_GPU_GetArchInfo =
+                    reinterpret_cast<decltype(&NvAPI_GPU_GetArchInfo)>(o_NvAPI_QueryInterface(InterfaceId));
+            return &hkNvAPI_GPU_GetArchInfo;
         }
 
         // DLSS-NR pass borrowing wraps the NR runtime's CUDA kernel entry points (four CuModule ids, whether the
@@ -798,4 +820,8 @@ void NvApiHooks::Unhook()
     {
         o_NvAPI_QueryInterface = nullptr;
     }
+
+    // The log callback writes through OptiScaler's logger, which is torn down after unhook. A detached runtime hash
+    // thread may still finish and log; drop the callback once the detour is detached/committed.
+    NrPassBorrow::SetLog(nullptr);
 }

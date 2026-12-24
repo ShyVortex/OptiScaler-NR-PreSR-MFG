@@ -1,4 +1,5 @@
-﻿#include <dlssnr/PassProfiles.h>
+﻿#include <dlssnr/NrPassBorrow.h>
+#include <dlssnr/PassProfiles.h>
 
 #include <cstdio>
 #include <fstream>
@@ -20,6 +21,8 @@
 // 5. ApplyPassConfig (an independent stage) carries no borrow fields.
 // 6. Config wiring: Config.h declares the fields; Config.cpp reads and saves every Pass{N} key; the INI documents
 //    the Pass2 keys on auto and the audited runtimes.
+// 7. Config::readUInt rejects leading signs/overflow; defensive PassBorrow/ChooseCut clamping still maps a wrapped
+//    negative/huge level to the default 32 and never indexes outside the level table.
 
 using namespace DlssNr::Profiles;
 
@@ -134,10 +137,33 @@ int main()
         }
         CHECK(Has(source, "pass.borrowLevel.set_from_config(readUInt("));
         CHECK(Has(source, "GetIntValue(pass.borrowLevel.value_for_config())"));
+        CHECK(Has(source, "s.empty() || s[0] == '-' || s[0] == '+'"));
+        CHECK(Has(source, "result <= std::numeric_limits<uint32_t>::max()"));
         CHECK(Has(ini, "310.8 or 310.9.16, matched by its exact file hash"));
         CHECK(Has(ini, "BorrowBelow wins over BorrowTransformer, and Reapply wins over both."));
         CHECK(Has(ini, "; Default (auto) is false, false, 32"));
         std::puts("Test 6 done");
+    }
+    // 7
+    {
+        using NrPassBorrow::Cut;
+        Config cfg;
+        cfg.DlssNrPassOverrides[0].borrowBelow = true;
+        cfg.DlssNrPassOverrides[0].borrowLevel = static_cast<uint32_t>(-1);
+        const auto choice = PassBorrow(cfg, 1);
+        CHECK(choice.below && !choice.transformer);
+        // A negative INI level wraps to a huge unsigned; PassBorrow clamps it to the default 32.
+        CHECK(choice.level == 32u);
+        CHECK(NrPassBorrow::NormalizeBorrowLevel(choice.level) == 32u);
+        const uint32_t wrapped[] {
+            static_cast<uint32_t>(-1), static_cast<uint32_t>(-2), static_cast<uint32_t>(-32), 33u, 1000u, 0xffffffffu
+        };
+        for (const auto level : wrapped)
+            CHECK(NrPassBorrow::NormalizeBorrowLevel(level) == 32u);
+        const unsigned levels[] { 2, 4, 8, 16, 32 };
+        for (const auto level : levels)
+            CHECK(NrPassBorrow::NormalizeBorrowLevel(level) == level);
+        std::puts("Test 7 done");
     }
 
     if (failures)
@@ -145,6 +171,6 @@ int main()
         std::printf("FAILED: %d check(s)\n", failures);
         return 1;
     }
-    std::puts("ALL PASS (6 tests)");
+    std::puts("ALL PASS (7 tests)");
     return 0;
 }
