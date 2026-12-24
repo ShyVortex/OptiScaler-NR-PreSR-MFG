@@ -264,16 +264,15 @@ inline int ValidOptimized(int optimized) { return (optimized >= 0 && optimized <
 
 /// Formats dlssg_sm86.ini content with 0.3.x specification ([General], [FrameGeneration] Optimized 0-3,
 /// MaxGeneratedFrames up to 5, [Compatibility] Preset, SpoofArchToGame, DynamicMFG/DynamicTargetFPS).
-/// In internal mode (internalModeActive) or on Turing hardware (realArch == 0x160), auto/absent
-/// SpoofArchToGame resolves to 0: prevents dlssg_sm86.dll from spoofing architecture to Ada for direct
-/// NGX Super Resolution models (which crashes with illegal instruction CTD on SM75). Explicit 1/0 is
-/// still written as-is (escape hatch).
+/// When OptiScaler owns the architecture spoof (Internal or External FG mode with the unlocker) or on Turing hardware
+/// (realArch == 0x160), auto/absent SpoofArchToGame resolves to 0 so the proxy's global NVAPI hook does not conflict
+/// with OptiScaler's caller-scoped GetArchInfo spoof. Explicit 1/0 is still written as-is (escape hatch).
 inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const std::string& preset = "Auto",
                                        const std::string& kernelImg = "Auto", int hwBilinear = 0,
                                        const std::string& router = "Auto", int logLevel = 1,
                                        const std::string& spoofArch = "Auto", bool dynamicMfg = false,
                                        float dynamicTargetFps = 0.0f, bool hasDynamicMfgSupport = false,
-                                       bool internalModeActive = false, uint32_t realArch = 0)
+                                       bool optiScalerOwnsArchSpoof = false, uint32_t realArch = 0)
 {
     // Clamping of MaxGeneratedFrames for 0.3.x: 1 to 5 (5 = 6X)
     if (maxFrames <= 0 || maxFrames > 5)
@@ -335,7 +334,7 @@ inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const s
         ss << "SpoofArchToGame=1\n";
     else if (spoofArch == "0" || spoofArch == "false")
         ss << "SpoofArchToGame=0\n";
-    else if (internalModeActive || isTuring)
+    else if (optiScalerOwnsArchSpoof || isTuring)
         ss << "SpoofArchToGame=0\n";
     ss << "\n";
     ss << "[Logging]\n";
@@ -402,7 +401,7 @@ inline bool OpenSourceProxyCuModuleBridgeEnabled(bool explicitValue, bool hasExp
 
 /// Whether the proxy's NVAPI QueryInterface hook (which owns both architecture spoofing and the CuModule bridge) is
 /// installed for the given generated INI. Mirrors FormatIniContent030's SpoofArchToGame selection.
-inline bool OpenSourceProxyBridgeHookSupported(const std::string& spoofArch, bool internalModeActive,
+inline bool OpenSourceProxyBridgeHookSupported(const std::string& spoofArch, bool optiScalerOwnsArchSpoof,
                                                uint32_t realArch) noexcept
 {
     std::string lower = spoofArch;
@@ -412,7 +411,7 @@ inline bool OpenSourceProxyBridgeHookSupported(const std::string& spoofArch, boo
         return true;
     if (lower == "0" || lower == "false")
         return false;
-    return !(internalModeActive || IsTuringArch(realArch));
+    return !(optiScalerOwnsArchSpoof || IsTuringArch(realArch));
 }
 
 /// Resolves the SilyNoMeta DLSSG_RequestControl mode and multiplier based on configured options:

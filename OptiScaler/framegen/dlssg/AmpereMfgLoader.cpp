@@ -372,9 +372,10 @@ std::string GenerateIniContent(bool hasSm75Support, bool is3101Runtime, bool has
              maxFrames, optimized, preset, router, spoofArch, logLevel, dynamicMfg, dynamicTargetFps, hasSm75Support,
              is3101Runtime, hasDynamicMfgSupport, IdentifyGpu::getPrimaryGpu().name);
 
+    const bool optiScalerOwnsArchSpoof =
+        State::Instance().ampereMfgInternalActive || State::Instance().externalFrameGeneration;
     return FormatIniContent030(maxFrames, optimized, preset, kernelImg, hwBilinear, router, logLevel, spoofArch,
-                               dynamicMfg, dynamicTargetFps, hasDynamicMfgSupport,
-                               State::Instance().ampereMfgInternalActive,
+                               dynamicMfg, dynamicTargetFps, hasDynamicMfgSupport, optiScalerOwnsArchSpoof,
                                static_cast<uint32_t>(gpu.nvidiaArchInfo.architecture_id));
 }
 

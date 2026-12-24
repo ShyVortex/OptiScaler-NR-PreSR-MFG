@@ -70,7 +70,8 @@ Reverting it confirmed the functional requirement and reproduced the NGX disqual
 
 ## 5. Solution
 
-Add `OptiScaler/nvapi/NgxArchSpoofPolicy.h`:
+Add `OptiScaler/nvapi/NgxArchSpoofPolicy.h`: (this policy was later generalized from Internal-only to Internal and
+External FG in `docs/issues/FG/FG-AMPERE-EXTERNAL-NGX-BLACKWELL-ARCH.md`)
 
 - `BlackwellForNgxCore(isNgxCoreCaller, ampereMfgInternalActive, is3101Runtime, realArch)` returns true only when:
   - caller is NGX core (`_nvngx.dll` / `nvngx.dll` / `_nvngx`), and

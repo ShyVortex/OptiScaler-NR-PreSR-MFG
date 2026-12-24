@@ -4191,7 +4191,8 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                 State::Instance().isRunningOnLinux)
             {
                 const bool hookSupported = AmpereMfgLoader::OpenSourceProxyBridgeHookSupported(
-                    config->FGDLSSGAmpereMfgSpoofArchToGame.value_or("auto"), State::Instance().ampereMfgInternalActive,
+                    config->FGDLSSGAmpereMfgSpoofArchToGame.value_or("auto"),
+                    State::Instance().ampereMfgInternalActive || State::Instance().externalFrameGeneration,
                     static_cast<uint32_t>(IdentifyGpu::getPrimaryGpu().nvidiaArchInfo.architecture_id));
                 bool proxyBridge = AmpereMfgLoader::OpenSourceProxyCuModuleBridgeEnabled(
                     config->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.value_or_default(),
@@ -4212,8 +4213,8 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                           "Off: explicitly disable the proxy bridge (with OptiScaler's bridge off, DLSS-G then has "
                           "no bridge)."
                         : "Unavailable: [Compatibility] SpoofArchToGame=0 is generated for this GPU/mode (RTX 20 or "
-                          "AmpereMfgMode=Internal), so the proxy does not install the NVAPI hook that owns its "
-                          "CuModule bridge. Set Game Arch Spoofing=Enabled or keep OptiScaler's own "
+                          "Ampere MFG External/Internal mode), so the proxy does not install the NVAPI hook that owns "
+                          "its CuModule bridge. Set Game Arch Spoofing=Enabled or keep OptiScaler's own "
                           "LinuxCuModuleBridge on.");
             }
 
