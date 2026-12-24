@@ -107,13 +107,10 @@ int main()
     std::puts("Test 5 PASS: workflow inputs reach the script through the hashtable");
 
     // Test 6
-    const std::regex sha("[0-9a-f]{40}");
-    // SHA-256 asset pins are 64 hex digits and legitimately contain a 40-hex substring; ignore those before looking
-    // for a hard-coded 40-hex git commit.
-    const std::regex sha256("[0-9a-f]{64}");
-    const auto withoutSha256 = [&](const std::string& text) { return std::regex_replace(text, sha256, "<sha256>"); };
-    assert(!std::regex_search(withoutSha256(script), sha));
-    assert(!std::regex_search(withoutSha256(workflow), sha));
+    // A 40-hex commit id on its own; the 64-hex SHA-256 pins of the sdli1995 release zip must not match.
+    const std::regex sha("(^|[^0-9a-fA-F])[0-9a-fA-F]{40}([^0-9a-fA-F]|$)");
+    assert(!std::regex_search(script, sha));
+    assert(!std::regex_search(workflow, sha));
     std::puts("Test 6 PASS: no commit is pinned");
 
     std::puts("All 6 NVSmooth30 packaging source tests passed.");

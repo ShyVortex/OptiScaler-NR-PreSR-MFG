@@ -258,7 +258,9 @@ static void Test10Wiring()
     const std::string menu = ReadFile("OptiScaler/menu/menu_common.cpp");
     assert(!Has(menu, "UpdateDynamicMfg"));
     assert(Has(menu, "config->XeMfgDynamic = dynamicMfg;"));
-    assert(Has(menu, "if (!dynamicOn)\n                    config->FGXeFGInterpolationCount = change.savedFrames;"));
+    // Source=OptiScaler branch of the slider (Source=Game never writes the count, XeMfgGameCeiling.h).
+    assert(
+        Has(menu, "if (!dynamicOn)\n                        config->FGXeFGInterpolationCount = change.savedFrames;"));
     assert(Has(menu, "if (change.requestCount && !dynamicOn && state.currentFG != nullptr &&"));
 
     const std::string config = ReadFile("OptiScaler/Config.cpp");

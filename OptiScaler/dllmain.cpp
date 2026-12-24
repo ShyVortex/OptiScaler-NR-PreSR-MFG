@@ -2159,7 +2159,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
             if (XeMfgLoader::IsSourceOptiScaler())
             {
                 cfg->FGInput.set_volatile_value(FGInput::Upscaler);
-                const int maxFrames = std::clamp(cfg->XeMfgMaxFrames.value_or(2), 1, 5);
+                const int maxFrames = std::clamp(cfg->XeMfgMaxFrames.value_or_default(), 1, 5);
                 cfg->FGXeFGInterpolationCount.set_volatile_value(maxFrames);
                 LOG_INFO("XeMfgLoader: XeMFG active (Source=OptiScaler), auto-configuring pipeline (FGInput=Upscaler, "
                          "FGOutput=XeFG, InterpolationCount={}, FGEnabled=true)",

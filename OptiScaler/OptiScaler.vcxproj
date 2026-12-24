@@ -518,6 +518,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="framegen\xefg\XeMfgLoader.h" />
     <ClInclude Include="framegen\xefg\XeFGPacing.h" />
     <ClInclude Include="framegen\xefg\XeFGPacingPolicy.h" />
+    <ClInclude Include="framegen\xefg\XeMfgGameCeiling.h" />
     <ClInclude Include="framegen\xefg\XeMfgOffPolicy.h" />
     <ClInclude Include="framegen\xefg\XeMfgSessionPolicy.h" />
     <ClInclude Include="framegen\xefg\XeMfgUiPolicy.h" />
@@ -563,6 +564,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="proxies\XeFG_Proxy.h" />
     <ClInclude Include="proxies\NgxDriverShutdown.h" />
     <ClInclude Include="proxies\StreamlineSessionPolicy.h" />
+    <ClInclude Include="proxies\StreamlineNvApiPolicy.h" />
     <ClInclude Include="proxies\XeFGPreloadPolicy.h" />
     <ClInclude Include="proxies\XeLL_Proxy.h" />
     <ClInclude Include="proxies\Ntdll_Proxy.h" />

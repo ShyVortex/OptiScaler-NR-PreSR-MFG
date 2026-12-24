@@ -138,8 +138,10 @@ int main()
 
         // FG off still reaches the count through the paths that own it.
         const std::string streamline = ReadFile("OptiScaler/hooks/Streamline_Hooks.cpp");
-        assert(streamline.find("ReflexHooks::setDlssgFrameCount(newOptions.mode == sl::DLSSGMode::eOff ? 0") !=
-               std::string::npos);
+        // eOff gives 0; the XeMFG Source=Game cap (XeMfgGameCeiling::ClampRequest) keeps 0.
+        assert(streamline.find("uint32_t reflexFrameCount = newOptions.mode == sl::DLSSGMode::eOff ? 0 : "
+                               "newOptions.numFramesToGenerate;") != std::string::npos);
+        assert(streamline.find("ReflexHooks::setDlssgFrameCount(reflexFrameCount);") != std::string::npos);
         const std::string dlssg = ReadFile("OptiScaler/framegen/dlssg/DLSSG_Dx12.cpp");
         assert(dlssg.find("ReflexHooks::setDlssgFrameCount(acceptedPacing);") != std::string::npos);
         const std::string ngx = ReadFile("OptiScaler/inputs/NVNGX_DLSS_Dx12.cpp");

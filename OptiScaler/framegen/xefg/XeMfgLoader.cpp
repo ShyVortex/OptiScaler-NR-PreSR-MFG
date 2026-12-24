@@ -2,6 +2,7 @@
 
 #include "XeMfgLoader.h"
 #include "XeFGPacing.h"
+#include "XeMfgGameCeiling.h"
 
 #include <Config.h>
 #include <Logger.h>
@@ -284,6 +285,16 @@ unsigned int EffectiveMax(unsigned int nativeMaximum)
         return nativeMaximum;
 
     return std::max(nativeMaximum, UnlockedMax());
+}
+
+unsigned int GameFacingMax(unsigned int nativeMaximum)
+{
+    const unsigned int providerMax = EffectiveMax(nativeMaximum);
+    auto config = Config::Instance();
+    if (!config)
+        return providerMax;
+    return XeMfgGameCeiling::GameFacingMax(providerMax, config->XeMfgMaxFrames.value_or_default(),
+                                           !IsSourceOptiScaler());
 }
 
 Failure LastFailure()

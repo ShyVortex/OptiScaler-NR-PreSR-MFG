@@ -858,7 +858,7 @@ void InitNGXParameters(NVSDK_NGX_Parameter* InParams, API api)
 #endif
         else if (xeMfgActive)
         {
-            countMax = static_cast<int>(XeMfgLoader::EffectiveMax(1));
+            countMax = static_cast<int>(XeMfgLoader::GameFacingMax(1));
             State::Instance().dlssgMfgMax = countMax;
         }
         InParams->Set("DLSSG.MultiFrameCountMax", countMax);

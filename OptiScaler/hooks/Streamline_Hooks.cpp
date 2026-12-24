@@ -17,6 +17,7 @@
 #include <menu/menu_overlay_base.h>
 #include <framegen/nvngx/Nvngx_FG.h>
 #include <framegen/dlssg/MfgUnlock.h>
+#include <framegen/xefg/XeMfgGameCeiling.h>
 #include <framegen/xefg/XeMfgLoader.h>
 #include <dlssnr/DlssNr_MemoryRelease.h>
 #include <dlssnr/DlssNr_VideoMemory.h>
@@ -334,7 +335,7 @@ static sl::Result dummy_slDLSSGGetState(const sl::ViewportHandle& viewport, sl::
     {
         const unsigned int maximum =
             State::Instance().activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession()
-                ? XeMfgLoader::EffectiveMax(1)
+                ? XeMfgLoader::GameFacingMax(1)
                 : 1;
         state.numFramesToGenerateMax = maximum;
         state.bIsVsyncSupportAvailable = sl::Boolean::eTrue;
@@ -1269,11 +1270,34 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
         if (result == sl::Result::eOk)
         {
             const auto previousMode = state.dlssgLastSetMode;
+            uint32_t reflexFrameCount = newOptions.mode == sl::DLSSGMode::eOff ? 0 : newOptions.numFramesToGenerate;
             if (state.activeFgOutput == FGOutput::XeFG)
             {
                 static bool initialSyncDone = false;
-                const uint32_t targetCount =
-                    (newOptions.mode == sl::DLSSGMode::eOff) ? 0 : newOptions.numFramesToGenerate;
+                const uint32_t requestedCount = reflexFrameCount;
+                uint32_t targetCount = requestedCount;
+
+                // XeMFG Source=Game: MaxInterpolatedFrames caps what the game asked for (XeMfgGameCeiling.h). The
+                // game's options never reach Streamline in this mode (FGInput=DLSSG), so only XeFG's count changes.
+                if (XeMfgLoader::EnabledForSession())
+                {
+                    const unsigned int gameMax = XeMfgLoader::GameFacingMax(1);
+                    targetCount = XeMfgGameCeiling::ClampRequest(requestedCount, gameMax);
+
+                    static uint32_t lastLoggedRequest = 0;
+                    static uint32_t lastLoggedTarget = 0;
+                    if (targetCount != requestedCount &&
+                        (requestedCount != lastLoggedRequest || targetCount != lastLoggedTarget))
+                    {
+                        LOG_INFO("XeMFG: game asked for {}X, capped at {}X (maximum offered to the game: {} "
+                                 "generated frames)",
+                                 requestedCount + 1, targetCount + 1, gameMax);
+                    }
+                    lastLoggedRequest = targetCount != requestedCount ? requestedCount : 0;
+                    lastLoggedTarget = targetCount != requestedCount ? targetCount : 0;
+                }
+                reflexFrameCount = targetCount;
+
                 const bool modeChanged = (previousMode != newOptions.mode);
                 const bool countChanged = (state.dlssgDetectedInterpolationCount != static_cast<int>(targetCount));
 
@@ -1302,8 +1326,7 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
                 }
             }
             state.dlssgLastSetMode = newOptions.mode;
-            ReflexHooks::setDlssgFrameCount(newOptions.mode == sl::DLSSGMode::eOff ? 0
-                                                                                   : newOptions.numFramesToGenerate);
+            ReflexHooks::setDlssgFrameCount(reflexFrameCount);
             // The runtime can accept native/safety options while individual UI
             // overrides remain unapplied. Acknowledge only a fully applied request.
             const bool requestedActive =
@@ -1375,7 +1398,8 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
 #endif
         if (state.activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession())
         {
-            state.dlssgMfgMax = static_cast<int>(XeMfgLoader::EffectiveMax(std::max(0, state.dlssgMfgMax.value_or(0))));
+            state.dlssgMfgMax =
+                static_cast<int>(XeMfgLoader::GameFacingMax(std::max(0, state.dlssgMfgMax.value_or(0))));
         }
 
         // Do not issue an extra GetState here: it consumes the runtime's
@@ -1441,7 +1465,7 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
 
         const unsigned int maximum =
             State::Instance().activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession()
-                ? XeMfgLoader::EffectiveMax(1)
+                ? XeMfgLoader::GameFacingMax(1)
                 : 1;
         if (originalStructVersion >= 2)
         {
@@ -1521,7 +1545,7 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
 #endif
     if (optiState.activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession())
     {
-        optiState.dlssgMfgMax = static_cast<int>(XeMfgLoader::EffectiveMax(optiState.dlssgMfgMax.value_or(0)));
+        optiState.dlssgMfgMax = static_cast<int>(XeMfgLoader::GameFacingMax(optiState.dlssgMfgMax.value_or(0)));
     }
 
     if (optiState.activeFgInput == FGInput::DLSSG)
@@ -1551,7 +1575,7 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
         if (originalStructVersion >= 2)
         {
             if (optiState.activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession())
-                state.numFramesToGenerateMax = XeMfgLoader::EffectiveMax(1);
+                state.numFramesToGenerateMax = XeMfgLoader::GameFacingMax(1);
             else
                 state.numFramesToGenerateMax = 1;
         }
