@@ -2,6 +2,7 @@
 #include "NvApiHooks.h"
 #include "NvApiCuModuleBridge.h"
 #include "LinuxFlipConfigPolicy.h"
+#include "NgxArchSpoofPolicy.h"
 #include <NvApiDriverSettings.h>
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
@@ -100,14 +101,25 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_GPU_GetArchInfo(NvPhysicalGpuHandle h
             {
                 if (pGpuArchInfo->architecture < NV_GPU_ARCHITECTURE_AD100)
                 {
-                    pGpuArchInfo->architecture =
-                        static_cast<decltype(pGpuArchInfo->architecture)>(NV_GPU_ARCHITECTURE_AD100);
-                    pGpuArchInfo->architecture_id =
-                        static_cast<decltype(pGpuArchInfo->architecture_id)>(NV_GPU_ARCHITECTURE_AD100);
+                    // Ampere Internal MFG runs the 310.9.16 DLSS-G NGX module, which NGX core only qualifies when
+                    // the NGX core caller sees Blackwell. Everything else keeps the Ada spoof (policy + tests:
+                    // NgxArchSpoofPolicy.h, tests/ngx_arch_spoof_policy_unit.cpp).
+                    const uint32_t realArch32 = static_cast<uint32_t>(realArch);
+                    const bool ampereInternal = State::Instance().ampereMfgInternalActive;
+                    const bool needRuntimeProbe =
+                        isNvngxCaller && ampereInternal && realArch32 == NgxArchSpoofPolicy::kAmpere;
+                    const bool is3101Runtime = needRuntimeProbe ? AmpereMfgLoader::GetStatus().Is3101Runtime : false;
+                    const bool blackwellForNgx = NgxArchSpoofPolicy::BlackwellForNgxCore(isNvngxCaller, ampereInternal,
+                                                                                         is3101Runtime, realArch32);
+                    const uint32_t spoofTarget = NgxArchSpoofPolicy::SpoofTarget(blackwellForNgx);
+
+                    pGpuArchInfo->architecture = static_cast<decltype(pGpuArchInfo->architecture)>(spoofTarget);
+                    pGpuArchInfo->architecture_id = static_cast<decltype(pGpuArchInfo->architecture_id)>(spoofTarget);
                     pGpuArchInfo->implementation = static_cast<decltype(pGpuArchInfo->implementation)>(0x102);
                     pGpuArchInfo->implementation_id = static_cast<decltype(pGpuArchInfo->implementation_id)>(0x102);
 
-                    LOG_INFO("Spoofed GPU arch to Ada (0x190) for FG caller '{}' (real: {:X})", caller,
+                    LOG_INFO("Spoofed GPU arch to {} (0x{:X}) for FG caller '{}' (real: {:X})",
+                             blackwellForNgx ? "Blackwell" : "Ada", spoofTarget, caller,
                              static_cast<uint32_t>(realArch));
                 }
             }
