@@ -35,6 +35,16 @@ void SetHostFrameGenActive(bool active);
 void RetryInit();
 void RenderMenu(Config* config, float menuResScale);
 reflex2::WarpStatus GetStatus();
+void BeginNgxShutdown();
+void EndNgxShutdown();
 void Shutdown();
+
+struct ScopedNgxShutdown
+{
+    ScopedNgxShutdown() { BeginNgxShutdown(); }
+    ~ScopedNgxShutdown() { EndNgxShutdown(); }
+    ScopedNgxShutdown(const ScopedNgxShutdown&) = delete;
+    ScopedNgxShutdown& operator=(const ScopedNgxShutdown&) = delete;
+};
 
 } // namespace Reflex2Bridge

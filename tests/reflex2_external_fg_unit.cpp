@@ -94,7 +94,10 @@ int main()
     const std::string slHooks = ReadSource(root / "OptiScaler" / "hooks" / "Streamline_Hooks.cpp");
     const std::string bridge = ReadSource(root / "OptiScaler" / "low_latency" / "Reflex2Bridge.cpp");
     const std::string rawIn = ReadSource(root / "OptiScaler" / "menu" / "input" / "input_system_raw.cpp");
-    Check(!slHooks.empty() && !bridge.empty() && !rawIn.empty(), "source files loaded");
+    const std::string ngxDx12 = ReadSource(root / "OptiScaler" / "inputs" / "NVNGX_DLSS_Dx12.cpp");
+    const std::string pkgPs1 = ReadSource(root / "package_release.ps1");
+    Check(!slHooks.empty() && !bridge.empty() && !rawIn.empty() && !ngxDx12.empty() && !pkgPs1.empty(),
+          "source files loaded");
 
     // 2. Streamline_Hooks.cpp checks
     const std::string hookLogOnly = FunctionBody(slHooks, "void StreamlineHooks::hookInterposerLogOnly(");
@@ -189,6 +192,33 @@ int main()
     Check(!getBuf.empty() && restorePos != std::string::npos && zeroReturnPos != std::string::npos &&
               restorePos < zeroReturnPos,
           "hkGetRawInputBuffer restores original mouse registration before result == 0 return");
+
+    // 5. PR #71 round-2 review checks (NGX shutdown, leaked singleton, tag init guard, MIT license)
+    const std::string shutdownDx12 = FunctionBody(ngxDx12, "static NVSDK_NGX_Result ShutdownDx12(");
+    const auto r2GuardPos = shutdownDx12.find("Reflex2Bridge::ScopedNgxShutdown");
+    const auto nvStopPos = shutdownDx12.find("NVNGXProxy::D3D12_Shutdown()");
+    const auto setInitedFalsePos = shutdownDx12.find("NVNGXProxy::SetDx12Inited(false)");
+    Check(!shutdownDx12.empty() && r2GuardPos != std::string::npos && nvStopPos != std::string::npos &&
+              setInitedFalsePos != std::string::npos && r2GuardPos < nvStopPos && r2GuardPos < setInitedFalsePos,
+          "ShutdownDx12 tears down Reflex 2 via ScopedNgxShutdown before stopping NGX");
+
+    Check(bridge.find("new reflex2::FrameWarpEngine()") != std::string::npos &&
+              bridge.find("reflex2::FrameWarpEngine g_engine;") == std::string::npos,
+          "Reflex2Bridge uses a deliberately leaked heap FrameWarpEngine singleton");
+
+    const std::string beginNgxShutdown = FunctionBody(bridge, "void BeginNgxShutdown()");
+    const std::string onBeforePresent = FunctionBody(bridge, "void OnBeforePresent(");
+    const std::string onStreamlineTags = FunctionBody(bridge, "void OnStreamlineTags(");
+    Check(!beginNgxShutdown.empty() && beginNgxShutdown.find("g_ngxShuttingDown") != std::string::npos &&
+              beginNgxShutdown.find("Shutdown();") != std::string::npos &&
+              onBeforePresent.find("g_ngxShuttingDown") != std::string::npos,
+          "Reflex2Bridge gates OnBeforePresent with g_ngxShuttingDown during NGX shutdown");
+    Check(!onStreamlineTags.empty() && onStreamlineTags.find("engine().isInitialized()") != std::string::npos,
+          "Reflex2Bridge OnStreamlineTags gates on engine().isInitialized()");
+
+    Check(pkgPs1.find("'external/optiscaler-reflex2/LICENSE' = 'Licenses/optiscaler-reflex2_LICENSE.txt'") !=
+              std::string::npos,
+          "package_release.ps1 bundles optiscaler-reflex2 MIT LICENSE");
 
     if (g_failures == 0)
         std::puts("All Reflex 2 External FG / review unit tests passed.");
