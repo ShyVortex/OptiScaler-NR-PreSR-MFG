@@ -26,6 +26,7 @@
 #include <hooks/D3D12_Hooks.h>
 #include <hooks/Reflex_Hooks.h>
 #include <hooks/Streamline_Hooks.h>
+#include <low_latency/Reflex2Bridge.h>
 
 #include <dxgi1_4.h>
 #include <shared_mutex>
@@ -511,6 +512,10 @@ static NVSDK_NGX_Result ShutdownDx12(ID3D12Device* requestedDevice)
         else
             Nvngx_FG::D3D12_Shutdown();
     }
+
+    // Tear down Reflex 2 Frame Warp before stopping the NVIDIA runtime, and hold
+    // the shutdown gate until SetDx12Inited(false) completes (including early returns).
+    Reflex2Bridge::ScopedNgxShutdown reflex2ShutdownGuard {};
 
     auto result = NVSDK_NGX_Result_Success;
     if (NVNGXProxy::IsDx12Inited())

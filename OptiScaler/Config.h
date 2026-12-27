@@ -892,6 +892,22 @@ class Config
     CustomOptional<LowLatencyInput> LowLatencyInput { LowLatencyInput::Auto }; // TODO: no reading/saving to config
     CustomOptional<LowLatencyMode> LowLatencyOutput { LowLatencyMode::Auto };
 
+    // Reflex 2 Frame Warp
+    CustomOptional<bool> Reflex2FrameWarp { false };
+    CustomOptional<bool> Reflex2UseHudless { true };
+    CustomOptional<bool> Reflex2ForceHudlessIn1x { false };
+    CustomOptional<float> Reflex2LatencyReduction { 1.0f };
+    CustomOptional<float> Reflex2InputDelayMs { 0.0f };
+    CustomOptional<float> Reflex2MaxAngleDeg { 20.0f };
+    CustomOptional<float> Reflex2GunMaskDistanceMeters { 0.75f };
+    CustomOptional<bool> Reflex2EdgeBlur { false };
+    CustomOptional<float> Reflex2EdgeBlurStrength { 0.5f };
+    CustomOptional<float> Reflex2OverscanZoomIn { 0.0f };
+    CustomOptional<int> Reflex2FgTimingMode { 0 };
+    CustomOptional<int> Reflex2ToggleKey { UnboundKey };
+    CustomOptional<bool> Reflex2AutoSensitivity { true };
+    CustomOptional<bool> Reflex2SkipWhenCameraStill { true };
+
     // Inputs
     CustomOptional<bool> EnableDlssInputs { true };
     CustomOptional<bool> EnableXeSSInputs { true };
