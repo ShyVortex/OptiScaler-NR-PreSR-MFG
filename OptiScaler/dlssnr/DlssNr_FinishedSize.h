@@ -57,10 +57,10 @@ class MismatchStreak
     unsigned count = 0;
 };
 
-// Which captures may edit this picture. Equal sizes always may. A stretched one only when the mismatch has lasted, on
-// the main window, and when NR runs on the picture itself: a saved pre-SR edit is read pixel by pixel.
-inline bool Usable(Match match, bool lasting, bool mainWindow, bool savedEdit)
+// Which captures may edit this picture. Equal sizes always may. A stretched one only when the mismatch has lasted, and
+// only on the main window.
+inline bool Usable(Match match, bool lasting, bool mainWindow)
 {
-    return match == Match::Same || (match == Match::Scaled && lasting && mainWindow && !savedEdit);
+    return match == Match::Same || (match == Match::Scaled && lasting && mainWindow);
 }
 } // namespace DlssNr::FinishedSize

@@ -81,7 +81,7 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
             continue;
         if (slot.residualOnly != residualOnly)
             continue;
-        if (!FinishedSize::Usable(match(slot), lasting, mainWindow, residualOnly))
+        if (!FinishedSize::Usable(match(slot), lasting, mainWindow))
         {
             // Keep only the newest: a handoff never expires captures by epoch, and unused ones would hold every slot.
             auto* older = &slot;
@@ -99,7 +99,7 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
     if (!latest && residualOnly && Config::Instance()->DlssNrHoldFrame.value_or_default() && inputHold.active &&
         late.heldValid && late.heldGeneration == inputHold.generation && late.heldSlot &&
         late.heldSlot->serial == late.heldSlotSerial && !late.heldSlot->pending &&
-        late.heldSlot->frame.OutputWidth == desc.Width && late.heldSlot->frame.OutputHeight == desc.Height)
+        FinishedSize::Usable(match(*late.heldSlot), true, mainWindow))
     {
         auto& held = *late.heldSlot;
         if (late.ComposeReady(held, realQueue))
@@ -199,7 +199,21 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
             slot.encoded.Reset();
         if (!slot.encoded)
             slot.encoded.Attach(CreateScratch(late.device.Get(), desc.Format, (unsigned) desc.Width, desc.Height));
-        if (slot.encoded && Config::Instance()->DlssNrApplyModel.value_or_default())
+        // The composition reads the edit pixel by pixel, so a stretched picture needs it at the picture's size.
+        if (!scaled)
+            slot.residualFit.Reset();
+        else
+        {
+            const auto edit = slot.residual->GetDesc();
+            if (slot.residualFit &&
+                (slot.residualFit->GetDesc().Width != desc.Width || slot.residualFit->GetDesc().Height != desc.Height ||
+                 slot.residualFit->GetDesc().Format != edit.Format))
+                slot.residualFit.Reset();
+            if (!slot.residualFit)
+                slot.residualFit.Attach(
+                    CreateScratch(late.device.Get(), edit.Format, (unsigned) desc.Width, desc.Height));
+        }
+        if (slot.encoded && (!scaled || slot.residualFit) && Config::Instance()->DlssNrApplyModel.value_or_default())
         {
             Barrier(cmd, slot.residual.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
                     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -211,8 +225,23 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
             apply.WhitePoint = slot.frame.PreExposure;
             apply.TransferStrength = slot.sceneLinear ? 1.0f : 0.0f;
             apply.MaxRatio = std::clamp(Config::Instance()->DlssNrMaxRatio.value_or_default(), 1.0f, 8.0f);
+            // The brightness fit compares the picture with the saved scene pixel by pixel; without it the local
+            // method applies.
             const bool measure = Config::Instance()->DlssNrHdrTransfer.value_or_default() && slot.cleanSceneValid &&
-                                 slot.sceneLinear && (pq || scrgb);
+                                 slot.sceneLinear && (pq || scrgb) && !scaled;
+            bool editReady = true;
+            if (scaled)
+            {
+                // Area-weighted and unclamped, so the signed edit keeps its neutral value and its range.
+                DlssNrConstants fitEdit {};
+                fitEdit.Mode = DlssNrMode_Downsample;
+                fitEdit.Width = (unsigned) desc.Width;
+                fitEdit.Height = desc.Height;
+                editReady = shader.DispatchPass(cmd, fitEdit, slot.residual.Get(), nullptr, nullptr, nullptr, nullptr,
+                                                slot.residualFit.Get(), nullptr);
+                Barrier(cmd, slot.residualFit.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            }
             if (measure)
             {
                 Barrier(cmd, slot.cleanScene.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
@@ -266,12 +295,17 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
             }
             else
                 slot.responseValid = false;
-            appliedResidual = shader.DispatchResidualPass(
-                cmd, apply, color, matchedResponse ? slot.cleanScene.Get() : nullptr, slot.residual.Get(),
-                matchedResponse ? slot.response[slot.responseIndex].Get() : nullptr, slot.encoded.Get(), true);
+            appliedResidual = editReady && shader.DispatchResidualPass(
+                                               cmd, apply, color, matchedResponse ? slot.cleanScene.Get() : nullptr,
+                                               scaled ? slot.residualFit.Get() : slot.residual.Get(),
+                                               matchedResponse ? slot.response[slot.responseIndex].Get() : nullptr,
+                                               slot.encoded.Get(), true);
             if (measure)
                 Barrier(cmd, slot.cleanScene.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                         D3D12_RESOURCE_STATE_COPY_DEST);
+            if (scaled)
+                Barrier(cmd, slot.residualFit.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             if (!appliedResidual)
                 slot.responseValid = false;
             if (appliedResidual)

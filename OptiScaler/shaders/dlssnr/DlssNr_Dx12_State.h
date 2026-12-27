@@ -417,6 +417,7 @@ struct DlssNr_Dx12::State
         {
             DlssNr::GpuLifetime producerLifetime;
             ComPtr<ID3D12Resource> depth, motion, linear, encoded, residual, cleanScene;
+            ComPtr<ID3D12Resource> residualFit; // the saved edit resized to a stretched picture
             ComPtr<ID3D12Resource> response[2]; // per-slot ping-pong; reused only after its GPU fence
             unsigned responseIndex = 0, responseWidth = 0, responseHeight = 0;
             uint64_t responseEpoch = 0;
