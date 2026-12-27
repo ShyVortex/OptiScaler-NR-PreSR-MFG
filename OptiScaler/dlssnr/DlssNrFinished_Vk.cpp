@@ -25,7 +25,7 @@ struct Swapchain
     std::vector<VkImage> images;
 } screen;
 std::string status = "Waiting for a finished Vulkan picture.";
-FinishedSize::SkipNotice sizeNotice;
+FinishedSize::MismatchStreak sizeMismatch;
 uint64_t presentEpoch = 0;
 void Say(const char* message)
 {
@@ -243,13 +243,13 @@ struct FinishedVk::Impl
         }
         if (!latest)
         {
-            if (otherSize && otherSize->frame.OutputWidth && sizeNotice.Skipped())
+            if (otherSize && otherSize->frame.OutputWidth && sizeMismatch.Mismatch())
                 Say(FinishedSize::SkippedMessage({ otherSize->frame.OutputWidth, otherSize->frame.OutputHeight },
                                                  picture)
                         .c_str());
             return false;
         }
-        sizeNotice.Applied();
+        sizeMismatch.Same();
         auto& s = *latest;
         if ((screen.usage & (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) !=
             (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))

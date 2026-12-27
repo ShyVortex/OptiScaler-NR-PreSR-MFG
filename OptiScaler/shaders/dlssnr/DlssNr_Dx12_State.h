@@ -451,7 +451,8 @@ struct DlssNr_Dx12::State
         uint64_t heldSlotSerial = 0;
         uint64_t serial = 0, successes = 0;
         std::string status = "Waiting for a finished picture.";
-        DlssNr::FinishedSize::SkipNotice sizeNotice;
+        DlssNr::FinishedSize::MismatchStreak sizeMismatch;
+        bool scaled = false; // the last edited picture was larger or smaller than the upscaler's output
         bool reset = true;
         std::atomic<bool> tracking { false };
 
@@ -491,10 +492,10 @@ struct DlssNr_Dx12::State
 
     DXGI_COLOR_SPACE_TYPE FinishedColorSpace(IDXGISwapChain* swapchain, DXGI_FORMAT format);
 
-    void ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain);
+    void ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain, bool mainWindow);
 
     bool ApplyFinishedColor(ID3D12Resource* color, ID3D12CommandQueue* queue, DXGI_COLOR_SPACE_TYPE colorSpace,
-                            bool gameFrameHandoff = false);
+                            bool mainWindow, bool gameFrameHandoff = false);
 
     bool PrepareRunModels(ID3D12GraphicsCommandList* cmdList, ID3D12Device* device, const DlssNrFrameInfo& frame,
                           const D3D12_RESOURCE_DESC& desc, DlssNr::ColorExtent native, DlssNr::ColorExtent work,

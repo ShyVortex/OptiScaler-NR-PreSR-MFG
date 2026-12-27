@@ -330,7 +330,7 @@ auto DlssNr_Dx12::State::FinishedColorSpace(IDXGISwapChain* swapchain, DXGI_FORM
     return space;
 }
 
-auto DlssNr_Dx12::State::ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain) -> void
+auto DlssNr_Dx12::State::ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain, bool mainWindow) -> void
 {
     std::lock_guard<std::recursive_mutex> lock(mutex);
     if (!swapchain || !late.device || !late.producerQueue ||
@@ -359,8 +359,8 @@ auto DlssNr_Dx12::State::ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain) -
         late.Say("The DirectX 11 finished-picture bridge is unavailable for this device or screen format.");
         return;
     }
-    const bool ran =
-        ApplyFinishedColor(color, late.producerQueue.Get(), FinishedColorSpace(swapchain, color->GetDesc().Format));
+    const bool ran = ApplyFinishedColor(color, late.producerQueue.Get(),
+                                        FinishedColorSpace(swapchain, color->GetDesc().Format), mainWindow);
     if (!late.dx11.End(picture.Get(), ran))
         late.Say("The DirectX 11 finished-picture transfer failed. Restart the game to retry.");
 }

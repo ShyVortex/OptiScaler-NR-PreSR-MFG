@@ -38,20 +38,29 @@ inline std::string SkippedMessage(Extent output, Extent picture)
            ". Match the game's resolution to the screen, or turn off \"Apply NR to the finished picture\".";
 }
 
-// Reports only a lasting mismatch: a second window of another size may present between two edited pictures.
-class SkipNotice
+// Counts presents in a row whose only captures have another size. A single one means little: a second window may
+// present between two edited pictures, or a small view may be upscaled on its own.
+class MismatchStreak
 {
   public:
     static constexpr unsigned kPresents = 8;
 
-    bool Skipped()
+    // True once the mismatch has lasted.
+    bool Mismatch()
     {
         count = std::min(count + 1, kPresents);
         return count == kPresents;
     }
-    void Applied() { count = 0; }
+    void Same() { count = 0; }
 
   private:
     unsigned count = 0;
 };
+
+// Which captures may edit this picture. Equal sizes always may. A stretched one only when the mismatch has lasted, on
+// the main window, and when NR runs on the picture itself: a saved pre-SR edit is read pixel by pixel.
+inline bool Usable(Match match, bool lasting, bool mainWindow, bool savedEdit)
+{
+    return match == Match::Same || (match == Match::Scaled && lasting && mainWindow && !savedEdit);
+}
 } // namespace DlssNr::FinishedSize

@@ -3,7 +3,8 @@
 #include <dlssnr/DlssNr_OwnNr.h>
 
 auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12CommandQueue* queue,
-                                            DXGI_COLOR_SPACE_TYPE colorSpace, bool gameFrameHandoff) -> bool
+                                            DXGI_COLOR_SPACE_TYPE colorSpace, bool mainWindow, bool gameFrameHandoff)
+    -> bool
 {
     if (!Config::Instance()->DlssNrFinishedPicture.value_or_default() || !DlssNr::OwnNrEnabled() ||
         ::State::Instance().externalFrameGeneration || ::State::Instance().activeFgOutput == FGOutput::DLSSG)
@@ -30,13 +31,31 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
     }
     LateContext::Slot* latest = nullptr;
     LateContext::Slot* otherSize = nullptr;
-    const DlssNr::FinishedSize::Extent picture { (uint32_t) desc.Width, desc.Height };
+    namespace FinishedSize = DlssNr::FinishedSize;
+    const FinishedSize::Extent picture { (uint32_t) desc.Width, desc.Height };
     const auto epoch = ::State::Instance().frameCount;
     const auto& cfg = *Config::Instance();
     const bool residualOnly =
         DlssNr::ResolvePlacement(cfg.DlssNrRunBeforeSr.value_or_default(), cfg.DlssNrDeferredDlss.value_or_default(),
                                  cfg.DlssNrResidualAcrossRr.value_or_default(), true)
             .deferred;
+    const auto match = [&](const LateContext::Slot& slot)
+    { return FinishedSize::Classify({ slot.frame.OutputWidth, slot.frame.OutputHeight }, picture); };
+    bool sameSize = false, mismatch = false;
+    for (const auto& slot : late.slots)
+    {
+        const bool current =
+            gameFrameHandoff || (epoch >= slot.frame.SubmissionEpoch && epoch - slot.frame.SubmissionEpoch <= 1);
+        if (!slot.pending || slot.quarantined || slot.residualOnly != residualOnly || !slot.frame.OutputWidth ||
+            !current)
+            continue;
+        // Counts even before it is ready: a stretched capture must never stand in for this one.
+        sameSize |= match(slot) == FinishedSize::Match::Same;
+        mismatch |= match(slot) != FinishedSize::Match::Same;
+    }
+    if (sameSize)
+        late.sizeMismatch.Same();
+    const bool lasting = !sameSize && mismatch && mainWindow && late.sizeMismatch.Mismatch();
     for (auto& slot : late.slots)
     {
         if (!slot.pending || !slot.submitted)
@@ -62,8 +81,7 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
             continue;
         if (slot.residualOnly != residualOnly)
             continue;
-        if (DlssNr::FinishedSize::Classify({ slot.frame.OutputWidth, slot.frame.OutputHeight }, picture) !=
-            DlssNr::FinishedSize::Match::Same)
+        if (!FinishedSize::Usable(match(slot), lasting, mainWindow, residualOnly))
         {
             // Keep only the newest: a handoff never expires captures by epoch, and unused ones would hold every slot.
             auto* older = &slot;
@@ -92,14 +110,18 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
     if (!latest)
     {
         // A cancelled capture has no size.
-        if (otherSize && otherSize->frame.OutputWidth && late.sizeNotice.Skipped())
-            late.Say(DlssNr::FinishedSize::SkippedMessage(
-                         { otherSize->frame.OutputWidth, otherSize->frame.OutputHeight }, picture)
-                         .c_str());
+        if (lasting && otherSize && otherSize->frame.OutputWidth)
+            late.Say(
+                FinishedSize::SkippedMessage({ otherSize->frame.OutputWidth, otherSize->frame.OutputHeight }, picture)
+                    .c_str());
         return false; // loading screen, another swapchain, or this real frame was already consumed
     }
-    late.sizeNotice.Applied();
     auto& slot = *latest;
+    // The model's history belongs to the picture edited before; it does not survive a change of source size.
+    const bool scaled = match(slot) != FinishedSize::Match::Same;
+    if (scaled != late.scaled)
+        late.reset = true;
+    late.scaled = scaled;
     const bool holdFinished =
         slot.residualOnly && Config::Instance()->DlssNrHoldFrame.value_or_default() && inputHold.active;
     if (!holdFinished)
@@ -371,9 +393,9 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
         finishedMessage = "Applying NR to the finished picture.";
     late.Say(finishedMessage);
     if (ran && (++late.successes == 1 || late.successes % 300 == 0))
-        LOG_INFO("DLSS-NR finished picture: {} frames, {}x{}, OptiScaler FG {}, same producer queue {}, game-frame "
-                 "handoff {}",
-                 late.successes, desc.Width, desc.Height,
+        LOG_INFO("DLSS-NR finished picture: {} frames, {}x{} from {}x{}, OptiScaler FG {}, same producer queue {}, "
+                 "game-frame handoff {}",
+                 late.successes, desc.Width, desc.Height, slot.frame.OutputWidth, slot.frame.OutputHeight,
                  ::State::Instance().currentFG && ::State::Instance().currentFG->IsActive() &&
                      !::State::Instance().currentFG->IsPaused(),
                  slot.producerQueue.Get() == realQueue, gameFrameHandoff);
