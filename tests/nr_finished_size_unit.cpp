@@ -143,8 +143,8 @@ int main()
               Has(dx12, "FinishedSize::SkippedMessage") && Has(dx12, "sizeMismatch.Same()") &&
               !Has(dx12, "slot.frame.OutputWidth == desc.Width"),
           "19. DX12 and the D3D11 bridge decide and report through the rule");
-    Check(Has(vk, "FinishedSize::Classify") && Has(vk, "FinishedSize::SkippedMessage") &&
-              Has(vk, "sizeMismatch.Same()"),
+    Check(Has(vk, "#include \"DlssNr_FinishedSize.h\"") && Has(vk, "FinishedSize::Classify") &&
+              Has(vk, "FinishedSize::SkippedMessage") && Has(vk, "sizeMismatch.Same()"),
           "20. Vulkan decides and reports through the rule");
 
     const auto menu = Read("OptiScaler/dlssnr/DlssNr_Menu.cpp");

@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "DlssNrFinished_Vk.h"
+#include "DlssNr_FinishedSize.h"
 #include "DlssNr_Image_Vk.h"
 #include <Config.h>
 #include <hooks/VulkanwDx12_Hooks.h>
