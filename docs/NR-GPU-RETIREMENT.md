@@ -26,10 +26,15 @@ destructor's unresolved-retention decision uses that same tracker lock.
 
 Each finished-picture slot also tracks its producer recording with `GpuLifetime`.
 Every execution, including replay after presentation or cancellation, contributes
-its actual queue completion. Texture reuse and normal/held composition require
-producer reset/destruction and completion of all captured executions. This prevents
-a later replay from overwriting inputs while late composition reads them. The
-original per-slot fence still protects the late commands.
+its actual queue completion. Texture reuse requires producer reset/destruction and
+completion of all captured executions. The original per-slot fence still protects the
+late commands.
+
+Normal and held composition need either that same closed producer, or a producer whose
+executions all went to the composing queue: submission order then runs the captured
+writes first and any later replay afterwards. Requiring the reset there left NR on about
+30 % of the frames in The Last of Us Part II
+([issue document](issues/NR/NR-FINISHED-PICTURE-FLICKER.md)).
 
 A swapchain resize does not need the producer closed: the game's recording writes only
 NR-owned textures. It waits only for submitted compositions, through the per-slot fence
@@ -42,8 +47,8 @@ without waiting for a signal that was never promised. Failed late-command closur
 remains explicitly quarantined. Submission metadata requires a captured producer
 recording, so an unrelated command list at a reused address cannot claim an old slot.
 
-This rule can delay or skip finished-picture processing when a game retains
-replayable command lists. The status explains the wait and suggests pre-SR if it
+A producer that ran on another queue can still delay or skip finished-picture processing
+while the game retains its command list. The status explains the wait and suggests pre-SR if it
 persists. No new queue or CPU waits are added, and the NR pre-SR route does not use
 these slots. CPU regressions exercise production ownership and selection; they do
 not validate GPU scheduling, visual results, or game-specific compatibility.

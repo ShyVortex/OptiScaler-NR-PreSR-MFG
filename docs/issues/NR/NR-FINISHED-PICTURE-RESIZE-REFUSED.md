@@ -49,7 +49,7 @@ The check does not belong to a resize. The game's list writes only NR-owned text
 only by NR's composition list, which has its own fence.
 
 **Origin**: `9eb39f37` (fork only, first released in v0.9.33). It correctly protected slot textures against a replayed
-game list, and also applied that condition to the resize wait. Upstream waits on the slot fence alone.
+game list, but also applied that condition to the resize wait. Upstream waits on the slot fence alone.
 
 ## 5. Solution
 
@@ -60,8 +60,10 @@ game list, and also applied that condition to the resize wait. Upstream waits on
 - Every refusal logs a `LOG_WARN` with its reason. What remains is a removed device, a composition unfinished after
   5 s, or a D3D11 bridge that does not drain.
 
-**Must stay as it is**: `LateContext::Finished()` (slot reuse and composition) and `ReadyToDestroy()` (teardown) still
-require a closed producer. A replayed game list could otherwise overwrite textures NR is reading or has freed.
+**Must stay as it is**: `LateContext::Finished()` (slot reuse) and `ReadyToDestroy()` (teardown) still require a closed
+producer. A replayed game list could otherwise overwrite textures that belong to another frame or are already freed.
+Composition had the same requirement, which caused a separate defect:
+[NR-FINISHED-PICTURE-FLICKER.md](NR-FINISHED-PICTURE-FLICKER.md).
 
 ## 6. Workaround for Older Versions
 
@@ -73,6 +75,8 @@ resize, such as a resolution change, can still hit the bug with the second optio
 - `tests/nr_finished_resize_unit.cpp`: 13/13 pass. Test 9 fails on the old wait.
 - The other portable `nr_*_unit` tests pass.
 - `tests/nr_cpu_submission_audit/StateSubmissionTests.cpp`: updated, **not run** (it needs MSVC).
+- Maintainer run in The Last of Us Part II on Windows (2026-12-27, v0.10.17 and v0.10.18-pre1): neither log has a
+  `ResizeBuffers` call, so the fix was **not exercised**.
 - In game: pending. The deciding check is the reporter's original steps. The RTX 20/30 unlocker blocks
   finished-picture NR (`NR-FINISHED-PICTURE-EXTERNAL-FG-GATE.md`), so the development system cannot reproduce the
   DLSS-G case.

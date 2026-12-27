@@ -52,8 +52,9 @@ reset-before-completion, destruction, failed/abandoned submissions, device remov
 discarded unsubmitted slots, exact address reuse, and failed-close quarantine.
 The allocation-failure sweep covers fourteen sites.
 
-Composition and reuse require closed producer recordings and completion of every
-captured execution. Long-lived replayable command lists can delay or skip this
+Reuse requires closed producer recordings and completion of every captured
+execution. Composition accepts that, or a producer submitted only to the composing
+queue. A long-lived list that ran on another queue can still delay or skip this
 optional route; status explains the wait and suggests pre-SR if persistent.
 A swapchain resize waits only for submitted compositions, never for the producer.
 No new CPU/GPU wait is inserted. The ordinary pre-SR route does not use these slots.
