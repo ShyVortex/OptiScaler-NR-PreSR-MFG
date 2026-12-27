@@ -39,10 +39,10 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
     {
         if (!slot.pending || !slot.submitted)
             continue;
-        // A later replay could overwrite inputs while this separate composition reads them.
-        // Skip until the producer closes and completes, even on the same queue. Long-lived
-        // recordings can delay this optional route; the pre-SR route does not use these slots.
-        if (!late.Finished(slot))
+        // On the producer's own queue, submission order keeps its writes ahead of this composition and any
+        // replay behind it. A list that ran on another queue could overwrite the inputs while they are read:
+        // skip until it closes and completes. The pre-SR route does not use these slots.
+        if (!late.ComposeReady(slot, realQueue))
         {
             late.Say("Waiting for producer command-list reset and completion; use pre-SR if this persists.");
             continue;
@@ -70,7 +70,7 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
         late.heldSlot->frame.OutputWidth == desc.Width && late.heldSlot->frame.OutputHeight == desc.Height)
     {
         auto& held = *late.heldSlot;
-        if (late.Finished(held))
+        if (late.ComposeReady(held, realQueue))
             latest = &held;
         else
             late.Say("Waiting for producer command-list reset and completion; use pre-SR if this persists.");

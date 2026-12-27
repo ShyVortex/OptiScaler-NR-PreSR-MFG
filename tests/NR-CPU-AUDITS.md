@@ -32,8 +32,8 @@ both the original 96-slot regression and this fork's 132-slot/8-bit-index layout
 Finished-picture late-copy slots now have production-backed CPU regressions for
 per-slot producer ownership, replay on every queue, reset races, cancellation,
 discarded recordings, reused addresses, normal/held composition selection and
-failed-close quarantine. Composition and slot reuse require producer reset or
-destruction plus completion of every captured execution. This conservative rule
-can delay or skip the optional finished-picture path for long-lived recordings;
-its status reports the wait. Ordinary pre-SR NR is unchanged. No new GPU waits
+failed-close quarantine. Slot reuse requires producer reset or destruction plus
+completion of every captured execution. Composition accepts that, or a producer
+submitted only to the composing queue; a producer on another queue can still delay
+or skip the optional finished-picture path, and its status reports the wait. Ordinary pre-SR NR is unchanged. No new GPU waits
 are introduced, and these tests do not establish GPU scheduling or image quality.

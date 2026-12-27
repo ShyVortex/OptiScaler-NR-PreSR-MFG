@@ -326,6 +326,25 @@ bool GpuLifetime::GpuComplete()
     return std::all_of(state->recordings.begin(), state->recordings.end(),
                        [](const auto& use) { return use->Finished(); });
 }
+bool GpuLifetime::OnlySubmittedTo(ID3D12CommandQueue* queue)
+{
+    const auto state = impl;
+    std::lock_guard lock(state->mutex);
+    queue = Identity(queue);
+    return queue && std::all_of(state->recordings.begin(), state->recordings.end(),
+                                [&](const auto& use)
+                                {
+                                    return !use->signalFailed && !use->pendingSubmissions &&
+                                           !use->completions.empty() &&
+                                           std::all_of(use->completions.begin(), use->completions.end(),
+                                                       [&](const auto& c)
+                                                       {
+                                                           const auto& timeline = c.first;
+                                                           return timeline->queue.Get() == queue &&
+                                                                  timeline->fence->GetCompletedValue() != UINT64_MAX;
+                                                       });
+                                });
+}
 bool GpuLifetime::Idle()
 {
     const auto state = impl;

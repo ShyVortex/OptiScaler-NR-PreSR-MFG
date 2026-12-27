@@ -4,6 +4,7 @@
 #include "DlssNr_ResidualHistory.h"
 #include <dlssnr/DlssNr_Placement.h>
 #include <dlssnr/DlssNr_FinishedReady.h>
+#include <dlssnr/DlssNr_ResizeWaitPolicy.h>
 #include <dlssnr/PassProfiles.h>
 
 #include <dlssnr/DlssNr_Exposure.h>
@@ -455,6 +456,9 @@ struct DlssNr_Dx12::State
         void Say(const char* message);
 
         bool Finished(Slot& slot);
+
+        // Composition may read the slot; reuse and teardown need Finished.
+        bool ComposeReady(Slot& slot, ID3D12CommandQueue* queue);
 
         void DiscardUnsubmitted(Slot& slot);
 

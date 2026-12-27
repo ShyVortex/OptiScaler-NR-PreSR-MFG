@@ -5,6 +5,7 @@
 #include "../../OptiScaler/dlssnr/DlssNr_PrivateCreation.h"
 #include "../../OptiScaler/shaders/dlssnr/DlssNr_GpuTime.h"
 #include "../../OptiScaler/dlssnr/DlssNr_FinishedReady.h"
+#include "../../OptiScaler/dlssnr/DlssNr_ResizeWaitPolicy.h"
 #include "../../OptiScaler/dlssnr/DlssNr_Placement.h"
 #include <cstdlib>
 #include <cstdio>
@@ -37,6 +38,7 @@ struct State
     }
 };
 #define LOG_INFO(...) ((void) 0)
+#define LOG_WARN(...) ((void) 0)
 
 static thread_local int failAllocationAfter = -1;
 void* operator new(std::size_t size)
@@ -294,6 +296,7 @@ struct DlssNr_Dx12
             void Arm(Slot&, ID3D12GraphicsCommandList*);
             void Cancel();
             bool Finished(Slot&);
+            bool ComposeReady(Slot&, ID3D12CommandQueue*);
             void DiscardUnsubmitted(Slot&);
             Slot* SelectAcquire()
             {
@@ -335,6 +338,7 @@ struct DlssNr_Dx12
 #include "late-Arm-under-test.inc"
 #include "late-Cancel-under-test.inc"
 #include "late-Finished-under-test.inc"
+#include "late-ComposeReady-under-test.inc"
 #include "late-DiscardUnsubmitted-under-test.inc"
 #include "state-reset-under-test.inc"
 #include "state-wait-under-test.inc"
@@ -431,7 +435,7 @@ bool DestroyedLateProducerWaitsForSubmittedCopies()
     return retained && released;
 }
 
-bool LateCompositionSkipsReplayableInput(bool held)
+bool LateCompositionNeedsOrderOrClosedProducer(bool held)
 {
     LateFixture f;
     f.Begin().Complete(f.first.Get());
@@ -444,29 +448,60 @@ bool LateCompositionSkipsReplayableInput(bool held)
         f.state.late.heldSlot = &f.state.late.slots[0];
         f.state.late.heldSlotSerial = f.state.late.slots[0].serial;
     }
-    const bool blocked = f.state.SelectComposition(f.first.Get()) == nullptr && !f.state.late.status.empty();
+    // Ordered on the producer's own queue: composes while the list stays open.
+    const bool ordered = f.state.SelectComposition(f.first.Get()) == &f.state.late.slots[0];
+    // Another composing queue has no such ordering.
+    const bool foreign = f.state.SelectComposition(f.second.Get()) == nullptr && !f.state.late.status.empty();
+    // A replay on another queue removes the ordering, first while pending and then while unfinished.
+    auto replay = f.Begin();
+    const bool pending = f.state.SelectComposition(f.first.Get()) == nullptr;
+    replay.Complete(f.second.Get());
     f.Reset();
+    const bool replayed = f.state.SelectComposition(f.first.Get()) == nullptr;
+    f.second->Complete();
     const bool ready = f.state.SelectComposition(f.first.Get()) == &f.state.late.slots[0];
-    std::printf("late composition holds replayable input (held=%d): %s\n", held, blocked && ready ? "PASS" : "FAIL");
-    return blocked && ready;
+    const bool ok = ordered && foreign && pending && replayed && ready;
+    std::printf("late composition needs queue order or a closed producer (held=%d): %s\n", held, ok ? "PASS" : "FAIL");
+    return ok;
 }
 
-bool LateDrainCannotUseFirstFenceToCompleteReplay()
+bool ResizeIgnoresGameRecordings()
+{
+    // The game's list only writes NR-owned textures: open, pending or unfinished, it never refuses a resize.
+    LateFixture f;
+    DlssNr_Dx12 owner;
+    owner._state = &f.state;
+    f.Begin().Complete(f.first.Get());
+    f.first->Complete();
+    const bool open = f.state.WaitForFinishedPicture();
+    auto replay = f.Begin();
+    f.Reset();
+    const bool pending = f.state.WaitForFinishedPicture();
+    replay.Complete(f.second.Get());
+    const bool unfinished = f.state.WaitForFinishedPicture();
+    // The same replay still blocks slot reuse and teardown until its own queue completes.
+    const bool retained = !f.Finished() && !owner.ReadyToDestroy();
+    f.second->Complete();
+    const bool released = f.Finished() && owner.ReadyToDestroy();
+    const bool ok = open && pending && unfinished && retained && released;
+    std::printf("resize ignores game recordings, reuse and teardown do not: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
+
+bool ResizeRequiresFinishedComposition()
 {
     LateFixture f;
     f.Begin().Complete(f.first.Get());
     f.first->Complete();
-    const bool openBlocked = !f.state.WaitForFinishedPicture();
-    auto replay = f.Begin();
-    f.Reset();
-    const bool pendingBlocked = !f.state.WaitForFinishedPicture();
-    replay.Complete(f.second.Get());
-    const bool gpuBlocked = !f.state.WaitForFinishedPicture();
-    f.second->Complete();
-    const bool drained = f.state.WaitForFinishedPicture();
-    const bool ok = openBlocked && pendingBlocked && gpuBlocked && drained;
-    std::printf("late drain rejects replayable, pending and unfinished replay: %s\n", ok ? "PASS" : "FAIL");
-    return ok;
+    auto& slot = f.state.late.slots[0];
+    auto* fence = static_cast<CpuFence*>(slot.fence.Get());
+    slot.done = slot.ready + 1; // a submitted composition
+    fence->completed = UINT64_MAX;
+    const bool removed = !f.state.WaitForFinishedPicture();
+    fence->completed = slot.done;
+    const bool finished = f.state.WaitForFinishedPicture();
+    std::printf("resize requires a finished composition: %s\n", removed && finished ? "PASS" : "FAIL");
+    return removed && finished;
 }
 
 bool DiscardedLateRecordingDoesNotRequireUnpromisedFence()
@@ -991,11 +1026,13 @@ int main()
             ++failures;
     if (!DestroyedLateProducerWaitsForSubmittedCopies())
         ++failures;
-    if (!LateCompositionSkipsReplayableInput(false))
+    if (!LateCompositionNeedsOrderOrClosedProducer(false))
         ++failures;
-    if (!LateCompositionSkipsReplayableInput(true))
+    if (!LateCompositionNeedsOrderOrClosedProducer(true))
         ++failures;
-    if (!LateDrainCannotUseFirstFenceToCompleteReplay())
+    if (!ResizeIgnoresGameRecordings())
+        ++failures;
+    if (!ResizeRequiresFinishedComposition())
         ++failures;
     if (!DiscardedLateRecordingDoesNotRequireUnpromisedFence())
         ++failures;
