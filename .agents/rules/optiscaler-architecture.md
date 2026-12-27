@@ -410,6 +410,7 @@ description: Architecture, frame generation, and safety rules for OptiScaler
            - **Game's own XeLL context** (`Xell_Hooks.cpp`).
              - `gamesContextCanLimitFps` is re-evaluated every frame (`GameXellCanLimit`) and cleared on destroy and on blocking.
              - The limit is pushed per context, and injected into the game's own `xellSetSleepMode` calls.
+             - `shouldBlock` has no side effects. Only the live hooks (set/get sleep mode, sleep, marker) record the game's context, through `trackGameContext`; never `hkxellDestroyContext`. Otherwise `update()` uses the freed context on the next present ([PR #74](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/pull/74); crash fix verified in game by the contributor, AC Shadows on Linux; no regressions in Lost Soul Aside on Windows). Doc: `docs/issues/FG/FG-XELL-DESTROY-CONTEXT-USE-AFTER-FREE.md`.
            - **Linux / DXVK (unit tests only, not yet verified in game).** For D3D swapchains on DXVK the Vulkan present hook does not call `ReflexHooks::update` (`FpsLimitSync::VulkanPresentDrivesReflex`).
              - Its fallback sleep stays: it is the only fallback sleep under DXVK (`48087c67`).
            - Documentation: `docs/issues/FG/FG-FPS-LIMIT-XEMFG-PACING-AND-SYNC.md`.
@@ -536,7 +537,7 @@ description: Architecture, frame generation, and safety rules for OptiScaler
        - `tests/vsync_external_mode_unit.cpp` (Tests 1–4)
        - `tests/reflex_fg_count_flap_unit.cpp` (Tests 1–5)
        - `tests/fps_limit_dxvk_owner_unit.cpp` (Tests 1–3)
-       - `tests/xell_game_context_limit_unit.cpp` (Tests 1–5)
+       - `tests/xell_game_context_limit_unit.cpp` (Tests 1–6)
        - `tests/xemfg_off_switch_unit.cpp` (Tests 1–6)
        - `tests/xemfg_ui_recomposition_unit.cpp` (Tests 1–7)
        - `tests/xemfg_dynamic_mfg_unit.cpp` (Tests 1–10)

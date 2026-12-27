@@ -7,10 +7,10 @@
 - **Environment (verified by command before writing this document):**
   - CachyOS Linux, kernel `7.3.7-2-cachyos-eac`;
   - NVIDIA GeForce RTX 3060 (12 GB), driver `620.85.02`;
-  - AC Shadows (`/home/nassar/Games/AC_Shadows`), launched through Heroic with wineland-proton (Wine 11);
+  - AC Shadows, launched through Heroic with wineland-proton (Wine 11);
   - OptiScaler v0.10.17-pre1 (`version.dll`) with the fork's Internal MFG integration;
-  - `dlssg_sm86` `0.4.3-bugfix2` deployed at `/home/nassar/Games/AC_Shadows/OptiScaler/dlssg_sm86/dlssg_sm86.dll`;
-  - INI: `[DLSSG] MfgUnlock=true`, `AmpereMfgMode=Internal`, `AmpereMfgMaxFrames=2`; `[FrameGen] Enabled=true`,
+  - `dlssg_sm86` `0.4.3-bugfix2` deployed at `OptiScaler/dlssg_sm86/dlssg_sm86.dll` in the game folder;
+  - INI: `[DLSSG] MfgUnlock=true`, `AmpereMfgMode=Internal`, `AmpereMfgMaxFrames=2` (3X); `[FrameGen] Enabled=true`,
     `FGInput=Upscaler`, `FGOutput=DLSSG`.
 - **Status:** fixed in `OptiScaler/hooks/Xell_Hooks.cpp` / `Xell_Hooks.h`; unit test extended; in-game verification
   recorded in section 6.
@@ -104,12 +104,21 @@ xell_result_t XellHooks::hkxellDestroyContext(xell_context_handle_t context)
 - Formatting/encoding: clang-format 23.1.3 `--dry-run --Werror` clean, UTF-8 BOM present on modified C++ files.
 - Build: Release x64 `OptiScaler.sln` with MSVC 14.44 / Windows SDK 10.0.26100.0; `Optiscaler.dll`
   (`sha256 28ccf55f1dee0e991a028fae559e2051876f526509c7ca9eabf014a8622bbbb0`) deployed as
-  `/home/nassar/Games/AC_Shadows/version.dll`.
+  `version.dll` in the game folder.
 - In-game (AC Shadows, Internal DLSSG, Ampere RTX 3060, wineland-proton): launched through the Heroic sideload URL.
   - `OptiScaler.log` has 0 `Exception detected` lines (previously one every ~1.1 s after the first Present).
   - No new minidumps in the Streamline dump folder after launch.
   - The first Present no longer faults in `libxell.dll`; Streamline logs
-    `DLSS-G interpolation state changed from disabled to enabled (mode=sl::DLSSGMode::eOn, numFramesToGenerate=2, SyncInterval=0)`.
+    `DLSS-G interpolation state changed from disabled to enabled (mode=sl::DLSSGMode::eOn, numFramesToGenerate=2, SyncInterval=0)`
+    (two generated frames, 3X).
   - The mod log shows continuous `evaluate_sample` entries with `status=1, mfc=2`, `mfi` alternating 1 and 2, and
     `cu_substituted=65`, confirming DLSS-G simulation executed on the mod.
   - The game remained running past one minute with the log still updating (no black-screen boot failure).
+- Regression run on Windows (Lost Soul Aside, maintainer, build of `fed63378`): no crash or XeLL error with XeMFG off
+  or on (`Source=Game`, 4X); FPS limits of 45 and 120 held, and the 120 limit was sent again after an FG restart. The
+  log does not show whether the game destroyed a XeLL context, so the crash fix itself is confirmed on Linux only.
+
+## 7. Cross-Reference
+
+- [FG-FPS-LIMIT-XEMFG-PACING-AND-SYNC.md](FG-FPS-LIMIT-XEMFG-PACING-AND-SYNC.md), section 4.7: the game's own XeLL
+  context as the FPS limiter, and when `gamesContextCanLimitFps` is cleared.
