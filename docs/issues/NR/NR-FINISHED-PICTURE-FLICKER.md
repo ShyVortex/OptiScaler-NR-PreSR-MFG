@@ -2,7 +2,7 @@
 
 - **Found while testing**: [fork #73](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/issues/73)
   ([resize document](NR-FINISHED-PICTURE-RESIZE-REFUSED.md)); a separate defect from the same commit.
-- **Status**: fix implemented (`a8a9216c`), **not yet confirmed in game**
+- **Status**: fixed (`a8a9216c`), confirmed in game by the maintainer on v0.10.18-pre2 (2026-12-27)
 
 ## 1. Overview & Environment
 
@@ -65,13 +65,25 @@ released until the producer closes. Upstream has the same gap.
 
 ## 6. Performance
 
-NR now runs on every frame. At the settings above it took about 33 ms, so the 40 FPS measured with the defect will drop.
-That is the real cost of the option, not a regression.
+NR now runs on every frame. At the settings above it took about 34 ms, and the game ran at about 22 FPS instead of the
+40 FPS measured with the defect. That is the real cost of the option, not a regression.
 
 ## 7. Verification
 
 - `tests/nr_finished_compose_unit.cpp`: 8/8 pass. All 43 portable `nr_*_unit` tests pass.
 - `tests/nr_cpu_submission_audit/StateSubmissionTests.cpp`: updated, **not run** (it needs MSVC).
-- In game: pending. Expected: no flicker, and about one NR picture per present (300 pictures in about 300 presents).
-  If single frames still miss NR, look for "Waiting for the previous picture to finish.": it means all four slots were
-  busy.
+- In game (The Last of Us Part II, Windows, v0.10.18-pre2): no flicker. The first 300 NR pictures took 300 presents,
+  against 992 and 989 before. The status "Waiting for producer command-list reset" no longer appears in the log.
+- If single frames miss NR in another game, look for "Waiting for the previous picture to finish.": it means all four
+  slots were busy.
+
+## 8. Known Limit: Lower In-Game Resolution
+
+In the same run NR stopped when the game was set to 1080p on a 1440p screen. This is a separate, older limit.
+
+- The game keeps its swapchain at 2560x1440, lets DLSS output 1920x1080, and stretches the picture itself.
+- `ApplyFinishedColor` uses a captured frame only when the DLSS output and the presented picture have the same size. The
+  check is from the original feature (`bc02e0d7`), so the skipped frames are not caused by either fix.
+- The menu then says "Waiting for the upscaler to run.", which is wrong: the upscaler runs. A correct message, and
+  whether NR can support different sizes, are a separate follow-up.
+- Workaround: turn off "Apply NR to the finished picture" at that resolution.

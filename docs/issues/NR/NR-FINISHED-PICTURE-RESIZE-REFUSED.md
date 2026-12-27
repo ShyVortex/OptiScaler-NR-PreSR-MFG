@@ -1,7 +1,8 @@
 # Neural Rendering: Finished-Picture NR Refused the Swapchain Resize (Zenless Zone Zero Black Screen)
 
 - **Issue**: [fork #73](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/issues/73)
-- **Status**: fix implemented (`43f6a6ab`), **not yet confirmed in game**
+- **Status**: fix implemented (`43f6a6ab`). Resizes confirmed in The Last of Us Part II; the reported DLSS-G case is
+  **not yet confirmed** by the reporter
 
 ## 1. Overview & Environment
 
@@ -77,6 +78,9 @@ resize, such as a resolution change, can still hit the bug with the second optio
 - `tests/nr_cpu_submission_audit/StateSubmissionTests.cpp`: updated, **not run** (it needs MSVC).
 - Maintainer run in The Last of Us Part II on Windows (2026-12-27, v0.10.17 and v0.10.18-pre1): neither log has a
   `ResizeBuffers` call, so the fix was **not exercised**.
-- In game: pending. The deciding check is the reporter's original steps. The RTX 20/30 unlocker blocks
+- Maintainer run in the same game on v0.10.18-pre2 (2026-12-27), no frame generation: windowed, fullscreen and
+  exclusive fullscreen, plus 1440p to 1080p and back. All 8 `ResizeBuffers` calls returned 0, none was refused, and NR
+  came back at 1440p each time. In 4 of them NR was being applied right before the resize.
+- Still pending: the reporter's original steps in Zenless Zone Zero. The RTX 20/30 unlocker blocks
   finished-picture NR (`NR-FINISHED-PICTURE-EXTERNAL-FG-GATE.md`), so the development system cannot reproduce the
   DLSS-G case.
