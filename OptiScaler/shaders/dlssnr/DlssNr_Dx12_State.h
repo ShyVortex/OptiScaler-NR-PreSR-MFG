@@ -4,6 +4,7 @@
 #include "DlssNr_ResidualHistory.h"
 #include <dlssnr/DlssNr_Placement.h>
 #include <dlssnr/DlssNr_FinishedReady.h>
+#include <dlssnr/DlssNr_FinishedSize.h>
 #include <dlssnr/DlssNr_ResizeWaitPolicy.h>
 #include <dlssnr/PassProfiles.h>
 
@@ -450,6 +451,7 @@ struct DlssNr_Dx12::State
         uint64_t heldSlotSerial = 0;
         uint64_t serial = 0, successes = 0;
         std::string status = "Waiting for a finished picture.";
+        DlssNr::FinishedSize::SkipNotice sizeNotice;
         bool reset = true;
         std::atomic<bool> tracking { false };
 

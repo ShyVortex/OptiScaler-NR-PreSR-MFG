@@ -29,6 +29,8 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
         return false;
     }
     LateContext::Slot* latest = nullptr;
+    LateContext::Slot* otherSize = nullptr;
+    const DlssNr::FinishedSize::Extent picture { (uint32_t) desc.Width, desc.Height };
     const auto epoch = ::State::Instance().frameCount;
     const auto& cfg = *Config::Instance();
     const bool residualOnly =
@@ -58,8 +60,20 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
         if (!DlssNr::FinishedInputReady(slot.producerQueue.Get() == realQueue, slot.fence->GetCompletedValue(),
                                         slot.ready))
             continue;
-        if (slot.residualOnly == residualOnly && slot.frame.OutputWidth == desc.Width &&
-            slot.frame.OutputHeight == desc.Height && (!latest || slot.serial > latest->serial))
+        if (slot.residualOnly != residualOnly)
+            continue;
+        if (DlssNr::FinishedSize::Classify({ slot.frame.OutputWidth, slot.frame.OutputHeight }, picture) !=
+            DlssNr::FinishedSize::Match::Same)
+        {
+            // Keep only the newest: a handoff never expires captures by epoch, and unused ones would hold every slot.
+            auto* older = &slot;
+            if (!otherSize || slot.serial > otherSize->serial)
+                std::swap(older, otherSize);
+            if (older)
+                older->pending = false;
+            continue;
+        }
+        if (!latest || slot.serial > latest->serial)
             latest = &slot;
     }
     // A tuning change may need a few model warm-up frames. Keep displaying the last
@@ -76,7 +90,15 @@ auto DlssNr_Dx12::State::ApplyFinishedColor(ID3D12Resource* color, ID3D12Command
             late.Say("Waiting for producer command-list reset and completion; use pre-SR if this persists.");
     }
     if (!latest)
+    {
+        // A cancelled capture has no size.
+        if (otherSize && otherSize->frame.OutputWidth && late.sizeNotice.Skipped())
+            late.Say(DlssNr::FinishedSize::SkippedMessage(
+                         { otherSize->frame.OutputWidth, otherSize->frame.OutputHeight }, picture)
+                         .c_str());
         return false; // loading screen, another swapchain, or this real frame was already consumed
+    }
+    late.sizeNotice.Applied();
     auto& slot = *latest;
     const bool holdFinished =
         slot.residualOnly && Config::Instance()->DlssNrHoldFrame.value_or_default() && inputHold.active;
