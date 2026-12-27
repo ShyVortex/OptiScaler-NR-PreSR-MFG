@@ -457,6 +457,9 @@ struct DlssNr_Dx12::State
 
         bool Finished(Slot& slot);
 
+        // Composition may read the slot; reuse and teardown need Finished.
+        bool ComposeReady(Slot& slot, ID3D12CommandQueue* queue);
+
         void DiscardUnsubmitted(Slot& slot);
 
         void Cancel();
