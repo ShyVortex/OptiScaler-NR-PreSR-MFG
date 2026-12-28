@@ -1,4 +1,4 @@
-#include "../OptiScaler/low_latency/Reflex2ExternalPolicy.h"
+﻿#include "../OptiScaler/low_latency/Reflex2ExternalPolicy.h"
 
 #include <cstdio>
 #include <filesystem>

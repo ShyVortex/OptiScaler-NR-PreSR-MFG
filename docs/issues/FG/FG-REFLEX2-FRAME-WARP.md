@@ -2,7 +2,7 @@
 
 ## 1. Overview & Environment
 
-This feature integrates NVIDIA Reflex 2 Frame Warp (`nvngx_latewarp.dll`, NGX feature 15) into OptiScaler for D3D12 Streamline games through the MIT-licensed submodule `external/optiscaler-reflex2` (`o-qn/optiscaler-reflex2` `v0.3.1`). No NVIDIA runtime binaries or proprietary NGX headers are included. Users supply their own `nvngx_latewarp.dll` next to the game executable or OptiScaler DLL.
+This feature integrates NVIDIA Reflex 2 Frame Warp (`nvngx_latewarp.dll`, NGX feature 15) into OptiScaler for D3D12 Streamline games through the MIT-licensed submodule `external/optiscaler-reflex2` (`o-qn/optiscaler-reflex2` `v0.3.2`). No NVIDIA runtime binaries or proprietary NGX headers are included. Users supply their own `nvngx_latewarp.dll` next to the game executable or OptiScaler DLL.
 
 Test environment:
 

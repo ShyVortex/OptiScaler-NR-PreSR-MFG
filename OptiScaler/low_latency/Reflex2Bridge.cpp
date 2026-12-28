@@ -929,28 +929,30 @@ void EndNgxShutdown() { g_ngxShuttingDown.store(false, std::memory_order_release
 
 void Shutdown()
 {
+    {
+        std::scoped_lock lock(g_bridgeMutex);
+        engine().shutdown();
+        g_ngxAllocateParams = nullptr;
+        g_ngxDestroyParams = nullptr;
+        g_ngxCreateFeature = nullptr;
+        g_ngxEvaluateFeature = nullptr;
+        g_ngxReleaseFeature = nullptr;
+        g_initAttempted = false;
+        g_waitingForNgx.store(false, std::memory_order_release);
+        g_loggedWaitingForNgx = false;
+        g_loggedFirstWarp = false;
+        g_loggedFirstCamera = false;
+        g_loggedFirstDepth = false;
+        g_loggedFirstHudless = false;
+        g_loggedFirstMouse = false;
+        g_loggedFirstSimStart = false;
+        g_loggedFirstPresentStart = false;
+        g_mouseEvents.store(0, std::memory_order_relaxed);
+        g_arrivedMouseEvents.store(0, std::memory_order_relaxed);
+        g_lastStatsLogTickMs = 0;
+        g_debugZoomOut = 0.0f;
+    }
     OptiInput::RestoreReflex2OriginalMouseRegistration();
-    std::scoped_lock lock(g_bridgeMutex);
-    engine().shutdown();
-    g_ngxAllocateParams = nullptr;
-    g_ngxDestroyParams = nullptr;
-    g_ngxCreateFeature = nullptr;
-    g_ngxEvaluateFeature = nullptr;
-    g_ngxReleaseFeature = nullptr;
-    g_initAttempted = false;
-    g_waitingForNgx.store(false, std::memory_order_release);
-    g_loggedWaitingForNgx = false;
-    g_loggedFirstWarp = false;
-    g_loggedFirstCamera = false;
-    g_loggedFirstDepth = false;
-    g_loggedFirstHudless = false;
-    g_loggedFirstMouse = false;
-    g_loggedFirstSimStart = false;
-    g_loggedFirstPresentStart = false;
-    g_mouseEvents.store(0, std::memory_order_relaxed);
-    g_arrivedMouseEvents.store(0, std::memory_order_relaxed);
-    g_lastStatsLogTickMs = 0;
-    g_debugZoomOut = 0.0f;
 }
 
 } // namespace Reflex2Bridge
