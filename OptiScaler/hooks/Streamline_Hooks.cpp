@@ -138,6 +138,7 @@ void StreamlineHooks::streamlineLogCallback(sl::LogType type, const char* msg)
 namespace
 {
 std::atomic<bool> g_reflex2NonExternalHooksAttached { false };
+std::atomic<bool> g_slGetFeatureFunctionAttached { false };
 } // namespace
 
 sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVersion)
@@ -156,8 +157,9 @@ sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVe
 
     // renderAPI is optional so need to be careful, should only matter for Vulkan
     renderApi = localPref.renderAPI;
-    Reflex2Bridge::SetStreamlineContext(renderApi != sl::RenderAPI::eD3D11 && renderApi != sl::RenderAPI::eVulkan,
-                                        g_reflex2NonExternalHooksAttached.load(std::memory_order_acquire));
+    const bool isD3D12Compat = renderApi != sl::RenderAPI::eD3D11 && renderApi != sl::RenderAPI::eVulkan;
+    Reflex2Bridge::SetStreamlineContext(
+        isD3D12Compat, isD3D12Compat && g_reflex2NonExternalHooksAttached.load(std::memory_order_acquire));
 
     State::Instance().slFGInputs.reportEngineType(localPref.engine);
 
@@ -2259,7 +2261,7 @@ void StreamlineHooks::unhookInterposer()
     if (o_slEvaluateFeature)
         DetourDetach(&(PVOID&) o_slEvaluateFeature, hkslEvaluateFeature);
 
-    if (o_slGetFeatureFunction)
+    if (o_slGetFeatureFunction && g_slGetFeatureFunctionAttached.load(std::memory_order_acquire))
         DetourDetach(&(PVOID&) o_slGetFeatureFunction, hkslGetFeatureFunction);
 
     if (o_slInit)
@@ -2283,6 +2285,7 @@ void StreamlineHooks::unhookInterposer()
     //     DetourDetach(&(PVOID&) o_logCallback_sl1, streamlineLogCallback);
 
     auto detourResult = DetourTransactionCommit();
+    g_slGetFeatureFunctionAttached.store(false, std::memory_order_release);
     if (detourResult != NO_ERROR)
     {
         LOG_ERROR("DetourTransactionCommit error: {:X}", detourResult);
@@ -2681,8 +2684,9 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                     DetourAttach(&(PVOID&) o_slEvaluateFeature, hkslEvaluateFeature);
 
                 const bool reflex2RuntimePresent = Reflex2Bridge::IsRuntimeAvailable();
-                if (State::Instance().activeFgInput == FGInput::NvngxFG ||
-                    State::Instance().activeFgInput == FGInput::DLSSG || reflex2RuntimePresent)
+                const bool attachTagHooks = State::Instance().activeFgInput == FGInput::NvngxFG ||
+                                            State::Instance().activeFgInput == FGInput::DLSSG || reflex2RuntimePresent;
+                if (attachTagHooks)
                 {
                     if (o_slSetTag != nullptr)
                         DetourAttach(&(PVOID&) o_slSetTag, hkslSetTag);
@@ -2713,10 +2717,12 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                         DetourAttach(&(PVOID&) o_slGetFeatureVersion, hkslGetFeatureVersion);
                 }
 
-                if (attachFeatureMeta || reflex2RuntimePresent)
+                const bool attachGetFeatureFn = attachFeatureMeta || reflex2RuntimePresent;
+                bool attachedGetFeatureFn = false;
+                if (attachGetFeatureFn && o_slGetFeatureFunction != nullptr)
                 {
-                    if (o_slGetFeatureFunction != nullptr)
-                        DetourAttach(&(PVOID&) o_slGetFeatureFunction, hkslGetFeatureFunction);
+                    attachedGetFeatureFn =
+                        DetourAttach(&(PVOID&) o_slGetFeatureFunction, hkslGetFeatureFunction) == NO_ERROR;
                 }
 
                 // if (o_slAllocateResources != nullptr)
@@ -2745,12 +2751,15 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                     o_slGetFeatureRequirements = nullptr;
                     o_slGetFeatureVersion = nullptr;
                     o_slGetFeatureFunction = nullptr;
+                    g_slGetFeatureFunctionAttached.store(false, std::memory_order_release);
                     g_reflex2NonExternalHooksAttached.store(false, std::memory_order_release);
                     Reflex2Bridge::SetStreamlineContext(true, false);
                 }
                 else
                 {
-                    const bool reflex2Attached = (o_slSetTag != nullptr || o_slSetTagForFrame != nullptr) &&
+                    g_slGetFeatureFunctionAttached.store(attachedGetFeatureFn, std::memory_order_release);
+                    const bool reflex2Attached = attachTagHooks && attachGetFeatureFn &&
+                                                 (o_slSetTag != nullptr || o_slSetTagForFrame != nullptr) &&
                                                  o_slSetConstants != nullptr && o_slGetFeatureFunction != nullptr;
                     g_reflex2NonExternalHooksAttached.store(reflex2Attached, std::memory_order_release);
                     Reflex2Bridge::SetStreamlineContext(true, reflex2Attached);
