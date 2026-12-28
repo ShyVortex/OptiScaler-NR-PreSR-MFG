@@ -1589,6 +1589,7 @@ void MenuCommon::HandleMenuShortcuts(RenderMenuContext& ctx)
             inputReflex2 = false;
             const bool nextEnabled = !config->Reflex2FrameWarp.value_or_default();
             config->Reflex2FrameWarp = nextEnabled;
+            Reflex2Bridge::SetFrameWarpEnabledHint(nextEnabled);
             if (!nextEnabled)
                 OptiInput::RestoreReflex2OriginalMouseRegistration();
             LOG_DEBUG("Reflex 2 toggle key pressed, setting Reflex2FrameWarp to {}", nextEnabled);

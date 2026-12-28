@@ -21,6 +21,8 @@ namespace Reflex2Bridge
 bool IsRuntimeAvailable();
 void RefreshRuntimeAvailability();
 bool IsD3D12Ready();
+void SetStreamlineContext(bool slV2D3D12Seen, bool hooksAttached);
+void SetFrameWarpEnabledHint(bool enabled);
 void OnStreamlineConstants(const sl::Constants& values, uint32_t frameId);
 void OnStreamlineTags(const sl::ResourceTag* tags, uint32_t numTags, uint32_t frameId = 0,
                       ID3D12GraphicsCommandList* cmdList = nullptr);
