@@ -12,6 +12,7 @@
 #include "precompile/dlssnr_reapply_Shader.h"
 #include "precompile/dlssnr_raw_residual_Shader.h"
 #include <dlssnr/DlssNr_OwnNr.h>
+#include <menu/MenuWindowOwnerPolicy.h>
 
 namespace
 {
@@ -902,19 +903,19 @@ void DlssNr_Dx12::QuarantineFinishedCommands(UINT count, ID3D12CommandList* cons
 }
 bool DlssNr_Dx12::WaitFinished() { return _state->WaitForFinishedPicture(); }
 void DlssNr_Dx12::ApplyFinished(ID3D12Resource* picture, ID3D12CommandQueue* queue, DXGI_COLOR_SPACE_TYPE space,
-                                bool gameFrameHandoff)
+                                bool mainWindow, bool gameFrameHandoff)
 {
     std::lock_guard lock(_state->mutex);
     if (!Config::Instance()->DlssNrFinishedPicture.value_or_default() || !DlssNr::OwnNrEnabled() ||
         ::State::Instance().externalFrameGeneration || ::State::Instance().activeFgOutput == FGOutput::DLSSG)
         _state->late.Cancel();
     else if (picture && queue)
-        _state->ApplyFinishedColor(picture, queue, space, gameFrameHandoff);
+        _state->ApplyFinishedColor(picture, queue, space, mainWindow, gameFrameHandoff);
     _state->Publish();
 }
-void DlssNr_Dx12::ApplyFinishedDx11(IDXGISwapChain* swapchain)
+void DlssNr_Dx12::ApplyFinishedDx11(IDXGISwapChain* swapchain, bool mainWindow)
 {
-    _state->ApplyToFinishedPictureDx11(swapchain);
+    _state->ApplyToFinishedPictureDx11(swapchain, mainWindow);
     _state->Publish();
 }
 std::string DlssNr_Dx12::FinishedStatus() { return _state->FinishedPictureStatus(); }
@@ -1028,6 +1029,25 @@ static DXGI_COLOR_SPACE_TYPE ReadFinishedSpace(IDXGISwapChain* swapchain, ID3D12
     swapchain->GetPrivateData(FinishedColorSpaceKey, &size, &space);
     return space;
 }
+// Whether this present belongs to the game's main window, by the overlay menu's owner rule. A stretched picture is
+// edited only there. Call before the NR locks: it calls into the swapchain.
+static bool ClaimMainWindow(IDXGISwapChain* swapchain)
+{
+    DXGI_SWAP_CHAIN_DESC desc {};
+    if (!swapchain || FAILED(swapchain->GetDesc(&desc)))
+        return false;
+    static std::mutex windowMutex;
+    static HWND window = nullptr;
+    static double presentMs = 0.0;
+    std::lock_guard lock(windowMutex);
+    const double now = Util::MillisecondsNow();
+    if (MenuWindowOwnerPolicy::Decide(window, desc.OutputWindow, window && IsWindow(window), now - presentMs) ==
+        MenuWindowOwnerPolicy::Decision::Skip)
+        return false;
+    window = desc.OutputWindow;
+    presentMs = now;
+    return true;
+}
 void ApplyToFinishedPicture(IDXGISwapChain* swapchain, ID3D12CommandQueue* queue)
 {
     if (::State::Instance().isShuttingDown)
@@ -1035,6 +1055,7 @@ void ApplyToFinishedPicture(IDXGISwapChain* swapchain, ID3D12CommandQueue* queue
     Microsoft::WRL::ComPtr<IDXGISwapChain3> chain;
     Microsoft::WRL::ComPtr<ID3D12Resource> picture;
     auto space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    bool mainWindow = false;
     const auto& config = *Config::Instance();
     const bool externalFgActive =
         ::State::Instance().externalFrameGeneration || ::State::Instance().activeFgOutput == FGOutput::DLSSG;
@@ -1046,10 +1067,11 @@ void ApplyToFinishedPicture(IDXGISwapChain* swapchain, ID3D12CommandQueue* queue
             FAILED(chain->GetBuffer(chain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&picture))))
             return;
         space = ReadFinishedSpace(swapchain, picture.Get());
+        mainWindow = ClaimMainWindow(swapchain);
     }
     std::lock_guard lock(nrOwnersMutex);
     if (activeNrOwner)
-        activeNrOwner->ApplyFinished(picture.Get(), queue, space);
+        activeNrOwner->ApplyFinished(picture.Get(), queue, space, mainWindow);
 }
 void ApplyToStreamlinePicture(IDXGISwapChain* swapchain, ID3D12Resource* picture, ID3D12CommandQueue* queue)
 {
@@ -1058,9 +1080,10 @@ void ApplyToStreamlinePicture(IDXGISwapChain* swapchain, ID3D12Resource* picture
     if (!swapchain || !picture || !queue)
         return;
     const auto space = ReadFinishedSpace(swapchain, picture);
+    const bool mainWindow = ClaimMainWindow(swapchain);
     std::lock_guard lock(nrOwnersMutex);
     if (activeNrOwner)
-        activeNrOwner->ApplyFinished(picture, queue, space, true);
+        activeNrOwner->ApplyFinished(picture, queue, space, mainWindow, true);
 }
 void ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain)
 {
@@ -1070,9 +1093,12 @@ void ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain)
         ::State::Instance().externalFrameGeneration || ::State::Instance().activeFgOutput == FGOutput::DLSSG;
     if (externalFgActive)
         return;
+    // The owner still publishes its status while the option is off.
+    const bool mainWindow = DlssNr::OwnNrEnabled() && Config::Instance()->DlssNrFinishedPicture.value_or_default() &&
+                            ClaimMainWindow(swapchain);
     std::lock_guard lock(nrOwnersMutex);
     if (activeNrOwner)
-        activeNrOwner->ApplyFinishedDx11(swapchain);
+        activeNrOwner->ApplyFinishedDx11(swapchain, mainWindow);
 }
 void FinishedPictureColorSpace(IDXGISwapChain* swapchain, DXGI_COLOR_SPACE_TYPE colorSpace)
 {

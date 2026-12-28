@@ -6,6 +6,7 @@
 #include "../../OptiScaler/shaders/dlssnr/DlssNr_GpuTime.h"
 #include "../../OptiScaler/dlssnr/DlssNr_FinishedReady.h"
 #include "../../OptiScaler/dlssnr/DlssNr_ResizeWaitPolicy.h"
+#include "../../OptiScaler/dlssnr/DlssNr_FinishedSize.h"
 #include "../../OptiScaler/dlssnr/DlssNr_Placement.h"
 #include <cstdlib>
 #include <cstdio>
@@ -292,6 +293,7 @@ struct DlssNr_Dx12
                 bool Idle() { return true; }
             } dx11;
             std::string status;
+            DlssNr::FinishedSize::MismatchStreak sizeMismatch;
             void Say(const char* message) { status = message; }
             void Arm(Slot&, ID3D12GraphicsCommandList*);
             void Cancel();
@@ -312,7 +314,8 @@ struct DlssNr_Dx12
 #include "late-close-under-test.inc"
             return true;
         }
-        LateContext::Slot* SelectComposition(ID3D12CommandQueue* realQueue, bool gameFrameHandoff = false)
+        LateContext::Slot* SelectComposition(ID3D12CommandQueue* realQueue, bool gameFrameHandoff = false,
+                                             bool mainWindow = true)
         {
             struct
             {

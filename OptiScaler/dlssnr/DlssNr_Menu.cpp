@@ -17,11 +17,14 @@
 namespace DlssNr::MenuSections
 {
 
+// RenderStatus runs first in every menu frame. True when it already shows the finished-picture status.
+static bool finishedStatusShown = false;
+
 static void RenderPlacement(Config* config)
 {
     const bool enabled = config->DlssNrEnabled.value_or_default();
     const bool finishedPicture = config->DlssNrFinishedPicture.value_or_default();
-    if (finishedPicture && enabled)
+    if (finishedPicture && enabled && !finishedStatusShown)
     {
         const auto feature = State::Instance().currentFeature;
         if (State::Instance().swapchainApi == API::Vulkan)
@@ -49,6 +52,7 @@ static void RenderPlacement(Config* config)
 
 static void RenderStatus(Config* config)
 {
+    finishedStatusShown = false;
     const bool enabled = config->DlssNrEnabled.value_or_default();
     const bool finishedPicture = config->DlssNrFinishedPicture.value_or_default();
     const auto dx12 = ReadStatus(Backend::Dx12);
@@ -96,6 +100,14 @@ static void RenderStatus(Config* config)
         {
             ImGui::TextWrapped("The private edit-upscale path requires DirectX 12 or its bridge. Disable separate edit "
                                "upscaling to use native Vulkan NR.");
+        }
+        else if (finishedPicture && feature && feature->FrameCount() > 0)
+        {
+            // The upscaler runs, so name what the finished picture is waiting for instead.
+            const bool vkPicture = State::Instance().swapchainApi == API::Vulkan;
+            ImGui::TextWrapped("%s", vkPicture ? DlssNr::FinishedVkStatus().c_str()
+                                               : DlssNr::FinishedPictureStatus().c_str());
+            finishedStatusShown = true;
         }
         else
             ImGui::TextUnformatted("Waiting for the upscaler to run.");
