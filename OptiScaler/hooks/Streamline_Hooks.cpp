@@ -138,6 +138,9 @@ void StreamlineHooks::streamlineLogCallback(sl::LogType type, const char* msg)
 namespace
 {
 std::atomic<bool> g_reflex2NonExternalHooksAttached { false };
+std::atomic<bool> g_slSetTagAttached { false };
+std::atomic<bool> g_slSetTagForFrameAttached { false };
+std::atomic<bool> g_slSetConstantsAttached { false };
 std::atomic<bool> g_slGetFeatureFunctionAttached { false };
 } // namespace
 
@@ -373,19 +376,23 @@ static sl::Result dummy_slDLSSGSetOptions(const sl::ViewportHandle& viewport, co
 namespace
 {
 using PFnSlPCLSetMarkerReflex2 = decltype(&slPCLSetMarker);
-PFnSlPCLSetMarkerReflex2 g_oReflex2_slPCLSetMarker = nullptr;
-PFnSlPCLSetMarkerReflex2 g_oReflex2_slReflexSetMarker = nullptr;
+std::atomic<PFnSlPCLSetMarkerReflex2> g_oReflex2_slPCLSetMarker { nullptr };
+std::atomic<PFnSlPCLSetMarkerReflex2> g_oReflex2_slReflexSetMarker { nullptr };
+std::atomic<bool> g_loggedReflex2PclMarkerConflict { false };
+std::atomic<bool> g_loggedReflex2ReflexMarkerConflict { false };
 
 sl::Result hkReflex2_slPCLSetMarkerCommon(sl::PCLMarker marker, const sl::FrameToken& frame)
 {
     Reflex2Bridge::OnStreamlineMarker(static_cast<uint32_t>(marker), static_cast<uint32_t>(frame));
-    return g_oReflex2_slPCLSetMarker ? g_oReflex2_slPCLSetMarker(marker, frame) : sl::Result::eOk;
+    auto original = g_oReflex2_slPCLSetMarker.load(std::memory_order_acquire);
+    return original ? original(marker, frame) : sl::Result::eOk;
 }
 
 sl::Result hkReflex2_slReflexSetMarkerCommon(sl::PCLMarker marker, const sl::FrameToken& frame)
 {
     Reflex2Bridge::OnStreamlineMarker(static_cast<uint32_t>(marker), static_cast<uint32_t>(frame));
-    return g_oReflex2_slReflexSetMarker ? g_oReflex2_slReflexSetMarker(marker, frame) : sl::Result::eOk;
+    auto original = g_oReflex2_slReflexSetMarker.load(std::memory_order_acquire);
+    return original ? original(marker, frame) : sl::Result::eOk;
 }
 
 void wrapReflex2MarkerFunction(const char* functionName, void*& function)
@@ -397,16 +404,38 @@ void wrapReflex2MarkerFunction(const char* functionName, void*& function)
         function != reinterpret_cast<void*>(&hkReflex2_slPCLSetMarkerCommon) &&
         function != reinterpret_cast<void*>(&StreamlineHooks::hkslPCLSetMarker))
     {
-        g_oReflex2_slPCLSetMarker = reinterpret_cast<PFnSlPCLSetMarkerReflex2>(function);
-        function = reinterpret_cast<void*>(&hkReflex2_slPCLSetMarkerCommon);
+        const auto target = reinterpret_cast<PFnSlPCLSetMarkerReflex2>(function);
+        PFnSlPCLSetMarkerReflex2 expected = nullptr;
+        if (g_oReflex2_slPCLSetMarker.compare_exchange_strong(expected, target, std::memory_order_acq_rel,
+                                                              std::memory_order_acquire) ||
+            expected == target)
+        {
+            function = reinterpret_cast<void*>(&hkReflex2_slPCLSetMarkerCommon);
+        }
+        else if (!g_loggedReflex2PclMarkerConflict.exchange(true, std::memory_order_acq_rel))
+        {
+            LOG_WARN("Reflex2: ignoring different slPCLSetMarker target {:p} (already wrapping {:p})",
+                     reinterpret_cast<void*>(target), reinterpret_cast<void*>(expected));
+        }
     }
     else if (strcmp(functionName, "slReflexSetMarker") == 0 &&
              function != reinterpret_cast<void*>(&hkReflex2_slReflexSetMarkerCommon) &&
              function != reinterpret_cast<void*>(&StreamlineHooks::hkslReflexSetMarker) &&
              function != reinterpret_cast<void*>(&StreamlineHooks::hkslPCLSetMarker))
     {
-        g_oReflex2_slReflexSetMarker = reinterpret_cast<PFnSlPCLSetMarkerReflex2>(function);
-        function = reinterpret_cast<void*>(&hkReflex2_slReflexSetMarkerCommon);
+        const auto target = reinterpret_cast<PFnSlPCLSetMarkerReflex2>(function);
+        PFnSlPCLSetMarkerReflex2 expected = nullptr;
+        if (g_oReflex2_slReflexSetMarker.compare_exchange_strong(expected, target, std::memory_order_acq_rel,
+                                                                 std::memory_order_acquire) ||
+            expected == target)
+        {
+            function = reinterpret_cast<void*>(&hkReflex2_slReflexSetMarkerCommon);
+        }
+        else if (!g_loggedReflex2ReflexMarkerConflict.exchange(true, std::memory_order_acq_rel))
+        {
+            LOG_WARN("Reflex2: ignoring different slReflexSetMarker target {:p} (already wrapping {:p})",
+                     reinterpret_cast<void*>(target), reinterpret_cast<void*>(expected));
+        }
     }
 }
 } // namespace
@@ -1965,7 +1994,7 @@ sl::Result StreamlineHooks::hkslReflexSetMarker(sl::PCLMarker marker, const sl::
             if (result == sl::Result::eOk && newFramePointer != nullptr)
             {
                 LOG_WARN("Simulation start marker sent after end marker, offset: {}", correction_offset);
-                return o_slReflexSetMarker(marker, *newFramePointer);
+                return o_slReflexSetMarker ? o_slReflexSetMarker(marker, *newFramePointer) : sl::Result::eOk;
             }
             LOG_WARN("Simulation marker correction token unavailable for frame {}, result {}", newFrameId,
                      magic_enum::enum_name(result));
@@ -2249,13 +2278,13 @@ void StreamlineHooks::unhookInterposer()
     DetourTransactionBegin();
     DetourUpdateThread(GetCurrentThread());
 
-    if (o_slSetTag)
+    if (o_slSetTag && g_slSetTagAttached.load(std::memory_order_acquire))
         DetourDetach(&(PVOID&) o_slSetTag, hkslSetTag);
 
-    if (o_slSetTagForFrame)
+    if (o_slSetTagForFrame && g_slSetTagForFrameAttached.load(std::memory_order_acquire))
         DetourDetach(&(PVOID&) o_slSetTagForFrame, hkslSetTagForFrame);
 
-    if (o_slSetConstants)
+    if (o_slSetConstants && g_slSetConstantsAttached.load(std::memory_order_acquire))
         DetourDetach(&(PVOID&) o_slSetConstants, hkslSetConstants);
 
     if (o_slEvaluateFeature)
@@ -2285,7 +2314,6 @@ void StreamlineHooks::unhookInterposer()
     //     DetourDetach(&(PVOID&) o_logCallback_sl1, streamlineLogCallback);
 
     auto detourResult = DetourTransactionCommit();
-    g_slGetFeatureFunctionAttached.store(false, std::memory_order_release);
     if (detourResult != NO_ERROR)
     {
         LOG_ERROR("DetourTransactionCommit error: {:X}", detourResult);
@@ -2304,6 +2332,14 @@ void StreamlineHooks::unhookInterposer()
         o_slEvaluateFeature_sl1 = nullptr;
         o_logCallback = nullptr;
         o_logCallback_sl1 = nullptr;
+        g_slSetTagAttached.store(false, std::memory_order_release);
+        g_slSetTagForFrameAttached.store(false, std::memory_order_release);
+        g_slSetConstantsAttached.store(false, std::memory_order_release);
+        g_slGetFeatureFunctionAttached.store(false, std::memory_order_release);
+        g_oReflex2_slPCLSetMarker.store(nullptr, std::memory_order_release);
+        g_oReflex2_slReflexSetMarker.store(nullptr, std::memory_order_release);
+        g_loggedReflex2PclMarkerConflict.store(false, std::memory_order_release);
+        g_loggedReflex2ReflexMarkerConflict.store(false, std::memory_order_release);
         g_reflex2NonExternalHooksAttached.store(false, std::memory_order_release);
         Reflex2Bridge::SetStreamlineContext(false, false);
     }
@@ -2501,8 +2537,10 @@ void StreamlineHooks::unhookInterposerLogOnly()
     g_logOnlyInterposerModule = nullptr;
     g_reflex2ExternalHooksAttached = false;
     g_externalRenderApi.store(sl::RenderAPI::eCount, std::memory_order_release);
-    g_oReflex2_slPCLSetMarker = nullptr;
-    g_oReflex2_slReflexSetMarker = nullptr;
+    g_oReflex2_slPCLSetMarker.store(nullptr, std::memory_order_release);
+    g_oReflex2_slReflexSetMarker.store(nullptr, std::memory_order_release);
+    g_loggedReflex2PclMarkerConflict.store(false, std::memory_order_release);
+    g_loggedReflex2ReflexMarkerConflict.store(false, std::memory_order_release);
     Reflex2Bridge::SetStreamlineContext(false, false);
 }
 
@@ -2686,16 +2724,20 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                 const bool reflex2RuntimePresent = Reflex2Bridge::IsRuntimeAvailable();
                 const bool attachTagHooks = State::Instance().activeFgInput == FGInput::NvngxFG ||
                                             State::Instance().activeFgInput == FGInput::DLSSG || reflex2RuntimePresent;
+                bool attachedSetTag = false;
+                bool attachedSetTagForFrame = false;
+                bool attachedSetConstants = false;
                 if (attachTagHooks)
                 {
                     if (o_slSetTag != nullptr)
-                        DetourAttach(&(PVOID&) o_slSetTag, hkslSetTag);
+                        attachedSetTag = DetourAttach(&(PVOID&) o_slSetTag, hkslSetTag) == NO_ERROR;
 
                     if (o_slSetTagForFrame != nullptr)
-                        DetourAttach(&(PVOID&) o_slSetTagForFrame, hkslSetTagForFrame);
+                        attachedSetTagForFrame =
+                            DetourAttach(&(PVOID&) o_slSetTagForFrame, hkslSetTagForFrame) == NO_ERROR;
 
                     if (o_slSetConstants != nullptr)
-                        DetourAttach(&(PVOID&) o_slSetConstants, hkslSetConstants);
+                        attachedSetConstants = DetourAttach(&(PVOID&) o_slSetConstants, hkslSetConstants) == NO_ERROR;
                 }
 
                 const bool ampereMfgActive = Config::Instance()->FGDLSSGAmpereMfgUnlock.value_or_default();
@@ -2751,16 +2793,22 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                     o_slGetFeatureRequirements = nullptr;
                     o_slGetFeatureVersion = nullptr;
                     o_slGetFeatureFunction = nullptr;
+                    g_slSetTagAttached.store(false, std::memory_order_release);
+                    g_slSetTagForFrameAttached.store(false, std::memory_order_release);
+                    g_slSetConstantsAttached.store(false, std::memory_order_release);
                     g_slGetFeatureFunctionAttached.store(false, std::memory_order_release);
                     g_reflex2NonExternalHooksAttached.store(false, std::memory_order_release);
                     Reflex2Bridge::SetStreamlineContext(true, false);
                 }
                 else
                 {
+                    g_slSetTagAttached.store(attachedSetTag, std::memory_order_release);
+                    g_slSetTagForFrameAttached.store(attachedSetTagForFrame, std::memory_order_release);
+                    g_slSetConstantsAttached.store(attachedSetConstants, std::memory_order_release);
                     g_slGetFeatureFunctionAttached.store(attachedGetFeatureFn, std::memory_order_release);
                     const bool reflex2Attached = attachTagHooks && attachGetFeatureFn &&
-                                                 (o_slSetTag != nullptr || o_slSetTagForFrame != nullptr) &&
-                                                 o_slSetConstants != nullptr && o_slGetFeatureFunction != nullptr;
+                                                 (attachedSetTag || attachedSetTagForFrame) && attachedSetConstants &&
+                                                 attachedGetFeatureFn;
                     g_reflex2NonExternalHooksAttached.store(reflex2Attached, std::memory_order_release);
                     Reflex2Bridge::SetStreamlineContext(true, reflex2Attached);
                 }
