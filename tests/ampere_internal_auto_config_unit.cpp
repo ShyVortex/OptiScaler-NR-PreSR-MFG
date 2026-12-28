@@ -20,6 +20,8 @@
 // 7. "Use upscaler input" is offered only for a custom input that generates nothing.
 // 8. The test's enums match OptiScaler/State.h, and the project lists the header.
 // 9. dllmain.cpp sets the pipeline from the policy, volatile only, and before the active* mirrors and the quirks.
+// 10. The menu hides the selection, takes back what the unlocker had set, keeps FG on/off for the session, and does not
+//     switch a running Internal or External session to XeMFG.
 //
 // g++ -std=c++20 -Wall -Wextra tests/ampere_internal_auto_config_unit.cpp -o /tmp/ampere_internal_auto_config_unit
 
@@ -191,6 +193,48 @@ static void Test9Startup()
     std::printf("Test 9 PASS: startup sets the pipeline for the session only\n");
 }
 
+static void Test10Menu()
+{
+    const std::string menu = ReadFile("OptiScaler/menu/menu_common.cpp");
+    const auto has = [&](const char* text) { return menu.find(text) != std::string::npos; };
+
+    // Hidden selection: replaced by the status, and none of the block's own resets may touch the config.
+    const auto hide = menu.find("const bool hideFgSelection = AmpereInternalPolicy::HideLegacySelection(");
+    assert(hide != std::string::npos && hide < menu.find("/// FG INPUTS"));
+    assert(has("if (hideFgSelection)"));
+    assert(has("RenderAmpereInternalStatus(ctx);"));
+    for (const char* reset : { "if (!hideFgSelection && !config->FGInput.has_value())",
+                               "if (!hideFgSelection && !config->FGOutput.has_value())",
+                               "if (!hideFgSelection && !config->FGNvngxReplacement.has_value())",
+                               "if (!hideFgSelection && config->FGInput != FGInput::NoFG",
+                               "if (!hideFgSelection && config->FGOutput != FGOutput::NoFG",
+                               "if (!hideFgSelection && config->FGInput == FGInput::NvngxFG)" })
+        assert(has(reset));
+
+    // Leaving the unlocker.
+    assert(has("AmpereInternalPolicy::ClearsExternal(hadAmpere, flags.turingAmpere, internalMode)"));
+    assert(has("AmpereInternalPolicy::ClearsDlssgOutput("));
+    assert(has("config->FGInput = config->FGInput.value_for_config();"));
+    assert(has("config->ExternalFrameGeneration = ampereModeIdx == 0;"));
+
+    // Session-only on/off, from the menu and the hotkey.
+    assert(has("config.FGEnabled.set_volatile_value(enabled)"));
+    assert(has("SetFgEnabled(*config, state, fgActive);"));
+    assert(has("SetFgEnabled(*config, state, !config->FGEnabled.value_or_default());"));
+
+    // XeMFG chosen during an Internal / External session: stored, not started.
+    const auto store = menu.find("config->FGOutput = FGOutput::XeFG;");
+    const auto guard = menu.find("if (!xeLiveSwitch)");
+    const auto live = menu.find("state.activeFgOutput = FGOutput::XeFG;");
+    assert(store < guard && guard < live && live != std::string::npos);
+    assert(menu.find("state.activeFgOutput = FGOutput::XeFG;", live + 1) == std::string::npos);
+
+    const std::string loader = ReadFile("OptiScaler/framegen/xefg/XeMfgLoader.cpp");
+    assert(loader.find("|| State::Instance().externalFrameGeneration;") != std::string::npos);
+    assert(loader.find("|| State::Instance().ampereMfgInternalActive;") != std::string::npos);
+    std::printf("Test 10 PASS: menu wiring\n");
+}
+
 int main()
 {
     Test1Automatic();
@@ -202,6 +246,7 @@ int main()
     Test7Offer();
     Test8Sources();
     Test9Startup();
-    std::printf("All 9 tests PASS\n");
+    Test10Menu();
+    std::printf("All 10 tests PASS\n");
     return 0;
 }
