@@ -1,0 +1,180 @@
+﻿#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <string>
+
+#include "../OptiScaler/framegen/dlssg/AmpereInternalPolicy.h"
+
+// Internal mode of the RTX 20/30 DLSS MFG unlocker sets up the FG pipeline by itself.
+//
+// 1. FGInput auto / nofg / upscaler: the upscaler.
+// 2. A custom dlssg / fsrfg / fsrfg30 is used as saved.
+// 3. The same values saved by the XeMFG menu (FGOutput=xefg) are not a custom choice; nvngxfg can't be used.
+// 4. The legacy selection is hidden while Internal runs or is chosen, and back once the unlocker is off.
+// 5. External=true is cleared when the unlocker is switched off or set to Internal, and only then.
+// 6. A saved FGOutput=dlssg is reset only when RTX 20/30 is left without unlocker and without replacement.
+// 7. "Use upscaler input" is offered only for a custom input that generates nothing.
+// 8. The test's enums match OptiScaler/State.h, and the project lists the header.
+//
+// g++ -std=c++20 -Wall -Wextra tests/ampere_internal_auto_config_unit.cpp -o /tmp/ampere_internal_auto_config_unit
+
+using namespace AmpereInternalPolicy;
+
+enum class FGInput : uint32_t
+{
+    NoFG,
+    Upscaler,
+    DLSSG,
+    NvngxFG,
+    FSRFG,
+    FSRFG30,
+    XeFG,
+    ForceXeLL,
+};
+
+enum class FGOutput : uint32_t
+{
+    NoFG,
+    FSRFG,
+    DLSSG,
+    XeFG,
+};
+
+enum class FGNvngxReplacement : uint32_t
+{
+    None,
+    Nukems,
+    Arturs,
+    FFX,
+    Combo,
+};
+
+using In = std::optional<FGInput>;
+using Out = std::optional<FGOutput>;
+using Repl = std::optional<FGNvngxReplacement>;
+
+static constexpr bool Is(In input, Out output, FGInput expected, InputSource source)
+{
+    const auto resolved = ResolveInput(input, output);
+    return resolved.input == expected && resolved.source == source;
+}
+
+static std::string ReadFile(const char* path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+    {
+        std::fprintf(stderr, "cannot open %s\n", path);
+        std::exit(1);
+    }
+    std::stringstream ss;
+    ss << file.rdbuf();
+    return ss.str();
+}
+
+static void Test1Automatic()
+{
+    for (Out output : { Out {}, Out { FGOutput::NoFG }, Out { FGOutput::DLSSG }, Out { FGOutput::XeFG } })
+    {
+        assert(Is(std::nullopt, output, FGInput::Upscaler, InputSource::Automatic));
+        assert(Is(FGInput::NoFG, output, FGInput::Upscaler, InputSource::Automatic));
+        assert(Is(FGInput::Upscaler, output, FGInput::Upscaler, InputSource::Automatic));
+    }
+    assert(Is(FGInput::ForceXeLL, std::nullopt, FGInput::Upscaler, InputSource::Automatic));
+    std::printf("Test 1 PASS: auto / nofg / upscaler use the upscaler\n");
+}
+
+static void Test2Custom()
+{
+    for (FGInput input : { FGInput::DLSSG, FGInput::FSRFG, FGInput::FSRFG30 })
+        for (Out output : { Out {}, Out { FGOutput::NoFG }, Out { FGOutput::DLSSG }, Out { FGOutput::FSRFG } })
+            assert(Is(input, output, input, InputSource::Custom));
+    std::printf("Test 2 PASS: a custom input is used as saved\n");
+}
+
+static void Test3NotCustom()
+{
+    for (FGInput input : { FGInput::DLSSG, FGInput::FSRFG, FGInput::FSRFG30 })
+        assert(Is(input, FGOutput::XeFG, FGInput::Upscaler, InputSource::XeMfgLeftover));
+    assert(Is(FGInput::NvngxFG, std::nullopt, FGInput::Upscaler, InputSource::NvngxIgnored));
+    assert(Is(FGInput::NvngxFG, FGOutput::XeFG, FGInput::Upscaler, InputSource::NvngxIgnored));
+    std::printf("Test 3 PASS: XeMFG leftovers and nvngxfg fall back to the upscaler\n");
+}
+
+static void Test4Visibility()
+{
+    static_assert(HideLegacySelection(true, true, true));    // running
+    static_assert(HideLegacySelection(false, true, true));   // chosen, before the restart
+    static_assert(HideLegacySelection(true, true, false));   // running, External chosen next
+    static_assert(!HideLegacySelection(true, false, true));  // unlocker off: choose the next setup
+    static_assert(!HideLegacySelection(false, false, true)); // mode saved, unlocker off
+    static_assert(!HideLegacySelection(false, false, false));
+    static_assert(!HideLegacySelection(false, true, false)); // External: its own early return
+    std::printf("Test 4 PASS: legacy selection hidden only for Internal\n");
+}
+
+static void Test5External()
+{
+    static_assert(ClearsExternal(true, true, true));    // External -> Internal
+    static_assert(ClearsExternal(true, false, false));  // External -> off / XeMFG
+    static_assert(ClearsExternal(true, false, true));   // Internal -> off, stale value from an older INI
+    static_assert(!ClearsExternal(true, true, false));  // Internal -> External
+    static_assert(!ClearsExternal(false, true, true));  // unlocker just enabled: startup corrects it
+    static_assert(!ClearsExternal(false, false, true)); // no unlocker: the user's own External stays
+    static_assert(!ClearsExternal(false, false, false));
+    std::printf("Test 5 PASS: External is cleared only on leaving External mode or the unlocker\n");
+}
+
+static void Test6DlssgOutput()
+{
+    const Out dlssg = FGOutput::DLSSG;
+    assert(ClearsDlssgOutput(true, false, true, dlssg, Repl {}));
+    assert(ClearsDlssgOutput(true, false, true, dlssg, Repl { FGNvngxReplacement::None }));
+    assert(!ClearsDlssgOutput(true, false, true, dlssg, Repl { FGNvngxReplacement::Nukems }));
+    assert(!ClearsDlssgOutput(true, false, true, Out { FGOutput::XeFG }, Repl {}));
+    assert(!ClearsDlssgOutput(true, false, true, Out {}, Repl {}));
+    assert(!ClearsDlssgOutput(true, true, true, dlssg, Repl {}));
+    assert(!ClearsDlssgOutput(true, false, false, dlssg, Repl {}));
+    assert(!ClearsDlssgOutput(false, false, true, dlssg, Repl {}));
+    std::printf("Test 6 PASS: only a dead FGOutput=dlssg is reset\n");
+}
+
+static void Test7Offer()
+{
+    static_assert(OffersUpscalerInput(InputSource::Custom, 0));
+    static_assert(!OffersUpscalerInput(InputSource::Custom, 1));
+    static_assert(!OffersUpscalerInput(InputSource::Automatic, 0));
+    static_assert(!OffersUpscalerInput(InputSource::XeMfgLeftover, 0));
+    static_assert(!OffersUpscalerInput(InputSource::NvngxIgnored, 0));
+    std::printf("Test 7 PASS: the upscaler is offered only for an idle custom input\n");
+}
+
+static void Test8Sources()
+{
+    const std::string state = ReadFile("OptiScaler/State.h");
+    for (const char* name : { "enum class FGInput", "    Upscaler,", "    NvngxFG,", "    FSRFG30,", "    ForceXeLL,",
+                              "enum class FGOutput", "enum class FGNvngxReplacement" })
+        assert(state.find(name) != std::string::npos);
+
+    for (const char* project : { "OptiScaler/OptiScaler.vcxproj", "OptiScaler/OptiScaler.vcxproj.filters" })
+        assert(ReadFile(project).find("framegen\\dlssg\\AmpereInternalPolicy.h") != std::string::npos);
+    std::printf("Test 8 PASS: enum names and project entries\n");
+}
+
+int main()
+{
+    Test1Automatic();
+    Test2Custom();
+    Test3NotCustom();
+    Test4Visibility();
+    Test5External();
+    Test6DlssgOutput();
+    Test7Offer();
+    Test8Sources();
+    std::printf("All 8 tests PASS\n");
+    return 0;
+}

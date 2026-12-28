@@ -935,6 +935,9 @@
     <ClInclude Include="framegen\dlssg\AmpereMfgStatusText.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="framegen\dlssg\AmpereInternalPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="framegen\dlssg\AmpereMfgSdli043.h">
       <Filter>Header Files</Filter>
     </ClInclude>
