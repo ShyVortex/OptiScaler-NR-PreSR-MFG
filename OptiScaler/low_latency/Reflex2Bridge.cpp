@@ -410,8 +410,10 @@ void OnStreamlineConstants(const sl::Constants& values, uint32_t frameId)
     if (!g_loggedFirstCamera)
     {
         g_loggedFirstCamera = true;
-        LOG_INFO("Reflex2: first Streamline camera received (frame={}, fov={:.2f} rad, depthInverted={})", frameId,
-                 cam.fovYRad, cam.depthInverted);
+        LOG_INFO("Reflex2: first Streamline camera received (frame={}, fov={:.2f} rad, depthInverted={}, "
+                 "near={:.3f}, far={:.1f}, m10={:.4f}, m11={:.2f}, m14={:.4f})",
+                 frameId, cam.fovYRad, cam.depthInverted, cam.nearPlane, cam.farPlane, cam.viewToClip.m[10],
+                 cam.viewToClip.m[11], cam.viewToClip.m[14]);
     }
 
     engine().onStreamlineConstants(cam);
