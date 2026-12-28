@@ -749,6 +749,7 @@ namespace
 {
 std::atomic<sl::RenderAPI> g_externalRenderApi { sl::RenderAPI::eCount };
 void attachExternalReflex2ObserveHooks();
+bool isExternalReflex2HooksAttached();
 } // namespace
 
 // External FG: only Streamline's log is redirected. Plugin paths, features to load, engine and flags stay exactly as
@@ -777,8 +778,7 @@ sl::Result StreamlineHooks::hkslInit_logOnly(const sl::Preferences& pref, uint64
         {
             attachExternalReflex2ObserveHooks();
         }
-        std::scoped_lock lock(g_reflex2ExternalHooksMutex);
-        Reflex2Bridge::SetStreamlineContext(renderApi == sl::RenderAPI::eD3D12, g_reflex2ExternalHooksAttached);
+        Reflex2Bridge::SetStreamlineContext(renderApi == sl::RenderAPI::eD3D12, isExternalReflex2HooksAttached());
     }
     return result;
 }
@@ -2319,6 +2319,12 @@ using PFnSlGetFeatureFunction = decltype(&slGetFeatureFunction);
 std::mutex g_reflex2ExternalHooksMutex;
 HMODULE g_logOnlyInterposerModule = nullptr;
 bool g_reflex2ExternalHooksAttached = false;
+
+bool isExternalReflex2HooksAttached()
+{
+    std::scoped_lock lock(g_reflex2ExternalHooksMutex);
+    return g_reflex2ExternalHooksAttached;
+}
 
 PFnSlSetTag o_slSetTag_reflex2Only = nullptr;
 PFnSlSetTagForFrame o_slSetTagForFrame_reflex2Only = nullptr;

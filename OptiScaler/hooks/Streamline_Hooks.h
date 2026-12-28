@@ -178,6 +178,9 @@ class StreamlineHooks
     static bool isPclHooked();
     static bool isReflexHooked();
 
+    static sl::Result hkslReflexSetMarker(sl::PCLMarker marker, const sl::FrameToken& frame);
+    static sl::Result hkslPCLSetMarker(sl::PCLMarker marker, const sl::FrameToken& frame);
+
   private:
     inline static sl::RenderAPI renderApi = sl::RenderAPI::eCount;
     inline static std::mutex setConstantsMutex {};
@@ -301,7 +304,6 @@ class StreamlineHooks
                                         const char** pluginJSON);
     static sl::Result hkslReflexSetOptions(const sl::ReflexOptions& options);
     static sl::Result hkslReflexSleep(const sl::FrameToken& frame);
-    static sl::Result hkslReflexSetMarker(sl::PCLMarker marker, const sl::FrameToken& frame);
     static bool hkreflex_slSetConstants_sl1(const void* data, uint32_t frameIndex, uint32_t id);
     static void* hkreflex_slGetPluginFunction(const char* functionName);
 
@@ -312,7 +314,6 @@ class StreamlineHooks
 
     static bool hkpcl_slOnPluginLoad(sl::param::IParameters* params, const char* loaderJSON, const char** pluginJSON);
     static void* hkpcl_slGetPluginFunction(const char* functionName);
-    static sl::Result hkslPCLSetMarker(sl::PCLMarker marker, const sl::FrameToken& frame);
 
     // Common
     inline static PFN_slGetPluginFunction o_common_slGetPluginFunction = nullptr;
