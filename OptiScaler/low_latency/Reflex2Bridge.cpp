@@ -51,7 +51,7 @@ std::atomic<int> g_frameWarpEnabledState { -1 }; // -1 = unchecked, 0 = off, 1 =
 std::atomic<bool> g_hostFgActive { false };
 std::atomic<bool> g_slV2D3D12Seen { false };
 std::atomic<bool> g_slHooksAttached { false };
-bool g_initAttempted = false;
+std::atomic<bool> g_initAttempted { false };
 
 bool isFrameWarpEnabledFast()
 {
@@ -347,8 +347,8 @@ void RefreshRuntimeAvailability()
     if (found)
     {
         std::scoped_lock lock(g_bridgeMutex);
-        if (g_initAttempted && !engine().isInitialized())
-            g_initAttempted = false;
+        if (g_initAttempted.load(std::memory_order_acquire) && !engine().isInitialized())
+            g_initAttempted.store(false, std::memory_order_release);
     }
 }
 
@@ -615,7 +615,7 @@ void OnBeforePresent(IDXGISwapChain* pSwapChain, ID3D12CommandQueue* cq, uint32_
     std::unique_lock lock(g_bridgeMutex);
     if (g_ngxShuttingDown.load(std::memory_order_acquire))
         return;
-    if (!g_initAttempted)
+    if (!g_initAttempted.load(std::memory_order_acquire))
     {
         if (!NVNGXProxy::IsDx12Inited())
         {
@@ -629,7 +629,7 @@ void OnBeforePresent(IDXGISwapChain* pSwapChain, ID3D12CommandQueue* cq, uint32_
         }
 
         g_waitingForNgx.store(false, std::memory_order_release);
-        g_initAttempted = true;
+        g_initAttempted.store(true, std::memory_order_release);
         ID3D12Device* device = nullptr;
         if (SUCCEEDED(cq->GetDevice(IID_PPV_ARGS(&device))) && device)
         {
@@ -732,7 +732,7 @@ void RetryInit()
     std::scoped_lock lock(g_bridgeMutex);
     g_engineInitialized.store(false, std::memory_order_release);
     engine().shutdown();
-    g_initAttempted = false;
+    g_initAttempted.store(false, std::memory_order_release);
     g_waitingForNgx.store(false, std::memory_order_release);
     g_loggedWaitingForNgx = false;
     g_loggedFirstWarp = false;
@@ -762,8 +762,9 @@ void RenderMenu(Config* config, float menuResScale)
         const bool waitingForNgx = g_waitingForNgx.load(std::memory_order_acquire);
         const bool slV2D3D12Seen = g_slV2D3D12Seen.load(std::memory_order_acquire);
         const bool slHooksAttached = g_slHooksAttached.load(std::memory_order_acquire);
-        const auto st =
-            g_engineInitialized.load(std::memory_order_acquire) ? engine().status() : reflex2::WarpStatus {};
+        const bool engineInit = g_engineInitialized.load(std::memory_order_acquire);
+        const bool initAttempted = g_initAttempted.load(std::memory_order_acquire);
+        const auto st = (engineInit || initAttempted) ? engine().status() : reflex2::WarpStatus {};
         const auto drawAmber = [&](const char* fmt, ...)
         {
             const auto textColor = ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -826,6 +827,10 @@ void RenderMenu(Config* config, float menuResScale)
         else if (waitingForNgx)
         {
             drawAmber("Waiting for NGX D3D12 session...");
+        }
+        else if (!engineInit && !initAttempted)
+        {
+            drawAmber("Waiting for Present...");
         }
         else if (!st.ngxReady)
         {
@@ -1051,7 +1056,7 @@ void Shutdown()
         g_ngxCreateFeature = nullptr;
         g_ngxEvaluateFeature = nullptr;
         g_ngxReleaseFeature = nullptr;
-        g_initAttempted = false;
+        g_initAttempted.store(false, std::memory_order_release);
         g_waitingForNgx.store(false, std::memory_order_release);
         g_loggedWaitingForNgx = false;
         g_loggedFirstWarp = false;
