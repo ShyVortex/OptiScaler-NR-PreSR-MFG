@@ -2,7 +2,8 @@
 
 - **Found while testing**: [fork #73](https://github.com/ShyVortex/OptiScaler-NR-PreSR-MFG/issues/73)
   ([flicker document](NR-FINISHED-PICTURE-FLICKER.md), section 8)
-- **Status**: implemented (`b952f26b`, `6006d5c4`, `02625611`), test build v0.10.18-pre3, **not yet confirmed in game**
+- **Status**: implemented (`b952f26b`, `6006d5c4`, `02625611`), **confirmed in game** by the maintainer on 2026-12-28
+  (v0.10.18-pre3, SDR)
 
 ## 1. Overview & Environment
 
@@ -77,5 +78,15 @@ With `RunBeforeSR=false` the model runs at the screen's size, so a lower in-game
 
 - `tests/nr_finished_size_unit.cpp`: 22/22 pass. All 44 portable `nr_*_unit` tests pass.
 - `tests/nr_cpu_submission_audit/StateSubmissionTests.cpp`: fixture updated, **not run** (it needs MSVC).
-- In game: pending. Image quality (ghosting, alignment of the edit) can only be judged there. The log line
-  `DLSS-NR finished picture: N frames, 2560x1440 from 1920x1080` shows that a stretched picture was edited.
+- In game: The Last of Us Part II, Windows, 1440p screen, SDR, v0.10.18-pre3 (`43cfe455`), 2026-12-28. The maintainer
+  reported that all four checks work. From the log:
+
+| Check | Log |
+|---|---|
+| 1440p, `RunBeforeSR=false` | `2560x1440 from 2560x1440`, 1200 frames, about 21 FPS |
+| 1080p, `RunBeforeSR=false` | `2560x1440 from 1920x1080`, NR on every present, about 23 FPS, model about 35 ms |
+| 1080p, `RunBeforeSR=true` | `2560x1440 from 1920x1080`, NR on every present, about 40 FPS, model about 10 ms |
+| 1920x1440 (another shape) | Skipped: "the upscaler outputs 1920x1440 but the finished picture is 2560x1440" |
+
+  All three `ResizeBuffers` calls returned 0, and no "refusing" or "Waiting for producer" line appeared.
+- Not tested in game: an HDR screen while scaled, frame generation, and native Vulkan.

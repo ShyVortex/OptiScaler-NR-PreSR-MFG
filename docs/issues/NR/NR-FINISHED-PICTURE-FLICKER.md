@@ -85,5 +85,5 @@ In the same run NR stopped when the game was set to 1080p on a 1440p screen. Thi
 - `ApplyFinishedColor` uses a captured frame only when the DLSS output and the presented picture have the same size. The
   check is from the original feature (`bc02e0d7`), so the skipped frames are not caused by either fix.
 - The menu then says "Waiting for the upscaler to run.", which is wrong: the upscaler runs.
-- Follow-up: [NR-FINISHED-PICTURE-LOWER-RESOLUTION.md](NR-FINISHED-PICTURE-LOWER-RESOLUTION.md).
+- Fixed in v0.10.18-pre3 and confirmed in game: [NR-FINISHED-PICTURE-LOWER-RESOLUTION.md](NR-FINISHED-PICTURE-LOWER-RESOLUTION.md).
 - Workaround up to v0.10.18-pre2: turn off "Apply NR to the finished picture" at that resolution.
