@@ -19,6 +19,7 @@
 // 6. A saved FGOutput=dlssg is reset only when RTX 20/30 is left without unlocker and without replacement.
 // 7. "Use upscaler input" is offered only for a custom input that generates nothing.
 // 8. The test's enums match OptiScaler/State.h, and the project lists the header.
+// 9. dllmain.cpp sets the pipeline from the policy, volatile only, and before the active* mirrors and the quirks.
 //
 // g++ -std=c++20 -Wall -Wextra tests/ampere_internal_auto_config_unit.cpp -o /tmp/ampere_internal_auto_config_unit
 
@@ -165,6 +166,31 @@ static void Test8Sources()
     std::printf("Test 8 PASS: enum names and project entries\n");
 }
 
+static void Test9Startup()
+{
+    const std::string dllmain = ReadFile("OptiScaler/dllmain.cpp");
+    const auto begin = dllmain.find("if (ampereMfgInternalRequested && !State::Instance().externalFrameGeneration)");
+    const auto end = dllmain.find("if (State::Instance().externalFrameGeneration)", begin);
+    assert(begin != std::string::npos && end != std::string::npos);
+    const std::string block = dllmain.substr(begin, end - begin);
+
+    for (const char* line :
+         { "cfg->FGInput.value_for_config(), cfg->FGOutput.value_for_config()",
+           "cfg->FGEnabled.set_volatile_value(true)", "cfg->FGInput.set_volatile_value(resolved.input)",
+           "cfg->FGOutput.set_volatile_value(FGOutput::DLSSG)",
+           "cfg->FGNvngxReplacement.set_volatile_value(FGNvngxReplacement::None)",
+           "ampereMfgInternalInput = resolved.source", "ampereMfgInternalActive = true" })
+        assert(block.find(line) != std::string::npos);
+    // A plain assignment would end up in the user's INI.
+    for (const char* saved : { "cfg->FGEnabled =", "cfg->FGInput =", "cfg->FGOutput =", "cfg->FGNvngxReplacement =" })
+        assert(block.find(saved) == std::string::npos);
+
+    assert(dllmain.find("internal mode requires") == std::string::npos);
+    assert(begin < dllmain.find("State::Instance().activeFgInput = Config::Instance()->FGInput.value_or_default()"));
+    assert(begin < dllmain.find("CheckQuirks(possibleNvidia)"));
+    std::printf("Test 9 PASS: startup sets the pipeline for the session only\n");
+}
+
 int main()
 {
     Test1Automatic();
@@ -175,6 +201,7 @@ int main()
     Test6DlssgOutput();
     Test7Offer();
     Test8Sources();
-    std::printf("All 8 tests PASS\n");
+    Test9Startup();
+    std::printf("All 9 tests PASS\n");
     return 0;
 }
