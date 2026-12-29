@@ -230,6 +230,7 @@ $licMap = @{
     'external/directx_agility_sdk/LICENSE.txt' = 'Licenses/DirectX_LICENSE.txt'
     'Licenses/RenoDX_ATTRIBUTION.txt' = 'Licenses/RenoDX_ATTRIBUTION.txt'
     'Licenses/dlssg-open_LICENSE.md' = 'Licenses/dlssg-open_LICENSE.md'
+    'external/optiscaler-reflex2/LICENSE' = 'Licenses/optiscaler-reflex2_LICENSE.txt'
 }
 foreach ($entry in $licMap.GetEnumerator()) {
     $srcPath = Join-Path $root $entry.Key

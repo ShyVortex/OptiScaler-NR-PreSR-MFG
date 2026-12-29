@@ -600,6 +600,9 @@ int NormalizeRawKeyboardVirtualKey(const RAWKEYBOARD& keyboard);
 // Returns true when this packet must still reach the game because it contains an input release
 // the game is owed. The GetRawInputData hook sanitizes the packet before the game receives it.
 bool HandleRawInputLocked(HRAWINPUT rawInputHandle);
+bool IsReflex2SyntheticRawInput(HRAWINPUT handle);
+void MarkReflex2SyntheticConsumed(HRAWINPUT handle);
+void UpdateReflex2FallbackHwnd(HWND hwnd);
 
 // Win32 hook tracking
 bool IsTrackedWindowsHookType(int hookType);

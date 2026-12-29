@@ -756,8 +756,14 @@ LRESULT CALLBACK OptiInputWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
     {
         // Foreground raw-input messages require DefWindowProc cleanup even when
         // the application intentionally consumes the WM_INPUT.
-        if (msg == WM_INPUT && GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT)
-            DefWindowProcW(hwnd, msg, wParam, lParam);
+        if (msg == WM_INPUT)
+        {
+            const HRAWINPUT rawHandle = reinterpret_cast<HRAWINPUT>(lParam);
+            if (IsReflex2SyntheticRawInput(rawHandle))
+                MarkReflex2SyntheticConsumed(rawHandle);
+            else if (GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT)
+                DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
 
         return 0;
     }
@@ -819,8 +825,14 @@ bool ProcessRemovedMessage(MSG* msg)
     // Foreground raw-input messages require DefWindowProc cleanup. Since this
     // queue message is being consumed before DispatchMessage, perform that
     // cleanup here while the original WM_INPUT parameters are still intact.
-    if (msg->message == WM_INPUT && GET_RAWINPUT_CODE_WPARAM(msg->wParam) == RIM_INPUT)
-        DefWindowProcW(msg->hwnd, msg->message, msg->wParam, msg->lParam);
+    if (msg->message == WM_INPUT)
+    {
+        const HRAWINPUT rawHandle = reinterpret_cast<HRAWINPUT>(msg->lParam);
+        if (IsReflex2SyntheticRawInput(rawHandle))
+            MarkReflex2SyntheticConsumed(rawHandle);
+        else if (GET_RAWINPUT_CODE_WPARAM(msg->wParam) == RIM_INPUT)
+            DefWindowProcW(msg->hwnd, msg->message, msg->wParam, msg->lParam);
+    }
 
     // Important:
     // Let TranslateMessage generate WM_CHAR for ImGui text input before

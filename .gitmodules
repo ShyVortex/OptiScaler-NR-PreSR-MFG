@@ -28,3 +28,6 @@
 [submodule "external/RTX40MFG-Unlock"]
 	path = external/RTX40MFG-Unlock
 	url = https://github.com/dashdogy/RTX40MFG-Unlock.git
+[submodule "external/optiscaler-reflex2"]
+	path = external/optiscaler-reflex2
+	url = https://github.com/o-qn/optiscaler-reflex2.git
