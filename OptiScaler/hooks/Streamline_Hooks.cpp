@@ -3,6 +3,7 @@
 #include "Streamline_Hooks.h"
 #include "StreamlineLogPrefs.h"
 #include "StreamlineOtaPrefs.h"
+#include "GameDlssgPluginPolicy.h"
 #if defined(OPTISCALER_RTX40_MFG)
 #include <framegen/dlssg/MfgUnlock.h>
 #endif
@@ -132,6 +133,9 @@ void StreamlineHooks::streamlineLogCallback(sl::LogType type, const char* msg)
     if (o_logCallback != nullptr)
         o_logCallback(type, msg);
 }
+
+// Set once hkslInit has taken DLSS-G away from the game's Streamline
+static std::atomic<bool> g_gameDlssgRemoved { false };
 
 sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVersion)
 {
@@ -271,13 +275,15 @@ sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVe
         }
     }
 
-    if (State::Instance().activeFgInput == FGInput::DLSSG || State::Instance().activeFgOutput == FGOutput::DLSSG)
+    if (GameDlssgPluginPolicy::RemovedFromGame(State::Instance().activeFgInput == FGInput::DLSSG,
+                                               State::Instance().activeFgOutput == FGOutput::DLSSG))
     {
         std::vector<sl::Feature> localFeaturesToLoad(pref.featuresToLoad, pref.featuresToLoad + pref.numFeaturesToLoad);
         std::erase(localFeaturesToLoad, sl::kFeatureDLSS_G);
 
         localPref.featuresToLoad = localFeaturesToLoad.data();
         localPref.numFeaturesToLoad = localFeaturesToLoad.size();
+        g_gameDlssgRemoved.store(true, std::memory_order_release);
 
         // return so that localFeaturesToLoad is valid
         return o_slInit(localPref, sdkVersion);
@@ -325,6 +331,22 @@ sl::Result StreamlineHooks::hkslGetFeatureVersion(sl::Feature feature, sl::Featu
     }
 
     return o_slGetFeatureVersion(feature, version);
+}
+
+// A stored sl.dlss_g function may be called only while the game's Streamline kept the plugin (GameDlssgPluginPolicy.h)
+static bool MayCallGameDlssg(bool hasFunction)
+{
+    const auto& state = State::Instance();
+    return GameDlssgPluginPolicy::MayCallPlugin(hasFunction, g_gameDlssgRemoved.load(std::memory_order_acquire),
+                                                state.activeFgInput == FGInput::DLSSG,
+                                                state.activeFgOutput == FGOutput::DLSSG);
+}
+
+static bool GameDlssgHasNoSay()
+{
+    const auto& state = State::Instance();
+    return GameDlssgPluginPolicy::GameHasNoSay(state.activeFgInput == FGInput::DLSSG,
+                                               state.activeFgOutput == FGOutput::DLSSG);
 }
 
 static sl::Result dummy_slDLSSGGetState(const sl::ViewportHandle& viewport, sl::DLSSGState& state,
@@ -1188,11 +1210,22 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
 #if defined(OPTISCALER_RTX40_MFG)
     MfgUnlock::TryApply();
 #endif
+    // OptiScaler runs its own DLSS-G and the game's plugin is gone: accept the call and change nothing. Going on would
+    // also reset the Reflex frame count that OptiScaler's own DLSS-G output sets.
+    if (GameDlssgHasNoSay())
+    {
+        static std::atomic<bool> logged { false };
+        if (!logged.exchange(true))
+            LOG_INFO("Game's DLSS-G options are ignored: OptiScaler runs its own DLSS-G output");
+
+        return sl::Result::eOk;
+    }
+
     // Unknown versions may have a larger tail than our headers. Preserve the
     // caller's storage and extensions instead of forwarding a sliced temporary.
     if (options.structVersion < 1 || options.structVersion > 5)
     {
-        if (o_slDLSSGSetOptions == nullptr)
+        if (!MayCallGameDlssg(o_slDLSSGSetOptions != nullptr))
             return sl::Result::eErrorInvalidParameter;
 #if defined(OPTISCALER_RTX40_MFG)
         if (MfgUnlock::LastFailure() != MfgUnlock::Failure::None)
@@ -1264,7 +1297,7 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
                     newOptions.mode = sl::DLSSGMode::eOn;
             }
         }
-        const auto result = (state.activeFgInput == FGInput::DLSSG || o_slDLSSGSetOptions == nullptr)
+        const auto result = !MayCallGameDlssg(o_slDLSSGSetOptions != nullptr)
                                 ? sl::Result::eOk
                                 : NoteDlssgOptionsResult(o_slDLSSGSetOptions(viewport, newOptions));
         if (result == sl::Result::eOk)
@@ -1352,13 +1385,6 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
         }
         return result;
     };
-
-    // Disable game's DLSSG when we are trying to create our own instance of DLSSG
-    if (state.activeFgInput != FGInput::DLSSG && state.activeFgOutput == FGOutput::DLSSG)
-    {
-        newOptions.mode = sl::DLSSGMode::eOff;
-        return submitOptions();
-    }
 
     // Make DLSSG auto always mean On
     if (newOptions.mode == sl::DLSSGMode::eAuto)
@@ -1451,7 +1477,8 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
 
     // When OptiScaler is routing DLSSG input (e.g. to XeFG), or when native Streamline DLSSG is absent,
     // synthesize valid state directly instead of failing through unloaded/disabled native DLSSG context.
-    if (State::Instance().activeFgInput == FGInput::DLSSG || o_slDLSSGGetState == nullptr)
+    // A non-null pointer is not enough: Streamline drops the plugin after OptiScaler stored it.
+    if (!MayCallGameDlssg(o_slDLSSGGetState != nullptr))
     {
         state.status = sl::DLSSGStatus::eOk;
         state.estimatedVRAMUsageInBytes = static_cast<uint64_t>(300 * 1024) * 1024;
@@ -1481,8 +1508,13 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
             state.bIsDynamicMFGSupported = dynamicSupported ? sl::Boolean::eTrue : sl::Boolean::eFalse;
         }
 
-        State::Instance().dlssgGameDMFGSupported = dynamicSupported;
-        State::Instance().dlssgMfgMax = maximum <= static_cast<unsigned int>(INT_MAX) ? static_cast<int>(maximum) : 0;
+        // The menu shows these as the game's own DLSS-G limits; OptiScaler's own output does not use them.
+        if (!GameDlssgHasNoSay())
+        {
+            State::Instance().dlssgGameDMFGSupported = dynamicSupported;
+            State::Instance().dlssgMfgMax =
+                maximum <= static_cast<unsigned int>(INT_MAX) ? static_cast<int>(maximum) : 0;
+        }
 
         return sl::Result::eOk;
     }

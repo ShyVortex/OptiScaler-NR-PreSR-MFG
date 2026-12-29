@@ -3,10 +3,11 @@
 ## 1. Overview & Environment
 
 - **Requested by:** the maintainer, 2026-12-28.
-- **Build:** 0.10.19-pre1, branch `feat/ampere-internal-auto-config`.
+- **Builds:** 0.10.19-pre1 and 0.10.19-pre2, branch `feat/ampere-internal-auto-config`.
 - **Development system** (checked with `/etc/os-release`, `uname -r`, `nvidia-smi`): SteamOS (Rolling) with `ID=cachyos`,
   kernel `7.4.0-5-cachyos-eac`, NVIDIA GeForce RTX 3080 Ti Laptop GPU, driver `620.85.02`.
-- **Status:** unit tests pass. **Not yet tested in a game.**
+- **Status:** 0.10.19-pre1 crashed at launch in The Last of Us Part II on Windows (section 7). Fixed in 0.10.19-pre2, unit
+  tests pass, **not yet confirmed in a game.**
 
 ## 2. Reported Issue
 
@@ -63,3 +64,33 @@ The rules are in `OptiScaler/framegen/dlssg/AmpereInternalPolicy.h`.
   four queue sites, because the duplicated XeMFG menu setup is one function.
 - In game (pending, Windows): Internal from a clean INI; Internal to External, to XeMFG and to off, with the INI checked after
   each; a custom `FGInput`; XeMFG on its own as a regression check.
+
+## 7. Launch Crash in The Last of Us Part II (0.10.19-pre1)
+
+**Reported:** the maintainer, 2026-12-29, Windows, RTX 3080 Ti Laptop GPU, driver 621.47. After choosing Internal in the menu
+and restarting, the game crashed at launch, 3 of 3 times.
+
+**Validity:** an OptiScaler defect. It is older than this feature: any setup with `FGOutput=dlssg` and an input other than
+`dlssg` has it. Internal mode's automatic setup made that combination the default one. The mod, the INI and the NGX error
+`0xbad0000b` play no part: OptiScaler's own Streamline session had started and reported up to 5 generated frames.
+
+**Cause:**
+
+1. With `FGOutput=dlssg`, `hkslInit` removes DLSS-G from the features the game's Streamline loads.
+2. Streamline still loads `sl.dlss_g.dll`, asks it for `slOnPluginLoad` and `slIsSupported`, logs `Ignoring plugin
+   'sl.dlss_g'` and calls `FreeLibrary` (seen in the disassembly of `sl.interposer.dll`).
+3. On the second query, `hkdlssg_slGetPluginFunction` stored the plugin's `slDLSSGGetState` and `slDLSSGSetOptions`.
+4. The game calls `slDLSSGGetState` right after `slSetD3DDevice` (seen in the disassembly of `tlou-ii.exe`).
+   `hkslDLSSGGetState` answered by itself only for `FGInput=dlssg` or a null pointer, so it called into the dropped plugin.
+
+All three logs end at that point. There was no crash dump, so the faulting address itself was not seen.
+
+**Solution** (`OptiScaler/hooks/GameDlssgPluginPolicy.h`):
+
+- `hkslInit` latches that it removed the feature. The stored plugin functions are then never called, whatever the FG input is
+  and whatever the menu changes later. OptiScaler answers `slDLSSGGetState` itself.
+- With OptiScaler's own DLSS-G output and another input, `slDLSSGSetOptions` returns OK and changes nothing. It used to reset
+  the Reflex frame count and mode that OptiScaler's own output sets.
+- XeMFG (`FGInput=dlssg`) and External mode behave as before.
+
+**Test:** `tests/streamline_game_dlssg_removed_unit.cpp` (9 tests).
