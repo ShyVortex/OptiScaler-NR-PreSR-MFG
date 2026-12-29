@@ -6,8 +6,9 @@
 - **Builds:** 0.10.19-pre1 and 0.10.19-pre2, branch `feat/ampere-internal-auto-config`.
 - **Development system** (checked with `/etc/os-release`, `uname -r`, `nvidia-smi`): SteamOS (Rolling) with `ID=cachyos`,
   kernel `7.4.0-5-cachyos-eac`, NVIDIA GeForce RTX 3080 Ti Laptop GPU, driver `620.85.02`.
-- **Status:** 0.10.19-pre1 crashed at launch in The Last of Us Part II on Windows (section 7). Fixed in 0.10.19-pre2, unit
-  tests pass, **not yet confirmed in a game.**
+- **Status:** 0.10.19-pre2 confirmed by the maintainer in The Last of Us Part II on Windows: Internal mode generates frames
+  with the `upscaler` and `fsrfg` inputs, and the 0.10.19-pre1 launch crash (section 7) is gone. That test found further
+  problems. Section 8 is fixed in code, **not yet confirmed in a game.**
 
 ## 2. Reported Issue
 
@@ -94,3 +95,36 @@ All three logs end at that point. There was no crash dump, so the faulting addre
 - XeMFG (`FGInput=dlssg`) and External mode behave as before.
 
 **Test:** `tests/streamline_game_dlssg_removed_unit.cpp` (9 tests).
+
+## 8. The Game's DLSS-G Beside XeMFG `Source=OptiScaler`
+
+**Reported** (maintainer, 2026-12-29, The Last of Us Part II, Windows, 0.10.19-pre2):
+
+- XeMFG with `Source=OptiScaler` generated nothing and showed present status -14.
+- DLSS FG stayed selectable in the game with nothing behind it, and the game crashed when it was selected.
+
+**Validity:** an OptiScaler defect, older than this feature. Section 7 covered only DLSS-G as OptiScaler's FG input or output.
+With `Source=OptiScaler` (`FGInput=upscaler`, `FGOutput=xefg`) the game's `sl.dlss_g` stayed loaded beside XeFG.
+
+**Cause:**
+
+1. **-14:** the game sends `slDLSSGSetOptions(eOff)` every frame. The first one called `SetInterpolatedFrameCount(0)`, which
+   puts XeFG into passthrough. `XeFG_Dx12::EvaluateState` then switched XeFG on again, but in passthrough no resources are
+   tagged, so XeFG answered `ERROR_INCORRECT_INPUT_RESOURCES` (80 warnings, 9529 passthrough presents in the log).
+2. **Crash:** the game started with its DLSS FG on (it asked for 4 back buffers with flags `0x842`). The game's DLSS-G and
+   XeFG then both took part in creating one swapchain. The log ends inside that call. There was no crash dump.
+3. **Selectable:** with XeMFG or an unlocker on, `slIsFeatureSupported` and `slIsFeatureLoaded` always answered yes for DLSS-G.
+
+**Solution** (`GameDlssgPluginPolicy::OwnsOutput`, used by the rules of section 7):
+
+- XeMFG counts as the owner of the generated frames, as OptiScaler's own DLSS-G output does. With `Source=OptiScaler`,
+  `hkslInit` removes DLSS-G from the game's Streamline and `slDLSSGSetOptions` changes nothing.
+- Where the game's DLSS-G has no say (this case, and Internal mode with an input other than `dlssg`), the game is told that
+  DLSS-G is not supported and not loaded, and is offered no multi-frame count.
+- XeMFG switched on in the menu during a session takes over only after a restart if the game's plugin is still loaded.
+- Unchanged: XeMFG `Source=Game`, External mode, `FGInput=nvngxfg`, XeFG without XeMFG, Vulkan games, Streamline 1.
+
+**Open:** whether the game greys DLSS FG out needs the in-game check. No log covers a session without any FG solution: these
+hooks are not installed there, and the game gets Streamline's own answer.
+
+**Test:** `tests/streamline_game_dlssg_removed_unit.cpp` (tests 10 to 16).

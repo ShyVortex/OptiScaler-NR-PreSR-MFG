@@ -5,6 +5,9 @@
 // another input the stored slDLSSGGetState was called: The Last of Us Part II crashed at every launch with the RTX
 // 20/30 unlocker in Internal mode (docs/issues/FG/FG-AMPERE-INTERNAL-AUTO-CONFIG.md section 7).
 //
+// XeMFG with Source=OptiScaler left the game's DLSS-G in place: its "off" calls put XeFG into passthrough (-14), and
+// DLSS FG switched on in the game crashed (section 8).
+//
 // Build and run from the repository root:
 //   g++ -std=c++20 -Wall -Wextra -IOptiScaler -o /tmp/streamline_game_dlssg_removed_unit \
 //     tests/streamline_game_dlssg_removed_unit.cpp && /tmp/streamline_game_dlssg_removed_unit
@@ -94,8 +97,37 @@ int main()
     const auto getState = Between(sl, "sl::ResultStreamlineHooks::hkslDLSSGGetState(", "boolStreamlineHooks::");
     const auto guard = getState.find("if(!MayCallGameDlssg(o_slDLSSGGetState!=nullptr))");
     Check(guard != std::string::npos && guard < getState.find("o_slDLSSGGetState(viewport") &&
-              Has(getState, "if(!GameDlssgHasNoSay()){State::Instance().dlssgGameDMFGSupported"),
+              Has(getState, "if(!gameHasNoSay){State::Instance().dlssgGameDMFGSupported"),
           "Test 9: GetState answers itself first, and keeps its answer out of the menu's limits");
+
+    // XeMFG Source=OptiScaler: FGInput=upscaler, FGOutput=xefg.
+    const bool xeOwns = OwnsOutput(false, true, true, true);
+    Check(xeOwns && RemovedFromGame(false, xeOwns) && GameHasNoSay(false, xeOwns) &&
+              !MayCallPlugin(true, true, false, xeOwns),
+          "Test 10: XeMFG Source=OptiScaler removes the game's DLSS-G and ignores its options");
+    Check(RemovedFromGame(true, xeOwns) && !GameHasNoSay(true, xeOwns),
+          "Test 11: XeMFG Source=Game still follows the game's options");
+    Check(!OwnsOutput(false, true, false, true) && !OwnsOutput(false, false, true, true),
+          "Test 12: plain XeFG output and an idle XeMFG switch change nothing");
+
+    // Not latched: Vulkan at slInit, or XeMFG switched on in the menu while the game's plugin runs.
+    const bool xeLate = OwnsOutput(false, true, true, false);
+    Check(!xeLate && !RemovedFromGame(false, xeLate) && !GameHasNoSay(false, xeLate) &&
+              MayCallPlugin(true, false, false, xeLate) && OwnsOutput(true, false, false, false),
+          "Test 13: XeMFG never cuts off a plugin that was kept; DLSS-G output does not need the latch");
+    Check(Has(init, "OwnsFgOutput(renderApi!=sl::RenderAPI::eVulkan)") &&
+              init.find("renderApi=localPref.renderAPI") < init.find("OwnsFgOutput("),
+          "Test 14: hkslInit reads the render API first and leaves Vulkan games alone");
+
+    const auto supported =
+        Between(sl, "sl::ResultStreamlineHooks::hkslIsFeatureSupported(", "sl::ResultStreamlineHooks::");
+    const auto loaded = Between(sl, "sl::ResultStreamlineHooks::hkslIsFeatureLoaded(", "sl::ResultStreamlineHooks::");
+    const auto refuse = supported.find("returnsl::Result::eErrorFeatureNotSupported;");
+    Check(refuse != std::string::npos && supported.find("if(GameDlssgHasNoSay())") < refuse &&
+              refuse < supported.find("returnsl::Result::eOk;") && Has(loaded, "loaded=!GameDlssgHasNoSay();"),
+          "Test 15: the game is told DLSS-G is not supported only when it has no say");
+    Check(Has(getState, "maximum=!gameHasNoSay&&") && Has(getState, "dynamicSupported=!gameHasNoSay&&"),
+          "Test 16: without a say the game is offered neither MFG nor dynamic MFG");
 
     std::printf("%s\n", g_failures == 0 ? "All tests passed" : "FAILED");
     return g_failures == 0 ? 0 : 1;
