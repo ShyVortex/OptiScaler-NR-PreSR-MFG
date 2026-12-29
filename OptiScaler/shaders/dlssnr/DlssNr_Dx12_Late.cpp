@@ -14,10 +14,19 @@ auto DlssNr_Dx12::State::LateContext::Say(const char* message) -> void
 auto DlssNr_Dx12::State::LateContext::Finished(Slot& slot) -> bool
 {
     // A completed producer can still replay its writes into these textures.
-    // Composition and reuse require reset/destruction and every execution's fence.
+    // Reuse requires reset/destruction and every execution's fence.
     return !slot.pendingSubmissions && slot.producerLifetime.Idle() &&
            (!slot.fence ||
             (slot.fence->GetCompletedValue() != UINT64_MAX && slot.fence->GetCompletedValue() >= slot.done));
+}
+
+auto DlssNr_Dx12::State::LateContext::ComposeReady(Slot& slot, ID3D12CommandQueue* queue) -> bool
+{
+    const bool compositionDone =
+        slot.fence && DlssNr::ResizeWait::For(slot.ready, slot.done, slot.fence->GetCompletedValue()) ==
+                          DlssNr::ResizeWait::Action::None;
+    return DlssNr::ComposeInputReady(
+        Finished(slot), !slot.pendingSubmissions && slot.producerLifetime.OnlySubmittedTo(queue), compositionDone);
 }
 
 auto DlssNr_Dx12::State::LateContext::Cancel() -> void

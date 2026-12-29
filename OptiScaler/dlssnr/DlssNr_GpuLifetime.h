@@ -42,6 +42,9 @@ class GpuLifetime
     void Collect();
     // All captured executions completed; recordings may still be replayable.
     bool GpuComplete();
+    // Every tracked recording was submitted, only to this queue, with nothing pending or failed.
+    // Work submitted to the same queue afterwards is ordered behind it, even while the list stays open.
+    bool OnlySubmittedTo(ID3D12CommandQueue* queue);
     bool Idle();
     // Retired owners only: completed submissions can no longer be replayed by this owner.
     // Unsubmitted recordings and failed/removed-device fences remain unresolved.

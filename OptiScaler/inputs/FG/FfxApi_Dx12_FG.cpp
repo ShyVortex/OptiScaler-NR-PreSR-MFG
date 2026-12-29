@@ -4,6 +4,7 @@
 
 #include <Util.h>
 #include <Config.h>
+#include <hooks/FG_Hooks.h>
 
 #include <magic_enum.hpp>
 
@@ -307,18 +308,7 @@ ffxReturnCode_t ffxCreateContext_Dx12FG(ffxContext* context, ffxCreateContextDes
     {
         auto cDesc = (ffxCreateContextDescFrameGenerationSwapChainNewDX12*) desc;
 
-        if (State::Instance().currentWrappedSwapchain != nullptr &&
-            State::Instance().currentSwapchainDesc.OutputWindow == cDesc->desc->OutputWindow)
-        {
-            auto refCount = State::Instance().currentWrappedSwapchain->Release();
-
-            while (refCount > 0 && refCount < 0xffffff00)
-            {
-                refCount = State::Instance().currentWrappedSwapchain->Release();
-            }
-
-            State::Instance().currentWrappedSwapchain = nullptr;
-        }
+        FGHooks::ReleaseWrappedSwapchain(cDesc->desc->OutputWindow);
 
         auto result =
             cDesc->dxgiFactory->CreateSwapChain(cDesc->gameQueue, cDesc->desc, (IDXGISwapChain**) cDesc->swapchain);
@@ -357,18 +347,7 @@ ffxReturnCode_t ffxCreateContext_Dx12FG(ffxContext* context, ffxCreateContextDes
 
         factory->Release();
 
-        if (State::Instance().currentWrappedSwapchain != nullptr &&
-            State::Instance().currentSwapchainDesc.OutputWindow == cDesc->hwnd)
-        {
-            auto refCount = State::Instance().currentWrappedSwapchain->Release();
-
-            while (refCount > 0 && refCount < 0xffffff00)
-            {
-                refCount = State::Instance().currentWrappedSwapchain->Release();
-            }
-
-            State::Instance().currentWrappedSwapchain = nullptr;
-        }
+        FGHooks::ReleaseWrappedSwapchain(cDesc->hwnd);
 
         auto result = factory->CreateSwapChainForHwnd(cDesc->gameQueue, cDesc->hwnd, cDesc->desc, cDesc->fullscreenDesc,
                                                       nullptr, (IDXGISwapChain1**) cDesc->swapchain);
@@ -410,20 +389,14 @@ ffxReturnCode_t ffxDestroyContext_Dx12FG(ffxContext* context, const ffxAllocatio
     if (State::Instance().currentFG != nullptr && (void*) scContext == *context)
     {
         LOG_INFO("Destroying Swapchain Context: {:X}", (size_t) State::Instance().currentFG);
+
+        // The swapchain stays, so releasing the wrapped one no longer stops frame generation
+        if (FGHooks::KeepsWrappedSwapchain(State::Instance().currentFG->Hwnd()))
+            State::Instance().currentFG->Deactivate();
+
         State::Instance().currentFG->ReleaseSwapchain(State::Instance().currentFG->Hwnd());
 
-        if (State::Instance().currentWrappedSwapchain != nullptr &&
-            State::Instance().currentSwapchainDesc.OutputWindow == State::Instance().currentFG->Hwnd())
-        {
-            auto refCount = State::Instance().currentWrappedSwapchain->Release();
-
-            while (refCount > 0 && refCount < 0xffffff00)
-            {
-                refCount = State::Instance().currentWrappedSwapchain->Release();
-            }
-
-            State::Instance().currentWrappedSwapchain = nullptr;
-        }
+        FGHooks::ReleaseWrappedSwapchain(State::Instance().currentFG->Hwnd());
 
         return FFX_API_RETURN_OK;
     }

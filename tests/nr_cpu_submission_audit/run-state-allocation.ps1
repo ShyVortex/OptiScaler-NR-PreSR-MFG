@@ -24,7 +24,7 @@ Extract-ProductionMethod (Join-Path $repo 'OptiScaler\shaders\dlssnr\DlssNr_Dx12
     'void DlssNr_Dx12::State::QuarantineFinishedPictureSubmission(' (Join-Path $build 'state-quarantine-under-test.inc')
 Extract-ProductionMethod (Join-Path $repo 'OptiScaler\shaders\dlssnr\DlssNr_Dx12_Enlarge.cpp') `
     'void DlssNr_Dx12::State::CollectEnlargers(' (Join-Path $build 'enlarger-collector-under-test.inc')
-foreach ($method in @('Arm', 'Cancel', 'Finished', 'DiscardUnsubmitted')) {
+foreach ($method in @('Arm', 'Cancel', 'Finished', 'ComposeReady', 'DiscardUnsubmitted')) {
     Extract-ProductionMethod (Join-Path $repo 'OptiScaler\shaders\dlssnr\DlssNr_Dx12_Late.cpp') `
         "auto DlssNr_Dx12::State::LateContext::$method(" (Join-Path $build "late-$method-under-test.inc")
 }

@@ -14,6 +14,12 @@ OptiScaler is a Windows x64 DLL proxy (dxgi.dll / d3d12.dll / version.dll etc.) 
 - HAGS off on Windows with an unlocker: log + amber menu warning, and the unlocker sub-blocks are hidden. The real state is read through the D3DKMT trampoline, never the spoofed export (`misc/HagsPolicy.h`; rule §4; doc `docs/issues/FG/FG-DLSSG-HAGS-OFF-WARNING.md`, [DLSS Unlocked #76](https://github.com/ShyVortex/DLSS-Unlocked/issues/76)).
 - sdli1995 0.4.3 (v0.10.5): FG kernel mode, DLSS SR / RR acceleration (INT8 kernels) and debug HUD / INT8-FP16 key, written to `dlssg_sm86.ini` only for 0.4.3+ (`framegen/dlssg/AmpereMfgSdli043.h`). SR / RR only when `dlssg_sm86\sr\` / `rr\` exist (0.4.3 refuses DLSS otherwise); those files ship as a separate add-on zip (`package_sm86_srrr_addon.ps1`). FG Kernel Mode Performance with Optimized 1–3 stalls the first DLSS-G start 20–35 s (mod bug, warned only); at Optimized 0 (stock kernels) the mode is ignored and greyed in the menu. 0.4.3-bugfix2 fixes the stall (no warning there); packaging pins its release zip by SHA-256, because the mod's git tags keep stale DLLs. Rule §4; doc `docs/issues/FG/FG-AMPERE-MFG-SDLI1995-043-UPDATE.md`.
 
+### RTX 20/30 Unlocker, Internal Mode (0.10.19, verified in-game on Windows, TLOU2)
+- `[DLSSG] AmpereMfgMode=Internal` sets up OptiScaler's own DLSS-G output by itself (`framegen/dlssg/AmpereInternalPolicy.h`). `FGInput=auto` means upscaler; `dlssg` / `fsrfg` / `fsrfg30` are respected. The menu hides the FG selection, and leaving the mode clears what it set.
+- When OptiScaler generates the frames (DLSS-G output, or XeMFG `Source=OptiScaler`), the game's own `sl.dlss_g` is removed and never called (`hooks/GameDlssgPluginPolicy.h`).
+- FSR FG can be switched on during the game: the kept DLSS-G swapchain is reused with its own command queue (`hooks/FgWrappedSwapchainPolicy.h`).
+- External mode can offer fewer frames than Internal, because the game's old `sl.dlss_g` limits it; the menu names the limit. Rule §4; doc `docs/issues/FG/FG-AMPERE-INTERNAL-AUTO-CONFIG.md`.
+
 ### Existing Ada MFG Unlocker Pattern
 The Ada (RTX 40) MFG unlocker is the reference pattern. It lives in:
 - **Config**: `Config.h` L807-808 (`FGDLSSGAdaMfgUnlock`, `FGDLSSGAdaBlackwellKernels`)
@@ -174,6 +180,7 @@ Every implementation plan created for the project must document:
 ## Game-Native NR Unlock
 - A game's own NR (NGX feature 18) is unlocked on unsupported GPUs and created through `DlssNr::CompatibilityRuntime` (`DlssNr_GameNr.h`, `DlssNr_GameNrRuntime.cpp`). Confirmed on Linux (Metro 2033 Redux, direct NGX) and on Windows (Where Winds Meet, Streamline `sl.dlss_nr`, RTX 3060). For Streamline, OptiScaler lets the module publish `DLSSNRComputeScalingRatioCallback` into the NGX parameter blocks, because the driver skips that for a disqualified module. Rule §6; docs `docs/issues/NR/NR-GAME-NATIVE-NR-UNLOCK.md`, `NR-STREAMLINE-GAME-NR-SCALING-RATIO.md`.
 - OptiScaler's own NR frees its video memory once it has been off for 3 s while memory is tight (under 1 GiB of headroom, or a recent DLSS-G `eWarnOutOfVRAM`), so DLSS-G can fit again. It is DX12 only and adds no setting (`DlssNr_MemoryRelease.h`). Rule §6; doc `docs/issues/NR/NR-FREE-MEMORY-WHEN-OFF.md`.
+- Finished-picture NR (DX12) runs on every frame and no longer refuses a swapchain resize (v0.10.18-pre2, TLOU2 on Windows). Only slot reuse and teardown wait for the game to close its command list. Since v0.10.18-pre3 it also runs when the game stretches a smaller DLSS output of the same shape to the screen; other shapes are skipped with the reason in the menu (`DlssNr_FinishedSize.h`). Open: the reported DLSS-G black screen (fork issue 73). Rule §6; docs `docs/issues/NR/NR-FINISHED-PICTURE-RESIZE-REFUSED.md`, `NR-FINISHED-PICTURE-FLICKER.md`, `NR-FINISHED-PICTURE-LOWER-RESOLUTION.md`.
 
 ## Linux / Proton Notes
 - On Proton, D3D games present through DXVK / vkd3d-proton, so the Vulkan hooks and `MenuOverlayVk` also run for D3D games, on those layers' own threads. Window resizes reach the window before the Vulkan swapchains are recreated.

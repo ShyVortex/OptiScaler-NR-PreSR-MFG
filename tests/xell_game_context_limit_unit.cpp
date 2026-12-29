@@ -208,6 +208,49 @@ int main()
         std::printf("  [PASS] Test 5: Xell_Hooks re-evaluates, clears and injects through the policy.\n");
     }
 
+    // Test 6
+    {
+        // hkxellDestroyContext clears gamesContext and then called shouldBlock(context), whose recording side effect
+        // stored the context being destroyed again. After the original destroy freed it, the next update() called
+        // xellGetSleepMode on freed memory (0xC0000005 in libxell) and crashed the game's first Present.
+        const std::string xell = ReadFile("OptiScaler/hooks/Xell_Hooks.cpp");
+
+        const std::string shouldBlock = Between(xell, "bool XellHooks::shouldBlock(", "\n}\n");
+        assert(shouldBlock.find("gamesContext =") == std::string::npos);
+        assert(shouldBlock.find("trackGameContext") == std::string::npos);
+
+        const std::string destroy = Between(xell, "XellHooks::hkxellDestroyContext(", "\n}\n");
+        assert(destroy.find("gamesContext = nullptr;") != std::string::npos);
+        assert(destroy.find("trackGameContext") == std::string::npos);
+
+        const char* liveHooks[] = {
+            "XellHooks::hkxellSetSleepMode(",
+            "XellHooks::hkxellGetSleepMode(",
+            "XellHooks::hkxellSleep(",
+            "XellHooks::hkxellAddMarkerData(",
+        };
+        for (const char* hook : liveHooks)
+        {
+            const std::string body = Between(xell, hook, "\n}\n");
+            assert(body.find("trackGameContext(context);") != std::string::npos);
+            assert(body.find("trackGameContext(context);") < body.find("shouldBlock(context)"));
+        }
+
+        const std::string tracker = Between(xell, "void XellHooks::trackGameContext(", "\n}\n");
+        assert(tracker.find("ourContext != context") != std::string::npos);
+
+        // Model: after a destroyed context is cleared, a later live call may track a new context again.
+        GameXell x;
+        x.context = 7;
+        x.Update(120.0f);
+        x.Destroy();
+        assert(x.context == 0 && !x.canLimit && x.sentTo == 0);
+        x.context = 8;
+        x.Update(120.0f);
+        assert(x.canLimit && x.sentTo == 8);
+        std::printf("  [PASS] Test 6: destroying a context never re-records it; live hooks track new contexts.\n");
+    }
+
     std::printf("All game XeLL context FPS limit tests passed.\n");
     return 0;
 }

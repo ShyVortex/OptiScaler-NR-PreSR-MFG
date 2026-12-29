@@ -66,29 +66,44 @@ auto DlssNr_Dx12::State::WaitForFinishedPicture() -> bool
     if (!late.tracking.load())
         return true;
     std::lock_guard<std::recursive_mutex> lock(mutex);
-    if (pendingSubmissions)
-        return false;
     late.Cancel();
+    // Composition executes and signals its fence while holding this mutex, so every composition is visible here.
+    // Open, pending or replayed game recordings only write NR-owned textures and must not refuse a resize.
     for (auto& slot : late.slots)
     {
-        // Do not wait for game-owned recording resets or unfinished replay queues.
-        // In particular, the original ready/done signal cannot prove a replay finished.
-        if (!slot.producerLifetime.Idle())
-            return false;
-        if (!slot.submitted || late.Finished(slot))
+        if (!slot.fence)
             continue;
-        if (slot.fence->GetCompletedValue() == UINT64_MAX)
+        const auto action = DlssNr::ResizeWait::For(slot.ready, slot.done, slot.fence->GetCompletedValue());
+        if (action == DlssNr::ResizeWait::Action::None)
+            continue;
+        if (action == DlssNr::ResizeWait::Action::DeviceRemoved)
+        {
+            LOG_WARN("DLSS-NR finished picture: the device was removed, refusing the swapchain change");
             return false; // Device removal is not a completed submission.
+        }
         HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (!event)
+        {
+            LOG_WARN("DLSS-NR finished picture: no event to wait with, refusing the swapchain change");
             return false;
+        }
         const auto hr = slot.fence->SetEventOnCompletion(slot.done, event);
-        const bool finished = SUCCEEDED(hr) && WaitForSingleObject(event, 5000) == WAIT_OBJECT_0;
+        const bool signalled = SUCCEEDED(hr) && WaitForSingleObject(event, 5000) == WAIT_OBJECT_0;
         CloseHandle(event);
-        if (!finished || !late.Finished(slot))
+        // Device removal also signals the event.
+        if (!signalled || DlssNr::ResizeWait::For(slot.ready, slot.done, slot.fence->GetCompletedValue()) !=
+                              DlssNr::ResizeWait::Action::None)
+        {
+            LOG_WARN("DLSS-NR finished picture: composition did not finish (fence {} of {}), refusing the swapchain "
+                     "change",
+                     slot.fence->GetCompletedValue(), slot.done);
             return false;
+        }
     }
-    return late.dx11.Drain();
+    if (late.dx11.Drain())
+        return true;
+    LOG_WARN("DLSS-NR finished picture: the DirectX 11 bridge did not drain, refusing the swapchain change");
+    return false;
 }
 
 auto DlssNr_Dx12::State::FinishedPictureStatus() -> std::string
@@ -315,7 +330,7 @@ auto DlssNr_Dx12::State::FinishedColorSpace(IDXGISwapChain* swapchain, DXGI_FORM
     return space;
 }
 
-auto DlssNr_Dx12::State::ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain) -> void
+auto DlssNr_Dx12::State::ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain, bool mainWindow) -> void
 {
     std::lock_guard<std::recursive_mutex> lock(mutex);
     if (!swapchain || !late.device || !late.producerQueue ||
@@ -344,8 +359,8 @@ auto DlssNr_Dx12::State::ApplyToFinishedPictureDx11(IDXGISwapChain* swapchain) -
         late.Say("The DirectX 11 finished-picture bridge is unavailable for this device or screen format.");
         return;
     }
-    const bool ran =
-        ApplyFinishedColor(color, late.producerQueue.Get(), FinishedColorSpace(swapchain, color->GetDesc().Format));
+    const bool ran = ApplyFinishedColor(color, late.producerQueue.Get(),
+                                        FinishedColorSpace(swapchain, color->GetDesc().Format), mainWindow);
     if (!late.dx11.End(picture.Get(), ran))
         late.Say("The DirectX 11 finished-picture transfer failed. Restart the game to retry.");
 }

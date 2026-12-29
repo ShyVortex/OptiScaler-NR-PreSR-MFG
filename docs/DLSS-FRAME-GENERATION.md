@@ -211,12 +211,13 @@ Requirements:
 - The RTX 20/30 unlocker enabled (`MfgUnlock=true`, `MfgUnlocker=auto` or `turing-ampere`) with the mod DLL at
   `OptiScaler\dlssg_sm86\dlssg_sm86.dll` (SilyNoMeta
   dlssg_for_sm86 build, bundled factory 310.9.1 DLSS-G runtime).
-- `[FrameGen] External=false`, `Enabled=true` and `FGOutput=dlssg`. The FG Nvngx replacement is
-  forced to `None` in this mode; any replacement masquerades as `nvngx_dlssg.dll` itself and
-  defeats the mod's substitution.
-- `FGInput=upscaler` for games without native FG (for example RE Engine titles driven through
-  REFramework + PDPerfPlugin). The mode drives OptiScaler's own FG pipeline; do not enable a
-  second FG implementation at the same time.
+- Nothing to set in `[FrameGen]`: at startup the mode turns FG on, selects DLSS-G output, removes any
+  FG Nvngx replacement and turns External off, for the session only. The values saved in the INI are
+  kept and used again after leaving the mode. The menu hides the FG selection meanwhile.
+- With `FGInput=auto` the input is the upscaler. A custom `dlssg`, `fsrfg` or `fsrfg30` is used as set,
+  except together with `FGOutput=xefg` (left over from XeMFG). If a custom input generates no frames, the
+  menu offers to go back to the upscaler.
+- The mode drives OptiScaler's own FG pipeline; do not enable a second FG implementation at the same time.
 - The complete Streamline set from the sections above in `OptiScaler/streamline`, Windows
   Hardware-accelerated GPU scheduling (HAGS) enabled, and a current NVIDIA driver.
 
@@ -226,13 +227,9 @@ MfgUnlock=true
 MfgUnlocker=auto
 AmpereMfgMode=Internal
 InterpolationCount=1
-
-[FrameGen]
-External=false
-Enabled=true
-FGInput=upscaler
-FGOutput=dlssg
 ```
+
+`OptiScaler.log` confirms the setup with `AmpereMfg internal mode active, auto-configuring pipeline`.
 
 Start at 2X (`InterpolationCount=1`), especially on RE Engine games where 3X and higher have been
 unstable. Raise the count only after 2X works. Watch `OptiScaler.log` for the decisive identity line:
@@ -255,5 +252,7 @@ when FG works, but if FG fails with no line, check the Streamline log for
 | Architecture-gate failure persists | Send `OptiScaler\dlssg_sm86\logs` with the report |
 
 To revert, set `AmpereMfgMode=External` (or `MfgUnlock=false` to turn the unlocker off), save settings and restart.
+Turning the unlocker off, or leaving External mode, also clears the `[FrameGen] External=true` that External mode saves,
+so XeMFG can be enabled right away.
 Once settings are saved, `AmpereMfgUnlock` is written as `auto` and is no longer the switch.
 The default path is unaffected.
