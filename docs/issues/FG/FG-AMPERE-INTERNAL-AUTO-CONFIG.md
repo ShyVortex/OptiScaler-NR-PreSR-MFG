@@ -8,7 +8,7 @@
   kernel `7.4.0-5-cachyos-eac`, NVIDIA GeForce RTX 3080 Ti Laptop GPU, driver `620.85.02`.
 - **Status:** 0.10.19-pre2 confirmed by the maintainer in The Last of Us Part II on Windows: Internal mode generates frames
   with the `upscaler` and `fsrfg` inputs, and the 0.10.19-pre1 launch crash (section 7) is gone. That test found further
-  problems. Sections 8 and 9 are fixed in code, **not yet confirmed in a game.**
+  problems. Sections 8 and 9 are fixed in code and section 10 adds a menu note, **not yet confirmed in a game.**
 
 ## 2. Reported Issue
 
@@ -159,3 +159,20 @@ With FSR FG on at launch there is no older swapchain, so nothing goes wrong.
 **Open:** switching FSR FG off in the game. The code had the same fault there, but neither log contains it.
 
 **Test:** `tests/ffx_dlssg_swapchain_reuse_unit.cpp`.
+
+## 10. External Mode Offers Fewer Frames Than the Unlocker
+
+**Reported** (maintainer, 2026-12-29, The Last of Us Part II, Windows, 0.10.19-pre2): in External mode the game offered at
+most 3 generated frames (4X), although the unlocker was set to 5 (6X). Internal mode offered 5.
+
+**Validity:** not an OptiScaler defect. The game's own Streamline plugin sets the limit, and its log says so:
+`Multi-frame supported, max generated frames 3 (SL Plugin supports 3, NGX feature supports 5)`. The game ships `sl.dlss_g`
+2.7.2. Internal mode uses OptiScaler's Streamline 2.14.16, which supports 5. v0.10.17 and v0.10.18 have the same limit
+(checked by the maintainer).
+
+**Change:** the menu now says so. `OptiScaler/hooks/GameDlssgFrameLimit.h` reads that log line through the existing log
+capture, and a note appears under "Max Multiplier Ceiling" in External mode when the game's plugin is the lower of the two.
+OptiScaler does not replace or patch the game's plugin in External mode. Plugins that do not log this line, and
+Streamline 1, give no note.
+
+**Test:** `tests/game_dlssg_frame_limit_unit.cpp`.

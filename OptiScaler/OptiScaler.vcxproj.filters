@@ -668,6 +668,9 @@
     <ClInclude Include="hooks\GameDlssgPluginPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="hooks\GameDlssgFrameLimit.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="hooks\StreamlineLogPrefs.h">
       <Filter>Header Files</Filter>
     </ClInclude>

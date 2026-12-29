@@ -36,6 +36,7 @@
 #include <framegen/nvngx/Nvngx_FG.h>
 
 #include <nvapi/fakenvapi.h>
+#include <hooks/GameDlssgFrameLimit.h>
 #include <hooks/Reflex_Hooks.h>
 
 #include <version_check.h>
@@ -3912,6 +3913,14 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     "Keep this at Factory default (4X) or higher so in-game menus remain accessible.\n\n"
                     "Save Settings and restart to apply.");
             }
+
+            // The game's own Streamline may accept fewer generated frames than the unlocker offers
+            const auto gameFrameLimit = GameDlssgFrameLimit::Current();
+            if (GameDlssgFrameLimit::GameHoldsBack(state.externalFrameGeneration,
+                                                   state.ampereMfgMode != AmpereMfgMode::Internal &&
+                                                       AmpereMfgLoader::LastStatus().DllLoaded,
+                                                   gameFrameLimit))
+                StatusTextWrapped(menuScale, "%s", GameDlssgFrameLimit::NoteText(gameFrameLimit).c_str());
 
             if (!dmfgActive && maxFrames == 1)
             {

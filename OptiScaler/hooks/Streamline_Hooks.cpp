@@ -4,6 +4,7 @@
 #include "StreamlineLogPrefs.h"
 #include "StreamlineOtaPrefs.h"
 #include "GameDlssgPluginPolicy.h"
+#include "GameDlssgFrameLimit.h"
 #if defined(OPTISCALER_RTX40_MFG)
 #include <framegen/dlssg/MfgUnlock.h>
 #endif
@@ -89,6 +90,9 @@ void StreamlineHooks::streamlineLogCallback(sl::LogType type, const char* msg)
 {
     if (msg == nullptr)
         return;
+
+    if (type == sl::LogType::eInfo)
+        GameDlssgFrameLimit::NoteMessage(msg);
 
     // On Linux/Proton, Streamline's RSYNC Reflex/DMFG timing calls fail every frame across all worker threads.
     // Because OptiScaler flushes every log line synchronously, unbounded logging of this message stalls render threads.
