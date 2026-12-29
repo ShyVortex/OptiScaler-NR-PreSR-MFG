@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "SysUtils.h"
 #include <dxgi1_6.h>
 
@@ -23,6 +23,11 @@ class FGHooks
     static void SetDx12InteropPresentSC(IDXGISwapChain* pSwapChain, HWND hWnd);
     static void ClearDx12InteropPresentSC(IUnknown* pSwapChain);
     static bool IsDx12InteropPresentSC(IUnknown* pSwapChain);
+
+    // Before a game's FSR FG call creates or destroys its swapchain on hWnd: releases OptiScaler's wrapped swapchain,
+    // unless it sits inside a preserved DLSS-G swapchain (FgWrappedSwapchainPolicy).
+    static void ReleaseWrappedSwapchain(HWND hWnd);
+    static bool KeepsWrappedSwapchain(HWND hWnd);
 
   private:
     using PFN_Present = rewrite_signature<decltype(&IDXGISwapChain::Present)>::type;

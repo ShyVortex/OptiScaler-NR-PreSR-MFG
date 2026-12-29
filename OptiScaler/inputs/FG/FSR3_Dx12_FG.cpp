@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "FSR3_Dx12_FG.h"
 
 #include "Config.h"
@@ -7,6 +7,8 @@
 
 #include "resource.h"
 #include "NVNGX_Parameter.h"
+
+#include <hooks/FG_Hooks.h>
 
 #include <framegen/ffx/FSRFG_Dx12.h>
 #include <framegen/xefg/XeFG_Dx12.h>
@@ -379,18 +381,7 @@ static Fsr3::FfxErrorCode hkffxCreateFrameinterpolationSwapchainDX12(DXGI_SWAP_C
                                                                      IDXGIFactory* dxgiFactory,
                                                                      Fsr3::FfxSwapchain& outGameSwapChain)
 {
-    if (State::Instance().currentWrappedSwapchain != nullptr &&
-        State::Instance().currentSwapchainDesc.OutputWindow == desc->OutputWindow)
-    {
-        auto refCount = State::Instance().currentWrappedSwapchain->Release();
-
-        while (refCount > 0 && refCount < 0xffffff00)
-        {
-            refCount = State::Instance().currentWrappedSwapchain->Release();
-        }
-
-        State::Instance().currentWrappedSwapchain = nullptr;
-    }
+    FGHooks::ReleaseWrappedSwapchain(desc->OutputWindow);
 
     auto result = dxgiFactory->CreateSwapChain(queue, desc, (IDXGISwapChain**) &outGameSwapChain);
 
@@ -408,18 +399,7 @@ static Fsr3::FfxErrorCode hkffxCreateFrameinterpolationSwapchainForHwndDX12(
     {
         df->Release();
 
-        if (State::Instance().currentWrappedSwapchain != nullptr &&
-            State::Instance().currentSwapchainDesc.OutputWindow == hWnd)
-        {
-            auto refCount = State::Instance().currentWrappedSwapchain->Release();
-
-            while (refCount > 0 && refCount < 0xffffff00)
-            {
-                refCount = State::Instance().currentWrappedSwapchain->Release();
-            }
-
-            State::Instance().currentWrappedSwapchain = nullptr;
-        }
+        FGHooks::ReleaseWrappedSwapchain(hWnd);
 
         result = df->CreateSwapChainForHwnd(queue, hWnd, desc1, fullscreenDesc, nullptr,
                                             (IDXGISwapChain1**) &outGameSwapChain);

@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include <dlssnr/DlssNr.h>
 #include "FG_Hooks.h"
+#include "FgWrappedSwapchainPolicy.h"
 #include <Config.h>
 
 #include <framegen/ffx/FSRFG_Dx12.h>
@@ -374,6 +375,39 @@ void FGHooks::ClearDx12InteropPresentSC(IUnknown* pSwapChain)
 bool FGHooks::IsDx12InteropPresentSC(IUnknown* pSwapChain)
 {
     return pSwapChain != nullptr && pSwapChain == _dx12InteropPresentSC;
+}
+
+bool FGHooks::KeepsWrappedSwapchain(HWND hWnd)
+{
+    auto& state = State::Instance();
+
+    return FgWrappedSwapchainPolicy::Keep(
+        state.activeFgOutput == FGOutput::DLSSG, Config::Instance()->FGPreserveSwapChain.value_or_default(),
+        state.currentFG != nullptr && state.currentFGSwapchain != nullptr, hWnd != nullptr && _hwnd == hWnd);
+}
+
+void FGHooks::ReleaseWrappedSwapchain(HWND hWnd)
+{
+    auto& state = State::Instance();
+
+    if (state.currentWrappedSwapchain == nullptr || state.currentSwapchainDesc.OutputWindow != hWnd)
+        return;
+
+    if (KeepsWrappedSwapchain(hWnd))
+    {
+        LOG_INFO("Keeping the wrapped swapchain: the DLSS-G swapchain {:X} on this window still uses it",
+                 (size_t) state.currentFGSwapchain);
+        return;
+    }
+
+    auto refCount = state.currentWrappedSwapchain->Release();
+
+    while (refCount > 0 && refCount < 0xffffff00)
+    {
+        refCount = state.currentWrappedSwapchain->Release();
+    }
+
+    state.currentWrappedSwapchain = nullptr;
 }
 
 void FGHooks::HookFGSwapchain(IDXGISwapChain* pSwapChain)

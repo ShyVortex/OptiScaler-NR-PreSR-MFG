@@ -8,7 +8,7 @@
   kernel `7.4.0-5-cachyos-eac`, NVIDIA GeForce RTX 3080 Ti Laptop GPU, driver `620.85.02`.
 - **Status:** 0.10.19-pre2 confirmed by the maintainer in The Last of Us Part II on Windows: Internal mode generates frames
   with the `upscaler` and `fsrfg` inputs, and the 0.10.19-pre1 launch crash (section 7) is gone. That test found further
-  problems. Section 8 is fixed in code, **not yet confirmed in a game.**
+  problems. Sections 8 and 9 are fixed in code, **not yet confirmed in a game.**
 
 ## 2. Reported Issue
 
@@ -128,3 +128,34 @@ With `Source=OptiScaler` (`FGInput=upscaler`, `FGOutput=xefg`) the game's `sl.dl
 hooks are not installed there, and the game gets Streamline's own answer.
 
 **Test:** `tests/streamline_game_dlssg_removed_unit.cpp` (tests 10 to 16).
+
+## 9. FSR FG Switched On in the Game With `FGInput=fsrfg`
+
+**Reported** (maintainer, 2026-12-29, The Last of Us Part II, Windows, 0.10.19-pre2): in Internal mode with `FGInput=fsrfg`,
+the game crashed when its FSR FG was switched on. It worked when FSR FG was already on at launch.
+
+**Validity:** an OptiScaler defect. It affects FSR FG inputs with DLSS-G output, not only Internal mode.
+
+**Cause** (from the crash log):
+
+1. The game releases its swapchain. `FGHooks::hkFGRelease` keeps OptiScaler's DLSS-G swapchain for reuse
+   (`PreserveSwapChain`, on by default).
+2. The game asks FSR FG for a new swapchain on the same window. OptiScaler's FSR FG input then released the wrapped
+   swapchain inside the kept one. That cleared `State::currentFGSwapchain`, so the kept swapchain was not reused.
+3. Streamline still held it ("Host did not release swap-chain which is currently being used"), and DXGI refused a second
+   one on the window: `0x80070005`, access denied.
+
+With FSR FG on at launch there is no older swapchain, so nothing goes wrong.
+
+**Solution** (`OptiScaler/hooks/FgWrappedSwapchainPolicy.h`, `FGHooks::ReleaseWrappedSwapchain`):
+
+- With DLSS-G output and a kept swapchain on the same window, the wrapped swapchain is not released. `DLSSG_Dx12` then
+  reuses the kept one through `ResizeBuffers`. The game asked for the same size, format, buffer count and flags (`0x802`).
+- The same release code stood in five places, and all now use this function: both FSR 3.1 creation calls, the FSR 3.1
+  destroy call (FSR FG switched off) and both older FSR 3 creation calls.
+- On the destroy call, frame generation is stopped first when the swapchain stays. Before, releasing the swapchain did that.
+- Unchanged: XeFG and FSR FG outputs, and `PreserveSwapChain=false`.
+
+**Open:** switching FSR FG off in the game. The code had the same fault there, but neither log contains it.
+
+**Test:** `tests/ffx_dlssg_swapchain_reuse_unit.cpp`.
