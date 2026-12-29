@@ -656,10 +656,19 @@
     <ClInclude Include="hooks\FgForeignPresentPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="hooks\FgWrappedSwapchainPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="hooks\FgGpuTimeSource.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="hooks\StreamlineOtaPrefs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="hooks\GameDlssgPluginPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="hooks\GameDlssgFrameLimit.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="hooks\StreamlineLogPrefs.h">
@@ -933,6 +942,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="framegen\dlssg\AmpereMfgStatusText.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="framegen\dlssg\AmpereInternalPolicy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="framegen\dlssg\AmpereMfgSdli043.h">

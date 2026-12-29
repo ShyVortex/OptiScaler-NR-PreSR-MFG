@@ -27,6 +27,7 @@
 #include "inputs/FG/FSR3_Dx12_FG.h"
 
 #include <fsr4/FSR4ModelSelection.h>
+#include <framegen/dlssg/AmpereInternalPolicy.h>
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/smoothmotion/NVSmooth30Loader.h>
 #include <framegen/xefg/XeMfgLoader.h>
@@ -2030,12 +2031,11 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         const bool ampereMfgInternalRequested =
             ampereMfgUnlock && State::Instance().ampereMfgMode == AmpereMfgMode::Internal && !ampereFallbackToFsrFg;
 
-        // Conflict auto-correct: External=true + Internal mode. Session-only volatile override,
+        // External=true + Internal mode (left over from External mode). Session-only volatile override,
         // the user's ini value is preserved (same idiom as the external-FG zeroing below).
         if (ampereMfgInternalRequested && Config::Instance()->ExternalFrameGeneration.value_or_default())
         {
-            LOG_WARN("AmpereMfgMode=Internal conflicts with External=true; "
-                     "auto-correcting External to false for this session");
+            LOG_INFO("AmpereMfgMode=Internal: ignoring the saved External=true for this session");
             Config::Instance()->ExternalFrameGeneration.set_volatile_value(false);
         }
 
@@ -2045,71 +2045,41 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
              (ampereMfgUnlock && State::Instance().ampereMfgMode != AmpereMfgMode::Internal)) &&
             !ampereFallbackToFsrFg;
 
-        // AmpereMfgMode=Internal combo enforcement: volatile overrides only, the user's ini
-        // values are preserved. The mirrors below pick up whatever is effective here.
+        // AmpereMfgMode=Internal sets up OptiScaler's FG pipeline by itself (AmpereInternalPolicy.h): volatile values
+        // only, so the user's own FG settings come back on leaving the mode. The mirrors below pick up what is set
+        // here.
         if (ampereMfgInternalRequested && !State::Instance().externalFrameGeneration)
         {
             auto* cfg = Config::Instance();
+            const auto resolved =
+                AmpereInternalPolicy::ResolveInput(cfg->FGInput.value_for_config(), cfg->FGOutput.value_for_config());
 
-            // Any nvngx replacement makes OptiScaler masquerade as nvngx_dlssg.dll itself and
-            // would defeat the dlssg_sm86 mod's process-wide substitution.
-            if (cfg->FGNvngxReplacement.value_or_default() != FGNvngxReplacement::None)
-            {
-                auto replacementName = [](FGNvngxReplacement replacement)
-                {
-                    switch (replacement)
-                    {
-                    case FGNvngxReplacement::Nukems:
-                        return "Nukems";
-                    case FGNvngxReplacement::Arturs:
-                        return "Arturs";
-                    case FGNvngxReplacement::FFX:
-                        return "FFX";
-                    case FGNvngxReplacement::Combo:
-                        return "Combo";
-                    case FGNvngxReplacement::None:
-                    default:
-                        return "None";
-                    }
-                };
-                LOG_WARN("Internal mode forces FG Nvngx replacement to None; {} is ignored this session",
-                         replacementName(cfg->FGNvngxReplacement.value_or_default()));
-                cfg->FGNvngxReplacement.set_volatile_value(FGNvngxReplacement::None);
-            }
+            const char* sourceText = "default";
+            if (resolved.source == AmpereInternalPolicy::InputSource::Custom)
+                sourceText = "custom, from the INI";
+            else if (resolved.source == AmpereInternalPolicy::InputSource::XeMfgLeftover)
+                sourceText = "default; the saved FGInput belongs to FGOutput=xefg";
+            else if (resolved.source == AmpereInternalPolicy::InputSource::NvngxIgnored)
+                LOG_WARN("AmpereMfg internal mode can't use FGInput=nvngxfg; using the upscaler input this session");
 
-            // Internal mode serves OptiScaler's own DLSS-G output: FGOutput must be dlssg, FG must
-            // be enabled and a valid FG input must be selected. Hard-disable FG on any failure.
-            bool internalComboValid = true;
-            if (cfg->FGOutput.value_or_default() != FGOutput::DLSSG)
-            {
-                LOG_ERROR("AmpereMfg internal mode requires FGOutput=dlssg; internal FG disabled this session");
-                internalComboValid = false;
-            }
-            if (!cfg->FGEnabled.value_or_default())
-            {
-                LOG_ERROR("AmpereMfg internal mode requires FG enabled (FrameGen Enabled=true); "
-                          "internal FG disabled this session");
-                internalComboValid = false;
-            }
-            if (cfg->FGInput.value_or_default() == FGInput::NoFG)
-            {
-                LOG_ERROR("AmpereMfg internal mode requires a valid FG input (FGInput must not be NoFG); "
-                          "internal FG disabled this session");
-                internalComboValid = false;
-            }
+            cfg->FGEnabled.set_volatile_value(true);
+            cfg->FGInput.set_volatile_value(resolved.input);
+            cfg->FGOutput.set_volatile_value(FGOutput::DLSSG);
+            // Any nvngx replacement makes OptiScaler masquerade as nvngx_dlssg.dll itself and would defeat the
+            // dlssg_sm86 mod's process-wide substitution.
+            cfg->FGNvngxReplacement.set_volatile_value(FGNvngxReplacement::None);
+            cfg->ForceXeLL.set_volatile_value(false);
 
-            if (internalComboValid)
-            {
-                State::Instance().ampereMfgInternalActive = true;
-                LOG_INFO("AmpereMfg internal mode active: mod will serve OptiScaler's DLSS-G output on this "
-                         "Ampere GPU (startup-only)");
-            }
-            else
-            {
-                // Hard-disable FG for this session (never fall through to the real DLSS-G feature).
-                cfg->FGOutput.set_volatile_value(FGOutput::NoFG);
-                cfg->FGEnabled.set_volatile_value(false);
-            }
+            State::Instance().ampereMfgInternalInput = resolved.source;
+            State::Instance().ampereMfgInternalActive = true;
+
+            const char* inputName = resolved.input == FGInput::DLSSG     ? "DLSSG"
+                                    : resolved.input == FGInput::FSRFG   ? "FSRFG"
+                                    : resolved.input == FGInput::FSRFG30 ? "FSRFG30"
+                                                                         : "Upscaler";
+            LOG_INFO("AmpereMfg internal mode active, auto-configuring pipeline (FGInput={} ({}), FGOutput=DLSSG, "
+                     "FGNvngxReplacement=None, FGEnabled=true)",
+                     inputName, sourceText);
         }
 
         if (State::Instance().externalFrameGeneration)

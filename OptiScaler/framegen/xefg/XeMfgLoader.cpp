@@ -155,13 +155,28 @@ Status LastStatus()
     return g_status;
 }
 
+namespace
+{
+// A session that started with External FG or the RTX 20/30 unlocker keeps running it until the restart, also after the
+// setting is changed in the menu: XeMFG must not start on top of it.
+bool ExternalFgBlocks(const Config& config)
+{
+    return config.ExternalFrameGeneration.value_or_default() || State::Instance().externalFrameGeneration;
+}
+
+bool AmpereUnlockBlocks(const Config& config)
+{
+    return config.FGDLSSGAmpereMfgUnlock.value_or_default() || State::Instance().ampereMfgInternalActive;
+}
+} // namespace
+
 bool EnabledForSession()
 {
     auto config = Config::Instance();
     if (!config)
         return false;
-    return config->XeMfgUnlock.value_or_default() && !config->ExternalFrameGeneration.value_or_default() &&
-           !config->FGDLSSGAdaMfgUnlock.value_or_default() && !config->FGDLSSGAmpereMfgUnlock.value_or_default();
+    return config->XeMfgUnlock.value_or_default() && !ExternalFgBlocks(*config) &&
+           !config->FGDLSSGAdaMfgUnlock.value_or_default() && !AmpereUnlockBlocks(*config);
 }
 
 XeMfgSessionPolicy::OffReason SessionOffReason()
@@ -169,9 +184,9 @@ XeMfgSessionPolicy::OffReason SessionOffReason()
     auto config = Config::Instance();
     if (!config)
         return XeMfgSessionPolicy::OffReason::NotEnabled;
-    return XeMfgSessionPolicy::OffReasonFor(
-        config->XeMfgUnlock.value_or_default(), config->ExternalFrameGeneration.value_or_default(),
-        config->FGDLSSGAdaMfgUnlock.value_or_default(), config->FGDLSSGAmpereMfgUnlock.value_or_default());
+    return XeMfgSessionPolicy::OffReasonFor(config->XeMfgUnlock.value_or_default(), ExternalFgBlocks(*config),
+                                            config->FGDLSSGAdaMfgUnlock.value_or_default(),
+                                            AmpereUnlockBlocks(*config));
 }
 
 bool IsSourceOptiScaler()
