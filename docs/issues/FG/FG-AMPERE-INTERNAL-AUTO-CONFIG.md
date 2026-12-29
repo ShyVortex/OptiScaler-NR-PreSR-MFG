@@ -3,12 +3,11 @@
 ## 1. Overview & Environment
 
 - **Requested by:** the maintainer, 2026-12-28.
-- **Builds:** 0.10.19-pre1 and 0.10.19-pre2, branch `feat/ampere-internal-auto-config`.
+- **Builds:** 0.10.19-pre1 to 0.10.19-pre4, branch `feat/ampere-internal-auto-config`.
 - **Development system** (checked with `/etc/os-release`, `uname -r`, `nvidia-smi`): SteamOS (Rolling) with `ID=cachyos`,
   kernel `7.4.0-5-cachyos-eac`, NVIDIA GeForce RTX 3080 Ti Laptop GPU, driver `620.85.02`.
-- **Status:** confirmed by the maintainer in The Last of Us Part II on Windows. 0.10.19-pre2: Internal mode generates frames
-  with the `upscaler` and `fsrfg` inputs, and the launch crash (section 7) is gone. 0.10.19-pre3: sections 8 and 10, External
-  mode, and both XeMFG sources. **Not yet confirmed:** FSR FG switched on or off during the game (section 9).
+- **Status:** confirmed by the maintainer in The Last of Us Part II on Windows, 0.10.19-pre2 to pre4: Internal mode with the
+  `upscaler` and `fsrfg` inputs, FSR FG switched on during the game, External mode, and both XeMFG sources.
 
 ## 2. Reported Issue
 
@@ -56,14 +55,15 @@ The rules are in `OptiScaler/framegen/dlssg/AmpereInternalPolicy.h`.
 ## 5. Known Limits
 
 - This sets the mode up; it does not change whether DLSS-G runs. On Linux, NGX refused DLSS SR and DLSS-G with
-  `0xbad0000b` in Metro 2033 Redux (`FG-OWN-STREAMLINE-NVAPI-NOT-HOOKED.md`, section 8.3). Windows is untested.
+  `0xbad0000b` in Metro 2033 Redux (`FG-OWN-STREAMLINE-NVAPI-NOT-HOOKED.md`, section 8.3). On Windows it runs in The Last
+  of Us Part II.
 - With the Linux 2X fallback, Internal is not used and the mod is not loaded, as before.
 
 ## 6. Verification
 
 - Unit test: `tests/ampere_internal_auto_config_unit.cpp` (10 tests). `tests/xefg_menu_multiplier_queue_unit.cpp` now expects
   four queue sites, because the duplicated XeMFG menu setup is one function.
-- In game (pending, Windows): Internal from a clean INI; Internal to External, to XeMFG and to off, with the INI checked after
+- In game: see the status in section 1. The planned checks were Internal from a clean INI; Internal to External, to XeMFG and to off, with the INI checked after
   each; a custom `FGInput`; XeMFG on its own as a regression check.
 
 ## 7. Launch Crash in The Last of Us Part II (0.10.19-pre1)
@@ -169,8 +169,11 @@ device was lost on the next present with `0x887A002B` (`DXGI_ERROR_ACCESS_DENIED
 `FGHooks::TrackSwapchainQueue` now remembers the queue when a swapchain is created and puts it back after a reuse, with
 DLSS-G output only.
 
-**Open:** the second fix is not yet confirmed in a game. Switching FSR FG off in the game is also untested: the code had the
-same fault there, but no log contains it.
+**Confirmed** (0.10.19-pre4, with RTSS running): the log has `Reused swapchain: tracked queue`, no RTSS queue replacement
+and no device loss. Frame generation stopped and started again later in the same run.
+
+**Open:** the FSR FG swapchain context being destroyed during the game. The game kept its context in that run, so this path
+has unit tests only.
 
 **Test:** `tests/ffx_dlssg_swapchain_reuse_unit.cpp`.
 
