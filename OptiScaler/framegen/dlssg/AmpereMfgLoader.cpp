@@ -570,12 +570,13 @@ void TrySetup()
 
     // Internal acceptance: AmpereMfgMode=Internal must only load the mod while the internal FG route is
     // actually active (State::ampereMfgInternalActive is set once at startup when unlock && Internal &&
-    // !External && !fsrfg-fallback). An invalid combo must not load the mod on top of OptiScaler's own FG
-    // route; the always-run probe above keeps status/UI metadata populated.
+    // !fsrfg-fallback, and startup then sets the FG pipeline itself). With the Linux fallback the mod must not
+    // load on top of OptiScaler's own FG route; the always-run probe above keeps status/UI metadata populated.
     if (cfg->FGDLSSGAmpereMfgMode.value_or("External") == "Internal" && !State::Instance().ampereMfgInternalActive)
     {
-        s_status.ErrorMessage = "Internal mode requested but inactive (invalid FG configuration); mod not loaded.";
-        LOG_ERROR("AmpereMfgLoader: internal mode requested but inactive (invalid FG configuration); mod not loaded");
+        s_status.ErrorMessage = "Internal mode is not running this session (Linux FG fallback active); mod not loaded.";
+        LOG_ERROR(
+            "AmpereMfgLoader: internal mode is not running this session (Linux FG fallback active); mod not loaded");
         return;
     }
 

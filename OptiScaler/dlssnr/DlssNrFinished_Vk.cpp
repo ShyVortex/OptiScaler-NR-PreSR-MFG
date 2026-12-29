@@ -1,5 +1,6 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "DlssNrFinished_Vk.h"
+#include "DlssNr_FinishedSize.h"
 #include "DlssNr_Image_Vk.h"
 #include <Config.h>
 #include <hooks/VulkanwDx12_Hooks.h>
@@ -25,6 +26,7 @@ struct Swapchain
     std::vector<VkImage> images;
 } screen;
 std::string status = "Waiting for a finished Vulkan picture.";
+FinishedSize::MismatchStreak sizeMismatch;
 uint64_t presentEpoch = 0;
 void Say(const char* message)
 {
@@ -228,13 +230,27 @@ struct FinishedVk::Impl
         if (index >= screen.images.size())
             return false;
         Slot* latest = nullptr;
+        Slot* otherSize = nullptr;
+        const FinishedSize::Extent picture { screen.size.width, screen.size.height };
         for (auto& s : slots)
-            if (s.pending && s.submitted && s.validCapture && s.queue == queue && s.epoch + 1 >= presentEpoch &&
-                s.frame.OutputWidth == screen.size.width && s.frame.OutputHeight == screen.size.height &&
-                (!latest || s.serial > latest->serial))
-                latest = &s;
+        {
+            if (!s.pending || !s.submitted || !s.validCapture || s.queue != queue || s.epoch + 1 < presentEpoch)
+                continue;
+            const bool same = FinishedSize::Classify({ s.frame.OutputWidth, s.frame.OutputHeight }, picture) ==
+                              FinishedSize::Match::Same;
+            auto*& newest = same ? latest : otherSize;
+            if (!newest || s.serial > newest->serial)
+                newest = &s;
+        }
         if (!latest)
+        {
+            if (otherSize && otherSize->frame.OutputWidth && sizeMismatch.Mismatch())
+                Say(FinishedSize::SkippedMessage({ otherSize->frame.OutputWidth, otherSize->frame.OutputHeight },
+                                                 picture)
+                        .c_str());
             return false;
+        }
+        sizeMismatch.Same();
         auto& s = *latest;
         if ((screen.usage & (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) !=
             (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))

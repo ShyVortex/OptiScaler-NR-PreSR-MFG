@@ -365,6 +365,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="framegen\dlssg\AdaMfgCeiling.h" />
     <ClInclude Include="framegen\dlssg\DlssgPresetPolicy.h" />
     <ClInclude Include="framegen\dlssg\AmpereMfgStatusText.h" />
+    <ClInclude Include="framegen\dlssg\AmpereInternalPolicy.h" />
     <ClInclude Include="framegen\dlssg\AmpereMfgSdli043.h" />
     <ClInclude Include="framegen\dlssg\DlssgRuntimeGeneration.h" />
     <ClInclude Include="framegen\smoothmotion\NVSmooth30Loader.h" />
@@ -384,9 +385,12 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="hooks\FG_Hooks.h" />
     <ClInclude Include="hooks\FgGpuTimeSource.h" />
     <ClInclude Include="hooks\FgForeignPresentPolicy.h" />
+    <ClInclude Include="hooks\FgWrappedSwapchainPolicy.h" />
     <ClInclude Include="hooks\Hook_Utils.h" />
     <ClInclude Include="hooks\StreamlineLogPrefs.h" />
     <ClInclude Include="hooks\StreamlineOtaPrefs.h" />
+    <ClInclude Include="hooks\GameDlssgPluginPolicy.h" />
+    <ClInclude Include="hooks\GameDlssgFrameLimit.h" />
     <ClInclude Include="hooks\GameXeFGBlockPolicy.h" />
     <ClInclude Include="hooks\FpsLimitSync.h" />
     <ClInclude Include="hooks\GameXeFG_Hooks.h" />
@@ -1105,6 +1109,7 @@ copy NUL "$(SolutionDir)x64\Release\a\!! EXTRACT ALL FILES TO GAME FOLDER !!" /Y
     <ClInclude Include="shaders\dlssnr\DlssNr_ResidualHistory.h" />
     <ClInclude Include="dlssnr\DlssNr_MenuPresets.h" />
     <ClInclude Include="dlssnr\DlssNr_FinishedReady.h" />
+    <ClInclude Include="dlssnr\DlssNr_FinishedSize.h" />
     <ClInclude Include="dlssnr\DlssNr_ResizeWaitPolicy.h" />
     <ClInclude Include="dlssnr\DlssNr_StreamlinePicture.h" />
     <ClCompile Include="dlssnr\DlssNr_StreamlinePicture.cpp" />

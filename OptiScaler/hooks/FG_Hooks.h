@@ -1,5 +1,6 @@
-#pragma once
+﻿#pragma once
 #include "SysUtils.h"
+#include <d3d12.h>
 #include <dxgi1_6.h>
 
 #include "Hook_Utils.h"
@@ -23,6 +24,11 @@ class FGHooks
     static void SetDx12InteropPresentSC(IDXGISwapChain* pSwapChain, HWND hWnd);
     static void ClearDx12InteropPresentSC(IUnknown* pSwapChain);
     static bool IsDx12InteropPresentSC(IUnknown* pSwapChain);
+
+    // Before a game's FSR FG call creates or destroys its swapchain on hWnd: releases OptiScaler's wrapped swapchain,
+    // unless it sits inside a preserved DLSS-G swapchain (FgWrappedSwapchainPolicy).
+    static void ReleaseWrappedSwapchain(HWND hWnd);
+    static bool KeepsWrappedSwapchain(HWND hWnd);
 
   private:
     using PFN_Present = rewrite_signature<decltype(&IDXGISwapChain::Present)>::type;
@@ -48,6 +54,7 @@ class FGHooks
     inline static PFN_Release o_FGRelease = nullptr;
     inline static PFN_GetFrameLatencyWaitableObject o_FGSCGetFrameLatencyWaitableObject = nullptr;
     inline static HWND _hwnd = nullptr;
+    inline static ID3D12CommandQueue* _swapchainQueue = nullptr;
     inline static IDXGISwapChain* _dx12InteropPresentSC = nullptr;
     inline static HWND _dx12InteropPresentHwnd = nullptr;
     inline static bool _skipResize = false;
@@ -58,6 +65,9 @@ class FGHooks
     inline static double _lastFGFrameTime = -1.0;
 
     static void HookFGSwapchain(IDXGISwapChain* pSwapChain);
+
+    // Keeps State::currentCommandQueue on the queue the real swapchain was created on (FgWrappedSwapchainPolicy)
+    static void TrackSwapchainQueue(IDXGISwapChain* previous, IDXGISwapChain* created);
 
     static HRESULT hkSetFullscreenState(IDXGISwapChain* This, BOOL Fullscreen, IDXGIOutput* pTarget);
     static HRESULT hkGetFullscreenDesc(IDXGISwapChain1* This, DXGI_SWAP_CHAIN_FULLSCREEN_DESC* pDesc);

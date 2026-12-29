@@ -4,6 +4,7 @@
 #include "misc/Quirks.h"
 #include "misc/SkipSpoof.h"
 #include "framegen/IFGFeature_Dx12.h"
+#include "framegen/dlssg/AmpereInternalPolicy.h"
 #include "framegen/dlssg/MfgUnlockerSelect.h"
 #include "misc/HagsPolicy.h"
 #include <inputs/FG/Streamline_Inputs_Dx12.h>
@@ -202,6 +203,8 @@ class State
     AmpereMfgMode ampereMfgMode = AmpereMfgMode::External;
     // Set once at startup (unlock && mode==Internal && !External && !fsrfg-fallback); startup-only
     bool ampereMfgInternalActive = false;
+    // Where Internal mode's FG input came from (AmpereInternalPolicy::ResolveInput); valid while it is active
+    AmpereInternalPolicy::InputSource ampereMfgInternalInput = AmpereInternalPolicy::InputSource::Automatic;
 
     // Streamline FG inputs
     Sl_Inputs_Dx12 slFGInputs = {};

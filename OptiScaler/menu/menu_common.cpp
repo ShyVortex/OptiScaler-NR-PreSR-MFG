@@ -5,6 +5,7 @@
 #if defined(OPTISCALER_RTX40_MFG)
 #include <framegen/dlssg/MfgUnlock.h>
 #endif
+#include <framegen/dlssg/AmpereInternalPolicy.h>
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/AmpereMfgStatusText.h>
 #include <menu/MfgSectionPolicy.h>
@@ -35,6 +36,7 @@
 #include <framegen/nvngx/Nvngx_FG.h>
 
 #include <nvapi/fakenvapi.h>
+#include <hooks/GameDlssgFrameLimit.h>
 #include <hooks/Reflex_Hooks.h>
 #include <low_latency/Reflex2Bridge.h>
 
@@ -1511,6 +1513,19 @@ void MenuCommon::UpdateMenuInputMode(RenderMenuContext& ctx)
     }
 }
 
+namespace
+{
+// FG on/off from the menu or the hotkey. Internal mode always starts with FG on, so there it lasts for the session and
+// never reaches the INI, which keeps the user's own value for other modes.
+void SetFgEnabled(Config& config, const State& state, bool enabled)
+{
+    if (state.ampereMfgInternalActive)
+        config.FGEnabled.set_volatile_value(enabled);
+    else
+        config.FGEnabled = enabled;
+}
+} // namespace
+
 void MenuCommon::HandleMenuShortcuts(RenderMenuContext& ctx)
 {
     auto& state = ctx.state;
@@ -1526,7 +1541,7 @@ void MenuCommon::HandleMenuShortcuts(RenderMenuContext& ctx)
             if (state.activeFgInput != FGInput::NoFG && state.activeFgOutput != FGOutput::NoFG &&
                 (state.currentFGSwapchain != nullptr || state.activeFgInput == FGInput::NvngxFG))
             {
-                config->FGEnabled = !config->FGEnabled.value_or_default();
+                SetFgEnabled(*config, state, !config->FGEnabled.value_or_default());
                 LOG_DEBUG("FG toggle key pressed, setting FGEnabled to {}", config->FGEnabled.value_or_default());
 
                 if (config->FGEnabled.value_or_default())
@@ -1589,6 +1604,7 @@ void MenuCommon::HandleMenuShortcuts(RenderMenuContext& ctx)
             inputReflex2 = false;
             const bool nextEnabled = !config->Reflex2FrameWarp.value_or_default();
             config->Reflex2FrameWarp = nextEnabled;
+            Reflex2Bridge::SetFrameWarpEnabledHint(nextEnabled);
             if (!nextEnabled)
                 OptiInput::RestoreReflex2OriginalMouseRegistration();
             LOG_DEBUG("Reflex 2 toggle key pressed, setting Reflex2FrameWarp to {}", nextEnabled);
@@ -3372,6 +3388,61 @@ void StatusTextWrapped(float menuScale, const char* fmt, ...)
 }
 } // namespace
 
+// Replaces the legacy FG selection while the RTX 20/30 unlocker's Internal mode runs or is chosen for the next start.
+void MenuCommon::RenderAmpereInternalStatus(RenderMenuContext& ctx)
+{
+    auto& state = ctx.state;
+    auto config = ctx.config;
+    const float menuScale = ctx.menuResScale;
+
+    if (!state.ampereMfgInternalActive)
+    {
+        StatusTextWrapped(menuScale, "Internal mode sets up frame generation by itself. Save Settings and restart.");
+        return;
+    }
+
+    const bool custom = state.ampereMfgInternalInput == AmpereInternalPolicy::InputSource::Custom;
+    const char* inputName = state.activeFgInput == FGInput::DLSSG     ? "the game's DLSS-G"
+                            : state.activeFgInput == FGInput::FSRFG   ? "the game's FSR 3.1 FG"
+                            : state.activeFgInput == FGInput::FSRFG30 ? "the game's FSR 3.0 FG"
+                                                                      : "upscaler";
+    StatusTextWrapped(menuScale, "Set up by Internal mode. Input: %s%s. Output: DLSS-G.", inputName,
+                      custom ? " (FGInput in the INI)" : "");
+
+    const auto warn = [&](const char* text)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, toneMapColor(ImVec4(1.f, 0.75f, 0.2f, 1.f)));
+        StatusTextWrapped(menuScale, "%s", text);
+        ImGui::PopStyleColor();
+    };
+
+    if (state.swapchainApi == API::Vulkan)
+    {
+        warn("Internal mode does not support Vulkan games.");
+        return;
+    }
+
+    if (state.activeFgOutput == FGOutput::NoFG)
+    {
+        warn("DLSS-G output could not start. Check that the OptiScaler\\streamline folder is complete.");
+        return;
+    }
+
+    if (!AmpereInternalPolicy::OffersUpscalerInput(state.ampereMfgInternalInput, state.dlssgDetectedInterpolationCount))
+        return;
+
+    // Already reset, by this button: only the restart is missing.
+    if (!config->FGInput.has_value())
+    {
+        StatusTextWrapped(menuScale, "Upscaler input chosen. Save Settings and restart to apply this change.");
+        return;
+    }
+
+    warn("No frames are being generated. Turn frame generation on in the game's settings, or use the upscaler input.");
+    if (ImGui::Button("Use upscaler input (restart)##ampereInternal"))
+        config->FGInput = std::optional<FGInput> {};
+}
+
 void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
 {
     auto& state = ctx.state;
@@ -3458,6 +3529,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         // separate RTX 40 and RTX 20/30 checkboxes had.
         auto applyUnlocker = [&](bool enabled, MfgUnlockerSelect::Choice choice)
         {
+            const bool hadAmpere = config->FGDLSSGAmpereMfgUnlock.value_or_default();
             config->FGDLSSGMfgUnlock = enabled;
             config->FGDLSSGMfgUnlocker = std::string(MfgUnlockerSelect::ChoiceName(choice));
 
@@ -3468,6 +3540,24 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
             const auto flags = MfgSectionPolicy::FlagsFor(owner);
             config->FGDLSSGAdaMfgUnlock = flags.ada;
             config->FGDLSSGAmpereMfgUnlock = flags.turingAmpere;
+
+            // Leaving the RTX 20/30 unlocker: take back what it had set (AmpereInternalPolicy.h).
+            const bool internalMode = config->FGDLSSGAmpereMfgMode.value_or("External") == "Internal";
+            if (AmpereInternalPolicy::ClearsExternal(hadAmpere, flags.turingAmpere, internalMode))
+                config->ExternalFrameGeneration = false;
+
+            if (hadAmpere && !flags.turingAmpere && state.ampereMfgInternalActive)
+            {
+                // Show and save the user's own FG settings again; the running session keeps state.activeFg*.
+                config->FGInput = config->FGInput.value_for_config();
+                config->FGOutput = config->FGOutput.value_for_config();
+                config->FGNvngxReplacement = config->FGNvngxReplacement.value_for_config();
+            }
+
+            if (AmpereInternalPolicy::ClearsDlssgOutput(
+                    hadAmpere, owner != MfgUnlockerSelect::Owner::None, MfgUnlockerSelect::IsTuringAmpere(mfgView.arch),
+                    config->FGOutput.value_for_config(), config->FGNvngxReplacement.value_for_config()))
+                config->FGOutput = std::optional<FGOutput> {};
 
             if (owner == MfgUnlockerSelect::Owner::None)
                 return;
@@ -3798,12 +3888,17 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
             {
                 const char* storedAmpereModeOptions[] = { "External", "Internal" };
                 config->FGDLSSGAmpereMfgMode = std::string(storedAmpereModeOptions[ampereModeIdx]);
+
+                // External FG follows the mode while the unlocker is on.
+                if (config->FGDLSSGAmpereMfgUnlock.value_or_default())
+                    config->ExternalFrameGeneration = ampereModeIdx == 0;
             }
             ShowHelpMarker("External: forces External FG mode; the game or unlocker controls MFG (historic "
                            "default).\n"
                            "Internal: keeps OptiScaler's own FG route active and serves DLSS-G through the "
-                           "sideloaded dlssg_sm86 runtime on SM86/SM75. Requires FGOutput=dlssg; the FG Nvngx "
-                           "replacement stays None. Experimental and startup-only.\n"
+                           "sideloaded dlssg_sm86 runtime on SM86/SM75. The FG input and output are set up "
+                           "automatically; your own FG settings come back when you leave this mode. Experimental "
+                           "and startup-only.\n"
                            "Save Settings and restart to apply.");
 
             // Startup-only mode: hint while the saved config differs from the session (Ada unlock idiom).
@@ -3847,6 +3942,14 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     "Keep this at Factory default (4X) or higher so in-game menus remain accessible.\n\n"
                     "Save Settings and restart to apply.");
             }
+
+            // The game's own Streamline may accept fewer generated frames than the unlocker offers
+            const auto gameFrameLimit = GameDlssgFrameLimit::Current();
+            if (GameDlssgFrameLimit::GameHoldsBack(state.externalFrameGeneration,
+                                                   state.ampereMfgMode != AmpereMfgMode::Internal &&
+                                                       AmpereMfgLoader::LastStatus().DllLoaded,
+                                                   gameFrameLimit))
+                StatusTextWrapped(menuScale, "%s", GameDlssgFrameLimit::NoteText(gameFrameLimit).c_str());
 
             if (!dmfgActive && maxFrames == 1)
             {
@@ -4270,6 +4373,45 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         const bool externalActive = config->ExternalFrameGeneration.value_or_default();
         const bool disableXeMfg = !xeUnlock && (adaActive || ampereActive || externalActive || isVulkan);
 
+        // Sets the FG pipeline for the chosen source. A session that runs Internal mode or External FG only stores it
+        // for the next start: its own FG must not be switched under the running game.
+        const bool xeLiveSwitch = !state.externalFrameGeneration && !state.ampereMfgInternalActive;
+        auto applyXePipeline = [&]()
+        {
+            const bool injected = config->XeMfgSourceValue() == XeMfgSource::OptiScaler;
+            const auto input = injected ? FGInput::Upscaler : FGInput::DLSSG;
+            const int maxFrames = std::clamp(config->XeMfgMaxFrames.value_or(3), 1, 5);
+
+            config->FGEnabled = true;
+            config->FGInput = input;
+            config->FGOutput = FGOutput::XeFG;
+            config->FGNvngxReplacement = FGNvngxReplacement::None;
+            if (injected)
+                config->FGXeFGInterpolationCount = maxFrames;
+
+            if (!xeLiveSwitch)
+                return;
+
+            state.activeFgInput = input;
+            state.activeFgOutput = FGOutput::XeFG;
+            state.activeFgNvngx = FGNvngxReplacement::None;
+
+            if (injected)
+            {
+                fakenvapi::init(true);
+                XeFGProxy::InitXeFG();
+                if (XeFGProxy::Module() != nullptr)
+                    XeMfgLoader::TryApply(XeFGProxy::Module());
+                else
+                    XeMfgLoader::TryApply();
+
+                if (state.currentFG != nullptr && !state.currentFG->IsPassthrough())
+                    state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(maxFrames));
+            }
+
+            state.fgChanged = true;
+        };
+
         if (disableXeMfg)
         {
             ImGui::BeginDisabled();
@@ -4310,53 +4452,19 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     config->FGDLSSGSmoothMotion = false;
                     NvApiHooks::ApplySmoothMotionDrs(false);
 
-                    if (config->XeMfgSourceValue() == XeMfgSource::OptiScaler)
-                    {
-                        config->FGEnabled = true;
-                        config->FGInput = FGInput::Upscaler;
-                        config->FGOutput = FGOutput::XeFG;
-                        config->FGNvngxReplacement = FGNvngxReplacement::None;
-
-                        state.activeFgInput = FGInput::Upscaler;
-                        state.activeFgOutput = FGOutput::XeFG;
-                        state.activeFgNvngx = FGNvngxReplacement::None;
-
-                        const int maxFrames = std::clamp(config->XeMfgMaxFrames.value_or(3), 1, 5);
-                        config->FGXeFGInterpolationCount = maxFrames;
-
-                        fakenvapi::init(true);
-                        XeFGProxy::InitXeFG();
-                        if (XeFGProxy::Module() != nullptr)
-                            XeMfgLoader::TryApply(XeFGProxy::Module());
-                        else
-                            XeMfgLoader::TryApply();
-
-                        if (state.currentFG != nullptr && !state.currentFG->IsPassthrough())
-                            state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(maxFrames));
-
-                        state.fgChanged = true;
-                    }
-                    else
-                    {
-                        config->FGEnabled = true;
-                        config->FGInput = FGInput::DLSSG;
-                        config->FGOutput = FGOutput::XeFG;
-                        config->FGNvngxReplacement = FGNvngxReplacement::None;
-
-                        state.activeFgInput = FGInput::DLSSG;
-                        state.activeFgOutput = FGOutput::XeFG;
-                        state.activeFgNvngx = FGNvngxReplacement::None;
-                        state.fgChanged = true;
-                    }
+                    applyXePipeline();
                 }
                 else
                 {
                     if (config->XeMfgSourceValue() == XeMfgSource::OptiScaler)
                     {
-                        config->FGEnabled = false;
                         config->FGInput = FGInput::NoFG;
-                        state.activeFgInput = FGInput::NoFG;
-                        state.fgChanged = true;
+                        if (xeLiveSwitch)
+                        {
+                            config->FGEnabled = false;
+                            state.activeFgInput = FGInput::NoFG;
+                            state.fgChanged = true;
+                        }
                     }
                 }
             }
@@ -4385,44 +4493,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
             if (ImGui::Combo("Input Source (restart)##xemfg_source", &sourceIdx, sourceLabels, 2))
             {
                 config->XeMfgSourceType = sourceIdx;
-                if (sourceIdx == static_cast<int>(XeMfgSource::OptiScaler))
-                {
-                    config->FGEnabled = true;
-                    config->FGInput = FGInput::Upscaler;
-                    config->FGOutput = FGOutput::XeFG;
-                    config->FGNvngxReplacement = FGNvngxReplacement::None;
-
-                    state.activeFgInput = FGInput::Upscaler;
-                    state.activeFgOutput = FGOutput::XeFG;
-                    state.activeFgNvngx = FGNvngxReplacement::None;
-
-                    const int maxFrames = std::clamp(config->XeMfgMaxFrames.value_or(3), 1, 5);
-                    config->FGXeFGInterpolationCount = maxFrames;
-
-                    fakenvapi::init(true);
-                    XeFGProxy::InitXeFG();
-                    if (XeFGProxy::Module() != nullptr)
-                        XeMfgLoader::TryApply(XeFGProxy::Module());
-                    else
-                        XeMfgLoader::TryApply();
-
-                    if (state.currentFG != nullptr && !state.currentFG->IsPassthrough())
-                        state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(maxFrames));
-
-                    state.fgChanged = true;
-                }
-                else
-                {
-                    config->FGEnabled = true;
-                    config->FGInput = FGInput::DLSSG;
-                    config->FGOutput = FGOutput::XeFG;
-                    config->FGNvngxReplacement = FGNvngxReplacement::None;
-
-                    state.activeFgInput = FGInput::DLSSG;
-                    state.activeFgOutput = FGOutput::XeFG;
-                    state.activeFgNvngx = FGNvngxReplacement::None;
-                    state.fgChanged = true;
-                }
+                applyXePipeline();
             }
             ShowHelpMarker(
                 "Determines how frame generation inputs (depth, motion vectors, HUD) are fed into XeFG:\n"
@@ -4594,7 +4665,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                         config->FGXeFGInterpolationCount = change.savedFrames;
                     if (change.setCeiling && XeMfgLoader::IsEnabled())
                         XeMfgLoader::SetMaxGeneratedFrames(static_cast<uint32_t>(change.savedFrames));
-                    if (change.requestCount && !dynamicOn && state.currentFG != nullptr &&
+                    if (change.requestCount && !dynamicOn && state.currentFG != nullptr && xeLiveSwitch &&
                         !state.currentFG->IsPassthrough())
                         state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(change.savedFrames));
                 }
@@ -4624,7 +4695,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
                     {
                         const int fixedFrames = XeMfgOffPolicy::ClampFrames(savedFrames);
                         config->FGXeFGInterpolationCount = fixedFrames;
-                        if (state.currentFG != nullptr && !state.currentFG->IsPassthrough())
+                        if (xeLiveSwitch && state.currentFG != nullptr && !state.currentFG->IsPassthrough())
                             state.currentFG->RequestInterpolatedFrameCount(static_cast<uint32_t>(fixedFrames));
                     }
                 }
@@ -5015,6 +5086,11 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         return;
     }
 
+    // Internal mode sets the FG input, output and Nvngx replacement itself: no selection, and the checks below must not
+    // reset the session's values.
+    const bool hideFgSelection = AmpereInternalPolicy::HideLegacySelection(
+        state.ampereMfgInternalActive, ampereActive, config->FGDLSSGAmpereMfgMode.value_or("External") == "Internal");
+
     /// FG INPUTS
     static std::vector<MenuOption<FGInput>> inputOptions;
     inputOptions.clear();
@@ -5076,7 +5152,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
     auto constexpr fsrfg30InputIndex = (uint32_t) FGInput::FSRFG30;
     inputOptions[fsrfg30InputIndex].set_disabled(state.swapchainApi != API::DX12, "Unsupported API");
 
-    if (!config->FGInput.has_value())
+    if (!hideFgSelection && !config->FGInput.has_value())
         config->FGInput = config->FGInput.value_or_default(); // need to have a value before combo
 
     /// FG OUTPUTS
@@ -5137,7 +5213,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
     outputOptions[xefgOutputIndex].set_disabled(state.swapchainApi == API::Vulkan, "Unsupported API");
     // Unsupported FG input selected
     const auto currentInputIndex = (uint32_t) state.activeFgInput;
-    if (config->FGInput != FGInput::NoFG && inputOptions.size() > currentInputIndex &&
+    if (!hideFgSelection && config->FGInput != FGInput::NoFG && inputOptions.size() > currentInputIndex &&
         inputOptions[currentInputIndex].disabled && state.activeFgInput == config->FGInput)
     {
         LOG_WARN("Resetting FGInput to NoFG: {}", inputOptions[currentInputIndex].label);
@@ -5150,7 +5226,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
 
     // Unsupported FG output selected
     const auto currentOutputIndex = (uint32_t) state.activeFgOutput;
-    if (config->FGOutput != FGOutput::NoFG && outputOptions.size() > currentOutputIndex &&
+    if (!hideFgSelection && config->FGOutput != FGOutput::NoFG && outputOptions.size() > currentOutputIndex &&
         outputOptions[currentOutputIndex].disabled && state.activeFgOutput == config->FGOutput)
     {
         LOG_WARN("Resetting FGOutput to NoFG: {}", outputOptions[currentOutputIndex].label);
@@ -5158,7 +5234,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         state.activeFgOutput = FGOutput::NoFG;
     }
 
-    if (!config->FGOutput.has_value())
+    if (!hideFgSelection && !config->FGOutput.has_value())
         config->FGOutput = config->FGOutput.value_or_default(); // need to have a value before combo
 
     /// FG NVNGX REPLACEMENT
@@ -5186,12 +5262,12 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
     bool replaceFgOutputWithNvngx = false;
     bool showNvngxFgDowndown = false;
 
-    if (config->FGInput == FGInput::NvngxFG)
+    if (!hideFgSelection && config->FGInput == FGInput::NvngxFG)
     {
         config->FGOutput = FGOutput::NoFG;
         replaceFgOutputWithNvngx = true;
     }
-    else if (config->FGOutput == FGOutput::DLSSG)
+    else if (!hideFgSelection && config->FGOutput == FGOutput::DLSSG)
     {
         showNvngxFgDowndown = true;
     }
@@ -5223,14 +5299,16 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
 
     // TODO: Automatically switch to any other option
 
-    if (!config->FGNvngxReplacement.has_value())
+    if (!hideFgSelection && !config->FGNvngxReplacement.has_value())
         config->FGNvngxReplacement = config->FGNvngxReplacement.value_or_default(); // need to have a value before combo
 
     if (state.activeFgInput != FGInput::ForceXeLL)
     {
         ImGui::SeparatorText("Frame Generation");
 
-        if (ImGui::BeginTable("fgSelection", 2, ImGuiTableFlags_SizingStretchSame))
+        if (hideFgSelection)
+            RenderAmpereInternalStatus(ctx);
+        else if (ImGui::BeginTable("fgSelection", 2, ImGuiTableFlags_SizingStretchSame))
         {
             ImGui::TableNextColumn();
 
@@ -5278,8 +5356,10 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
 
         const bool nvngxFgChanged = (replaceFgOutputWithNvngx || showNvngxFgDowndown) &&
                                     state.activeFgNvngx != config->FGNvngxReplacement.value_or_default();
-        state.fgSettingsChanged = state.activeFgOutput != config->FGOutput.value_or_default() ||
-                                  state.activeFgInput != config->FGInput.value_or_default() || nvngxFgChanged;
+        // Hidden selection: the unlocker section above already says when a restart is needed.
+        state.fgSettingsChanged =
+            !hideFgSelection && (state.activeFgOutput != config->FGOutput.value_or_default() ||
+                                 state.activeFgInput != config->FGInput.value_or_default() || nvngxFgChanged);
 
         if (state.fgSettingsChanged)
         {
@@ -6151,7 +6231,7 @@ void MenuCommon::RenderFrameGenerationRuntimeSettings(RenderMenuContext& ctx)
         bool fgActive = config->FGEnabled.value_or_default();
         if (ImGui::Checkbox("Active##4", &fgActive))
         {
-            config->FGEnabled = fgActive;
+            SetFgEnabled(*config, state, fgActive);
             LOG_DEBUG("Enabled set FGEnabled: {}", fgActive);
 
             if (config->FGEnabled.value_or_default())

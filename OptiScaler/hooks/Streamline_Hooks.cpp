@@ -3,6 +3,8 @@
 #include "Streamline_Hooks.h"
 #include "StreamlineLogPrefs.h"
 #include "StreamlineOtaPrefs.h"
+#include "GameDlssgPluginPolicy.h"
+#include "GameDlssgFrameLimit.h"
 #if defined(OPTISCALER_RTX40_MFG)
 #include <framegen/dlssg/MfgUnlock.h>
 #endif
@@ -91,6 +93,9 @@ void StreamlineHooks::streamlineLogCallback(sl::LogType type, const char* msg)
     if (msg == nullptr)
         return;
 
+    if (type == sl::LogType::eInfo)
+        GameDlssgFrameLimit::NoteMessage(msg);
+
     // On Linux/Proton, Streamline's RSYNC Reflex/DMFG timing calls fail every frame across all worker threads.
     // Because OptiScaler flushes every log line synchronously, unbounded logging of this message stalls render threads.
     if (type == sl::LogType::eError && State::Instance().isRunningOnLinux &&
@@ -135,6 +140,41 @@ void StreamlineHooks::streamlineLogCallback(sl::LogType type, const char* msg)
         o_logCallback(type, msg);
 }
 
+// Set once hkslInit has taken DLSS-G away from the game's Streamline
+static std::atomic<bool> g_gameDlssgRemoved { false };
+
+// OptiScaler generates the frames itself (GameDlssgPluginPolicy.h)
+static bool OwnsFgOutput(bool xeMfgMayOwn)
+{
+    const auto& state = State::Instance();
+    return GameDlssgPluginPolicy::OwnsOutput(state.activeFgOutput == FGOutput::DLSSG,
+                                             state.activeFgOutput == FGOutput::XeFG, XeMfgLoader::EnabledForSession(),
+                                             xeMfgMayOwn);
+}
+
+// A stored sl.dlss_g function may be called only while the game's Streamline kept the plugin
+static bool MayCallGameDlssg(bool hasFunction)
+{
+    const bool removed = g_gameDlssgRemoved.load(std::memory_order_acquire);
+    return GameDlssgPluginPolicy::MayCallPlugin(hasFunction, removed, State::Instance().activeFgInput == FGInput::DLSSG,
+                                                OwnsFgOutput(removed));
+}
+
+static bool GameDlssgHasNoSay()
+{
+    return GameDlssgPluginPolicy::GameHasNoSay(State::Instance().activeFgInput == FGInput::DLSSG,
+                                               OwnsFgOutput(g_gameDlssgRemoved.load(std::memory_order_acquire)));
+}
+
+namespace
+{
+std::atomic<bool> g_reflex2NonExternalHooksAttached { false };
+std::atomic<bool> g_slSetTagAttached { false };
+std::atomic<bool> g_slSetTagForFrameAttached { false };
+std::atomic<bool> g_slSetConstantsAttached { false };
+std::atomic<bool> g_slGetFeatureFunctionAttached { false };
+} // namespace
+
 sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVersion)
 {
     LOG_FUNC();
@@ -151,6 +191,9 @@ sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVe
 
     // renderAPI is optional so need to be careful, should only matter for Vulkan
     renderApi = localPref.renderAPI;
+    const bool isD3D12Compat = renderApi != sl::RenderAPI::eD3D11 && renderApi != sl::RenderAPI::eVulkan;
+    Reflex2Bridge::SetStreamlineContext(
+        isD3D12Compat, isD3D12Compat && g_reflex2NonExternalHooksAttached.load(std::memory_order_acquire));
 
     State::Instance().slFGInputs.reportEngineType(localPref.engine);
 
@@ -273,13 +316,15 @@ sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVe
         }
     }
 
-    if (State::Instance().activeFgInput == FGInput::DLSSG || State::Instance().activeFgOutput == FGOutput::DLSSG)
+    if (GameDlssgPluginPolicy::RemovedFromGame(State::Instance().activeFgInput == FGInput::DLSSG,
+                                               OwnsFgOutput(renderApi != sl::RenderAPI::eVulkan)))
     {
         std::vector<sl::Feature> localFeaturesToLoad(pref.featuresToLoad, pref.featuresToLoad + pref.numFeaturesToLoad);
         std::erase(localFeaturesToLoad, sl::kFeatureDLSS_G);
 
         localPref.featuresToLoad = localFeaturesToLoad.data();
         localPref.numFeaturesToLoad = localFeaturesToLoad.size();
+        g_gameDlssgRemoved.store(true, std::memory_order_release);
 
         // return so that localFeaturesToLoad is valid
         return o_slInit(localPref, sdkVersion);
@@ -291,7 +336,19 @@ sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVe
 sl::Result StreamlineHooks::hkslIsFeatureSupported(sl::Feature feature, const sl::AdapterInfo& adapterInfo)
 {
     if (feature == sl::kFeatureDLSS_G)
+    {
+        // The game's DLSS-G would do nothing: let its menu grey the option out
+        if (GameDlssgHasNoSay())
+        {
+            static std::atomic<bool> logged { false };
+            if (!logged.exchange(true))
+                LOG_INFO("Reporting DLSS-G as not supported to the game: OptiScaler generates the frames itself");
+
+            return sl::Result::eErrorFeatureNotSupported;
+        }
+
         return sl::Result::eOk;
+    }
 
     return o_slIsFeatureSupported(feature, adapterInfo);
 }
@@ -300,7 +357,7 @@ sl::Result StreamlineHooks::hkslIsFeatureLoaded(sl::Feature feature, bool& loade
 {
     if (feature == sl::kFeatureDLSS_G)
     {
-        loaded = true;
+        loaded = !GameDlssgHasNoSay();
         return sl::Result::eOk;
     }
 
@@ -364,45 +421,77 @@ static sl::Result dummy_slDLSSGSetOptions(const sl::ViewportHandle& viewport, co
 namespace
 {
 using PFnSlPCLSetMarkerReflex2 = decltype(&slPCLSetMarker);
-PFnSlPCLSetMarkerReflex2 g_oReflex2_slPCLSetMarker = nullptr;
-PFnSlPCLSetMarkerReflex2 g_oReflex2_slReflexSetMarker = nullptr;
+std::atomic<PFnSlPCLSetMarkerReflex2> g_oReflex2_slPCLSetMarker { nullptr };
+std::atomic<PFnSlPCLSetMarkerReflex2> g_oReflex2_slReflexSetMarker { nullptr };
+std::atomic<bool> g_loggedReflex2PclMarkerConflict { false };
+std::atomic<bool> g_loggedReflex2ReflexMarkerConflict { false };
 
 sl::Result hkReflex2_slPCLSetMarkerCommon(sl::PCLMarker marker, const sl::FrameToken& frame)
 {
     Reflex2Bridge::OnStreamlineMarker(static_cast<uint32_t>(marker), static_cast<uint32_t>(frame));
-    return g_oReflex2_slPCLSetMarker ? g_oReflex2_slPCLSetMarker(marker, frame) : sl::Result::eOk;
+    auto original = g_oReflex2_slPCLSetMarker.load(std::memory_order_acquire);
+    return original ? original(marker, frame) : sl::Result::eOk;
 }
 
 sl::Result hkReflex2_slReflexSetMarkerCommon(sl::PCLMarker marker, const sl::FrameToken& frame)
 {
     Reflex2Bridge::OnStreamlineMarker(static_cast<uint32_t>(marker), static_cast<uint32_t>(frame));
-    return g_oReflex2_slReflexSetMarker ? g_oReflex2_slReflexSetMarker(marker, frame) : sl::Result::eOk;
+    auto original = g_oReflex2_slReflexSetMarker.load(std::memory_order_acquire);
+    return original ? original(marker, frame) : sl::Result::eOk;
 }
 
 void wrapReflex2MarkerFunction(const char* functionName, void*& function)
 {
-    if (function == nullptr || functionName == nullptr || !Reflex2Bridge::IsRuntimeAvailable() ||
-        !Config::Instance()->Reflex2FrameWarp.value_or_default())
+    if (function == nullptr || functionName == nullptr || !Reflex2Bridge::IsRuntimeAvailable())
         return;
 
     if (strcmp(functionName, "slPCLSetMarker") == 0 &&
-        function != reinterpret_cast<void*>(&hkReflex2_slPCLSetMarkerCommon))
+        function != reinterpret_cast<void*>(&hkReflex2_slPCLSetMarkerCommon) &&
+        function != reinterpret_cast<void*>(&StreamlineHooks::hkslPCLSetMarker))
     {
-        g_oReflex2_slPCLSetMarker = reinterpret_cast<PFnSlPCLSetMarkerReflex2>(function);
-        function = reinterpret_cast<void*>(&hkReflex2_slPCLSetMarkerCommon);
+        const auto target = reinterpret_cast<PFnSlPCLSetMarkerReflex2>(function);
+        PFnSlPCLSetMarkerReflex2 expected = nullptr;
+        if (g_oReflex2_slPCLSetMarker.compare_exchange_strong(expected, target, std::memory_order_acq_rel,
+                                                              std::memory_order_acquire) ||
+            expected == target)
+        {
+            function = reinterpret_cast<void*>(&hkReflex2_slPCLSetMarkerCommon);
+        }
+        else if (!g_loggedReflex2PclMarkerConflict.exchange(true, std::memory_order_acq_rel))
+        {
+            LOG_WARN("Reflex2: ignoring different slPCLSetMarker target {:p} (already wrapping {:p})",
+                     reinterpret_cast<void*>(target), reinterpret_cast<void*>(expected));
+        }
     }
     else if (strcmp(functionName, "slReflexSetMarker") == 0 &&
-             function != reinterpret_cast<void*>(&hkReflex2_slReflexSetMarkerCommon))
+             function != reinterpret_cast<void*>(&hkReflex2_slReflexSetMarkerCommon) &&
+             function != reinterpret_cast<void*>(&StreamlineHooks::hkslReflexSetMarker) &&
+             function != reinterpret_cast<void*>(&StreamlineHooks::hkslPCLSetMarker))
     {
-        g_oReflex2_slReflexSetMarker = reinterpret_cast<PFnSlPCLSetMarkerReflex2>(function);
-        function = reinterpret_cast<void*>(&hkReflex2_slReflexSetMarkerCommon);
+        const auto target = reinterpret_cast<PFnSlPCLSetMarkerReflex2>(function);
+        PFnSlPCLSetMarkerReflex2 expected = nullptr;
+        if (g_oReflex2_slReflexSetMarker.compare_exchange_strong(expected, target, std::memory_order_acq_rel,
+                                                                 std::memory_order_acquire) ||
+            expected == target)
+        {
+            function = reinterpret_cast<void*>(&hkReflex2_slReflexSetMarkerCommon);
+        }
+        else if (!g_loggedReflex2ReflexMarkerConflict.exchange(true, std::memory_order_acq_rel))
+        {
+            LOG_WARN("Reflex2: ignoring different slReflexSetMarker target {:p} (already wrapping {:p})",
+                     reinterpret_cast<void*>(target), reinterpret_cast<void*>(expected));
+        }
     }
 }
 } // namespace
 
 sl::Result StreamlineHooks::hkslGetFeatureFunction(sl::Feature feature, const char* functionName, void*& function)
 {
-    if (!State::Instance().externalFrameGeneration && feature == sl::kFeatureDLSS_G)
+    const bool hijackDlssg = State::Instance().activeFgInput == FGInput::DLSSG ||
+                             Config::Instance()->FGDLSSGAmpereMfgUnlock.value_or_default() ||
+                             XeMfgLoader::EnabledForSession();
+
+    if (hijackDlssg && !State::Instance().externalFrameGeneration && feature == sl::kFeatureDLSS_G)
     {
         if (strcmp(functionName, "slDLSSGSetOptions") == 0)
         {
@@ -420,7 +509,7 @@ sl::Result StreamlineHooks::hkslGetFeatureFunction(sl::Feature feature, const ch
     }
 
     auto result = o_slGetFeatureFunction(feature, functionName, function);
-    if (feature == sl::kFeatureDLSS_G && (result != sl::Result::eOk || function == nullptr))
+    if (hijackDlssg && feature == sl::kFeatureDLSS_G && (result != sl::Result::eOk || function == nullptr))
     {
         if (strcmp(functionName, "slDLSSGSetOptions") == 0)
         {
@@ -435,7 +524,7 @@ sl::Result StreamlineHooks::hkslGetFeatureFunction(sl::Feature feature, const ch
         }
     }
 
-    if (result == sl::Result::eOk)
+    if (result == sl::Result::eOk && renderApi != sl::RenderAPI::eD3D11 && renderApi != sl::RenderAPI::eVulkan)
         wrapReflex2MarkerFunction(functionName, function);
 
     return result;
@@ -444,9 +533,12 @@ sl::Result StreamlineHooks::hkslGetFeatureFunction(sl::Feature feature, const ch
 sl::Result StreamlineHooks::hkslSetTag(const sl::ViewportHandle& viewport, const sl::ResourceTag* tags,
                                        uint32_t numTags, sl::CommandBuffer* cmdBuffer)
 {
+    const bool fgNeedsTags =
+        State::Instance().activeFgInput == FGInput::NvngxFG || State::Instance().activeFgInput == FGInput::DLSSG;
     if (renderApi == sl::RenderAPI::eD3D11 || renderApi == sl::RenderAPI::eVulkan)
     {
-        LOG_ERROR("hkslSetTag only supports DX12");
+        if (fgNeedsTags)
+            LOG_ERROR("hkslSetTag only supports DX12");
         return o_slSetTag(viewport, tags, numTags, cmdBuffer);
     }
 
@@ -539,9 +631,12 @@ sl::Result StreamlineHooks::hkslSetTagForFrame(const sl::FrameToken& frame, cons
                                                const sl::ResourceTag* resources, uint32_t numResources,
                                                sl::CommandBuffer* cmdBuffer)
 {
+    const bool fgNeedsTags =
+        State::Instance().activeFgInput == FGInput::NvngxFG || State::Instance().activeFgInput == FGInput::DLSSG;
     if (renderApi == sl::RenderAPI::eD3D11 || renderApi == sl::RenderAPI::eVulkan)
     {
-        LOG_ERROR("hkslSetTagForFrame only supports DX12");
+        if (fgNeedsTags)
+            LOG_ERROR("hkslSetTagForFrame only supports DX12");
         return o_slSetTagForFrame(frame, viewport, resources, numResources, cmdBuffer);
     }
 
@@ -730,6 +825,7 @@ namespace
 {
 std::atomic<sl::RenderAPI> g_externalRenderApi { sl::RenderAPI::eCount };
 void attachExternalReflex2ObserveHooks();
+bool isExternalReflex2HooksAttached();
 } // namespace
 
 // External FG: only Streamline's log is redirected. Plugin paths, features to load, engine and flags stay exactly as
@@ -750,11 +846,15 @@ sl::Result StreamlineHooks::hkslInit_logOnly(const sl::Preferences& pref, uint64
 
     const auto result = o_slInit_logOnly(localPref, sdkVersion);
     LOG_INFO("External FG: slInit result {} (renderAPI={})", static_cast<int>(result), static_cast<int>(renderApi));
-    if (result == sl::Result::eOk && Reflex2ExternalPolicy::ShouldObserveExternalApi(
-                                         renderApi == sl::RenderAPI::eD3D12, Reflex2Bridge::IsRuntimeAvailable(),
-                                         Config::Instance()->Reflex2FrameWarp.value_or_default()))
+    if (result == sl::Result::eOk)
     {
-        attachExternalReflex2ObserveHooks();
+        if (Reflex2ExternalPolicy::ShouldObserveExternalApi(renderApi == sl::RenderAPI::eD3D12,
+                                                            Reflex2Bridge::IsRuntimeAvailable(),
+                                                            Config::Instance()->Reflex2FrameWarp.value_or_default()))
+        {
+            attachExternalReflex2ObserveHooks();
+        }
+        Reflex2Bridge::SetStreamlineContext(renderApi == sl::RenderAPI::eD3D12, isExternalReflex2HooksAttached());
     }
     return result;
 }
@@ -1214,8 +1314,10 @@ sl::Result StreamlineHooks::hkslSetConstants(const sl::Constants& values, const 
     std::scoped_lock lock(setConstantsMutex);
     LOG_TRACE("called with frameIndex: {}, viewport: {}", (unsigned int) frame, (unsigned int) viewport);
 
-    State::Instance().slFGInputs.setConstants(values, (uint32_t) frame);
-    Reflex2Bridge::OnStreamlineConstants(values, (uint32_t) frame);
+    if (State::Instance().activeFgInput == FGInput::NvngxFG || State::Instance().activeFgInput == FGInput::DLSSG)
+        State::Instance().slFGInputs.setConstants(values, (uint32_t) frame);
+    if (renderApi != sl::RenderAPI::eD3D11 && renderApi != sl::RenderAPI::eVulkan)
+        Reflex2Bridge::OnStreamlineConstants(values, (uint32_t) frame);
 
     return o_slSetConstants(values, frame, viewport);
 }
@@ -1272,11 +1374,22 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
 #if defined(OPTISCALER_RTX40_MFG)
     MfgUnlock::TryApply();
 #endif
+    // OptiScaler generates the frames itself and the game's plugin is gone: accept the call and change nothing. Going
+    // on would reset the Reflex frame count of OptiScaler's own DLSS-G output, or put XeFG into passthrough.
+    if (GameDlssgHasNoSay())
+    {
+        static std::atomic<bool> logged { false };
+        if (!logged.exchange(true))
+            LOG_INFO("Game's DLSS-G options are ignored: OptiScaler generates the frames itself");
+
+        return sl::Result::eOk;
+    }
+
     // Unknown versions may have a larger tail than our headers. Preserve the
     // caller's storage and extensions instead of forwarding a sliced temporary.
     if (options.structVersion < 1 || options.structVersion > 5)
     {
-        if (o_slDLSSGSetOptions == nullptr)
+        if (!MayCallGameDlssg(o_slDLSSGSetOptions != nullptr))
             return sl::Result::eErrorInvalidParameter;
 #if defined(OPTISCALER_RTX40_MFG)
         if (MfgUnlock::LastFailure() != MfgUnlock::Failure::None)
@@ -1349,7 +1462,7 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
             }
         }
         const bool nonDlssgFgOutput = state.activeFgOutput == FGOutput::XeFG || state.activeFgOutput == FGOutput::FSRFG;
-        if (o_slDLSSGSetOptions != nullptr &&
+        if (MayCallGameDlssg(o_slDLSSGSetOptions != nullptr) &&
             Reflex2ExternalPolicy::CanSuppressFgFor1xHudless(state.externalFrameGeneration, nonDlssgFgOutput,
                                                              state.activeFgInput == FGInput::DLSSG) &&
             Reflex2Bridge::IsRuntimeAvailable() && Config::Instance()->Reflex2FrameWarp.value_or_default() &&
@@ -1357,7 +1470,7 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
         {
             newOptions.mode = sl::DLSSGMode::eOff;
         }
-        const auto result = (state.activeFgInput == FGInput::DLSSG || o_slDLSSGSetOptions == nullptr)
+        const auto result = !MayCallGameDlssg(o_slDLSSGSetOptions != nullptr)
                                 ? sl::Result::eOk
                                 : NoteDlssgOptionsResult(o_slDLSSGSetOptions(viewport, newOptions));
         if (result == sl::Result::eOk)
@@ -1447,13 +1560,6 @@ sl::Result StreamlineHooks::hkslDLSSGSetOptions(const sl::ViewportHandle& viewpo
         }
         return result;
     };
-
-    // Disable game's DLSSG when we are trying to create our own instance of DLSSG
-    if (state.activeFgInput != FGInput::DLSSG && state.activeFgOutput == FGOutput::DLSSG)
-    {
-        newOptions.mode = sl::DLSSGMode::eOff;
-        return submitOptions();
-    }
 
     // Make DLSSG auto always mean On
     if (newOptions.mode == sl::DLSSGMode::eAuto)
@@ -1546,7 +1652,8 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
 
     // When OptiScaler is routing DLSSG input (e.g. to XeFG), or when native Streamline DLSSG is absent,
     // synthesize valid state directly instead of failing through unloaded/disabled native DLSSG context.
-    if (State::Instance().activeFgInput == FGInput::DLSSG || o_slDLSSGGetState == nullptr)
+    // A non-null pointer is not enough: Streamline drops the plugin after OptiScaler stored it.
+    if (!MayCallGameDlssg(o_slDLSSGGetState != nullptr))
     {
         state.status = sl::DLSSGStatus::eOk;
         state.estimatedVRAMUsageInBytes = static_cast<uint64_t>(300 * 1024) * 1024;
@@ -1558,8 +1665,9 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
             state.numFramesActuallyPresented = fg->GetInterpolatedFrameCount() + 1;
         }
 
+        const bool gameHasNoSay = GameDlssgHasNoSay();
         const unsigned int maximum =
-            State::Instance().activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession()
+            !gameHasNoSay && State::Instance().activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession()
                 ? XeMfgLoader::GameFacingMax(1)
                 : 1;
         if (originalStructVersion >= 2)
@@ -1569,15 +1677,20 @@ sl::Result StreamlineHooks::hkslDLSSGGetState(const sl::ViewportHandle& viewport
         }
 
         const bool dynamicSupported =
-            (fg != nullptr && fg->GetDMFGSupport()) ||
-            (State::Instance().activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession());
+            !gameHasNoSay && ((fg != nullptr && fg->GetDMFGSupport()) ||
+                              (State::Instance().activeFgOutput == FGOutput::XeFG && XeMfgLoader::EnabledForSession()));
         if (originalStructVersion >= 4)
         {
             state.bIsDynamicMFGSupported = dynamicSupported ? sl::Boolean::eTrue : sl::Boolean::eFalse;
         }
 
-        State::Instance().dlssgGameDMFGSupported = dynamicSupported;
-        State::Instance().dlssgMfgMax = maximum <= static_cast<unsigned int>(INT_MAX) ? static_cast<int>(maximum) : 0;
+        // The menu shows these as the game's own DLSS-G limits; OptiScaler's own output does not use them.
+        if (!gameHasNoSay)
+        {
+            State::Instance().dlssgGameDMFGSupported = dynamicSupported;
+            State::Instance().dlssgMfgMax =
+                maximum <= static_cast<unsigned int>(INT_MAX) ? static_cast<int>(maximum) : 0;
+        }
 
         return sl::Result::eOk;
     }
@@ -1904,21 +2017,71 @@ void* StreamlineHooks::hkreflex_slGetPluginFunction(const char* functionName)
         return &hkslReflexSleep;
     }
 
-    // TODO: Hopefully a game doesn't call both, maybe separate
     if (strcmp(functionName, "slReflexSetMarker") == 0 &&
         (State::Instance().gameQuirks & GameQuirk::FixSlSimulationMarkers ||
-         State::Instance().activeFgInput == FGInput::DLSSG))
+         State::Instance().activeFgInput == FGInput::DLSSG || Reflex2Bridge::IsRuntimeAvailable()))
     {
-        o_slPCLSetMarker = (decltype(&slPCLSetMarker)) o_reflex_slGetPluginFunction(functionName);
-        return &hkslPCLSetMarker;
+        o_slReflexSetMarker = (decltype(&slPCLSetMarker)) o_reflex_slGetPluginFunction(functionName);
+        return &hkslReflexSetMarker;
     }
 
     return o_reflex_slGetPluginFunction(functionName);
 }
 
+sl::Result StreamlineHooks::hkslReflexSetMarker(sl::PCLMarker marker, const sl::FrameToken& frame)
+{
+    if (renderApi != sl::RenderAPI::eD3D11 && renderApi != sl::RenderAPI::eVulkan)
+        Reflex2Bridge::OnStreamlineMarker(static_cast<uint32_t>(marker), static_cast<uint32_t>(frame));
+
+    if (State::Instance().gameQuirks & GameQuirk::FixSlSimulationMarkers)
+    {
+        static uint64_t last_simulation_end_id = 0;
+        if (marker == sl::PCLMarker::eSimulationEnd)
+            last_simulation_end_id = frame;
+
+        if (marker == sl::PCLMarker::eSimulationStart && last_simulation_end_id >= frame && o_slGetNewFrameToken)
+        {
+            const uint64_t correction_offset = last_simulation_end_id - frame + 1;
+            uint32_t newFrameId = static_cast<uint32_t>(frame + correction_offset);
+
+            sl::FrameToken* newFramePointer {};
+            auto result = o_slGetNewFrameToken(newFramePointer, &newFrameId);
+
+            if (result == sl::Result::eOk && newFramePointer != nullptr)
+            {
+                LOG_WARN("Simulation start marker sent after end marker, offset: {}", correction_offset);
+                return o_slReflexSetMarker ? o_slReflexSetMarker(marker, *newFramePointer) : sl::Result::eOk;
+            }
+            LOG_WARN("Simulation marker correction token unavailable for frame {}, result {}", newFrameId,
+                     magic_enum::enum_name(result));
+        }
+    }
+
+    if (State::Instance().activeFgInput == FGInput::DLSSG)
+    {
+        if (State::Instance().streamlineVersion.major == 1)
+        {
+            if (marker == sl::PCLMarker::eRenderSubmitStart)
+                State::Instance().s_sl1FGInputs.evaluateState();
+            else if (marker == sl::PCLMarker::ePresentStart)
+                State::Instance().s_sl1FGInputs.markPresent(frame);
+        }
+        else
+        {
+            if (marker == sl::PCLMarker::eRenderSubmitStart)
+                State::Instance().slFGInputs.evaluateState();
+            else if (marker == sl::PCLMarker::ePresentStart)
+                State::Instance().slFGInputs.markPresent(frame);
+        }
+    }
+
+    return o_slReflexSetMarker ? o_slReflexSetMarker(marker, frame) : sl::Result::eOk;
+}
+
 sl::Result StreamlineHooks::hkslPCLSetMarker(sl::PCLMarker marker, const sl::FrameToken& frame)
 {
-    Reflex2Bridge::OnStreamlineMarker(static_cast<uint32_t>(marker), static_cast<uint32_t>(frame));
+    if (renderApi != sl::RenderAPI::eD3D11 && renderApi != sl::RenderAPI::eVulkan)
+        Reflex2Bridge::OnStreamlineMarker(static_cast<uint32_t>(marker), static_cast<uint32_t>(frame));
 
     // if (State::Instance().activeFgOutput == FGOutput::DLSSG && StreamlineProxy::IsD3D12Inited() &&
     //     Config::Instance()->FGDLSSGUseGamesReflexMarkers.value_or_default())
@@ -2009,7 +2172,7 @@ void* StreamlineHooks::hkpcl_slGetPluginFunction(const char* functionName)
 
     if (strcmp(functionName, "slPCLSetMarker") == 0 &&
         (State::Instance().gameQuirks & GameQuirk::FixSlSimulationMarkers ||
-         State::Instance().activeFgInput == FGInput::DLSSG))
+         State::Instance().activeFgInput == FGInput::DLSSG || Reflex2Bridge::IsRuntimeAvailable()))
     {
         o_slPCLSetMarker = (decltype(&slPCLSetMarker)) o_pcl_slGetPluginFunction(functionName);
         return &hkslPCLSetMarker;
@@ -2171,17 +2334,20 @@ void StreamlineHooks::unhookInterposer()
     DetourTransactionBegin();
     DetourUpdateThread(GetCurrentThread());
 
-    if (o_slSetTag)
+    if (o_slSetTag && g_slSetTagAttached.load(std::memory_order_acquire))
         DetourDetach(&(PVOID&) o_slSetTag, hkslSetTag);
 
-    if (o_slSetTagForFrame)
+    if (o_slSetTagForFrame && g_slSetTagForFrameAttached.load(std::memory_order_acquire))
         DetourDetach(&(PVOID&) o_slSetTagForFrame, hkslSetTagForFrame);
 
-    if (o_slSetConstants)
+    if (o_slSetConstants && g_slSetConstantsAttached.load(std::memory_order_acquire))
         DetourDetach(&(PVOID&) o_slSetConstants, hkslSetConstants);
 
     if (o_slEvaluateFeature)
         DetourDetach(&(PVOID&) o_slEvaluateFeature, hkslEvaluateFeature);
+
+    if (o_slGetFeatureFunction && g_slGetFeatureFunctionAttached.load(std::memory_order_acquire))
+        DetourDetach(&(PVOID&) o_slGetFeatureFunction, hkslGetFeatureFunction);
 
     if (o_slInit)
         DetourDetach(&(PVOID&) o_slInit, hkslInit);
@@ -2215,12 +2381,23 @@ void StreamlineHooks::unhookInterposer()
         o_slSetTag = nullptr;
         o_slSetTagForFrame = nullptr;
         o_slEvaluateFeature = nullptr;
+        o_slGetFeatureFunction = nullptr;
         o_slSetConstants = nullptr;
         o_slSetTag_sl1 = nullptr;
         o_slSetConstants_interposer_sl1 = nullptr;
         o_slEvaluateFeature_sl1 = nullptr;
         o_logCallback = nullptr;
         o_logCallback_sl1 = nullptr;
+        g_slSetTagAttached.store(false, std::memory_order_release);
+        g_slSetTagForFrameAttached.store(false, std::memory_order_release);
+        g_slSetConstantsAttached.store(false, std::memory_order_release);
+        g_slGetFeatureFunctionAttached.store(false, std::memory_order_release);
+        g_oReflex2_slPCLSetMarker.store(nullptr, std::memory_order_release);
+        g_oReflex2_slReflexSetMarker.store(nullptr, std::memory_order_release);
+        g_loggedReflex2PclMarkerConflict.store(false, std::memory_order_release);
+        g_loggedReflex2ReflexMarkerConflict.store(false, std::memory_order_release);
+        g_reflex2NonExternalHooksAttached.store(false, std::memory_order_release);
+        Reflex2Bridge::SetStreamlineContext(false, false);
     }
 
     unhookInterposerLogOnly();
@@ -2237,6 +2414,12 @@ using PFnSlGetFeatureFunction = decltype(&slGetFeatureFunction);
 std::mutex g_reflex2ExternalHooksMutex;
 HMODULE g_logOnlyInterposerModule = nullptr;
 bool g_reflex2ExternalHooksAttached = false;
+
+bool isExternalReflex2HooksAttached()
+{
+    std::scoped_lock lock(g_reflex2ExternalHooksMutex);
+    return g_reflex2ExternalHooksAttached;
+}
 
 PFnSlSetTag o_slSetTag_reflex2Only = nullptr;
 PFnSlSetTagForFrame o_slSetTagForFrame_reflex2Only = nullptr;
@@ -2410,8 +2593,11 @@ void StreamlineHooks::unhookInterposerLogOnly()
     g_logOnlyInterposerModule = nullptr;
     g_reflex2ExternalHooksAttached = false;
     g_externalRenderApi.store(sl::RenderAPI::eCount, std::memory_order_release);
-    g_oReflex2_slPCLSetMarker = nullptr;
-    g_oReflex2_slReflexSetMarker = nullptr;
+    g_oReflex2_slPCLSetMarker.store(nullptr, std::memory_order_release);
+    g_oReflex2_slReflexSetMarker.store(nullptr, std::memory_order_release);
+    g_loggedReflex2PclMarkerConflict.store(false, std::memory_order_release);
+    g_loggedReflex2ReflexMarkerConflict.store(false, std::memory_order_release);
+    Reflex2Bridge::SetStreamlineContext(false, false);
 }
 
 // External FG: the game or the external unlocker owns Streamline and DLSS-G, so only slInit is detoured here to
@@ -2591,23 +2777,30 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                 if (o_slEvaluateFeature != nullptr)
                     DetourAttach(&(PVOID&) o_slEvaluateFeature, hkslEvaluateFeature);
 
-                if (State::Instance().activeFgInput == FGInput::NvngxFG ||
-                    State::Instance().activeFgInput == FGInput::DLSSG ||
-                    (Reflex2Bridge::IsRuntimeAvailable() && Config::Instance()->Reflex2FrameWarp.value_or_default()))
+                const bool reflex2RuntimePresent = Reflex2Bridge::IsRuntimeAvailable();
+                const bool attachTagHooks = State::Instance().activeFgInput == FGInput::NvngxFG ||
+                                            State::Instance().activeFgInput == FGInput::DLSSG || reflex2RuntimePresent;
+                bool attachedSetTag = false;
+                bool attachedSetTagForFrame = false;
+                bool attachedSetConstants = false;
+                if (attachTagHooks)
                 {
                     if (o_slSetTag != nullptr)
-                        DetourAttach(&(PVOID&) o_slSetTag, hkslSetTag);
+                        attachedSetTag = DetourAttach(&(PVOID&) o_slSetTag, hkslSetTag) == NO_ERROR;
 
                     if (o_slSetTagForFrame != nullptr)
-                        DetourAttach(&(PVOID&) o_slSetTagForFrame, hkslSetTagForFrame);
+                        attachedSetTagForFrame =
+                            DetourAttach(&(PVOID&) o_slSetTagForFrame, hkslSetTagForFrame) == NO_ERROR;
 
                     if (o_slSetConstants != nullptr)
-                        DetourAttach(&(PVOID&) o_slSetConstants, hkslSetConstants);
+                        attachedSetConstants = DetourAttach(&(PVOID&) o_slSetConstants, hkslSetConstants) == NO_ERROR;
                 }
 
                 const bool ampereMfgActive = Config::Instance()->FGDLSSGAmpereMfgUnlock.value_or_default();
                 const bool xeMfgActive = XeMfgLoader::EnabledForSession();
-                if (State::Instance().activeFgInput == FGInput::DLSSG || ampereMfgActive || xeMfgActive)
+                const bool attachFeatureMeta =
+                    State::Instance().activeFgInput == FGInput::DLSSG || ampereMfgActive || xeMfgActive;
+                if (attachFeatureMeta)
                 {
                     if (o_slIsFeatureSupported != nullptr)
                         DetourAttach(&(PVOID&) o_slIsFeatureSupported, hkslIsFeatureSupported);
@@ -2620,9 +2813,14 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
 
                     if (o_slGetFeatureVersion != nullptr)
                         DetourAttach(&(PVOID&) o_slGetFeatureVersion, hkslGetFeatureVersion);
+                }
 
-                    if (o_slGetFeatureFunction != nullptr)
-                        DetourAttach(&(PVOID&) o_slGetFeatureFunction, hkslGetFeatureFunction);
+                const bool attachGetFeatureFn = attachFeatureMeta || reflex2RuntimePresent;
+                bool attachedGetFeatureFn = false;
+                if (attachGetFeatureFn && o_slGetFeatureFunction != nullptr)
+                {
+                    attachedGetFeatureFn =
+                        DetourAttach(&(PVOID&) o_slGetFeatureFunction, hkslGetFeatureFunction) == NO_ERROR;
                 }
 
                 // if (o_slAllocateResources != nullptr)
@@ -2651,6 +2849,24 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                     o_slGetFeatureRequirements = nullptr;
                     o_slGetFeatureVersion = nullptr;
                     o_slGetFeatureFunction = nullptr;
+                    g_slSetTagAttached.store(false, std::memory_order_release);
+                    g_slSetTagForFrameAttached.store(false, std::memory_order_release);
+                    g_slSetConstantsAttached.store(false, std::memory_order_release);
+                    g_slGetFeatureFunctionAttached.store(false, std::memory_order_release);
+                    g_reflex2NonExternalHooksAttached.store(false, std::memory_order_release);
+                    Reflex2Bridge::SetStreamlineContext(true, false);
+                }
+                else
+                {
+                    g_slSetTagAttached.store(attachedSetTag, std::memory_order_release);
+                    g_slSetTagForFrameAttached.store(attachedSetTagForFrame, std::memory_order_release);
+                    g_slSetConstantsAttached.store(attachedSetConstants, std::memory_order_release);
+                    g_slGetFeatureFunctionAttached.store(attachedGetFeatureFn, std::memory_order_release);
+                    const bool reflex2Attached = attachTagHooks && attachGetFeatureFn &&
+                                                 (attachedSetTag || attachedSetTagForFrame) && attachedSetConstants &&
+                                                 attachedGetFeatureFn;
+                    g_reflex2NonExternalHooksAttached.store(reflex2Attached, std::memory_order_release);
+                    Reflex2Bridge::SetStreamlineContext(true, reflex2Attached);
                 }
             }
         }

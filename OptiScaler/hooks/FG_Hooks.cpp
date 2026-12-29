@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include <dlssnr/DlssNr.h>
 #include "FG_Hooks.h"
+#include "FgWrappedSwapchainPolicy.h"
 #include <Config.h>
 
 #include <framegen/ffx/FSRFG_Dx12.h>
@@ -9,6 +10,8 @@
 
 #include <inputs/FG/FSR3_Dx12_FG.h>
 #include <inputs/FG/FfxApi_Dx12_FG.h>
+
+#include <with_dx12/with_dx12.h>
 
 #include <hudfix/Hudfix_Dx12.h>
 #include <resource_tracking/ResTrack_Dx12.h>
@@ -193,7 +196,11 @@ HRESULT FGHooks::CreateSwapChain(IDXGIFactory* pFactory, IUnknown* pDevice, DXGI
             oldSwapChain = State::Instance().currentFGSwapchain;
         }
 
+        auto* previousSwapchain = State::Instance().currentFGSwapchain;
         scResult = fg->CreateSwapchain(pFactory, cq, pDesc, ppSwapChain, true);
+
+        if (scResult)
+            TrackSwapchainQueue(previousSwapchain, *ppSwapChain);
 
         if (Config::Instance()->FGDontUseSwapchainBuffers.value_or_default())
             State::Instance().skipHeapCapture = false;
@@ -305,7 +312,11 @@ HRESULT FGHooks::CreateSwapChainForHwnd(IDXGIFactory* pFactory, IUnknown* pDevic
             oldSwapChain = State::Instance().currentFGSwapchain;
         }
 
+        auto* previousSwapchain = State::Instance().currentFGSwapchain;
         scResult = fg->CreateSwapchain1(pFactory, cq, hWnd, pDesc, pFullscreenDesc, ppSwapChain, true);
+
+        if (scResult)
+            TrackSwapchainQueue(previousSwapchain, *ppSwapChain);
 
         if (Config::Instance()->FGDontUseSwapchainBuffers.value_or_default())
             State::Instance().skipHeapCapture = false;
@@ -374,6 +385,70 @@ void FGHooks::ClearDx12InteropPresentSC(IUnknown* pSwapChain)
 bool FGHooks::IsDx12InteropPresentSC(IUnknown* pSwapChain)
 {
     return pSwapChain != nullptr && pSwapChain == _dx12InteropPresentSC;
+}
+
+void FGHooks::TrackSwapchainQueue(IDXGISwapChain* previous, IDXGISwapChain* created)
+{
+    auto& state = State::Instance();
+    const bool reused =
+        Config::Instance()->FGPreserveSwapChain.value_or_default() && previous != nullptr && previous == created;
+
+    switch (FgWrappedSwapchainPolicy::AfterCreate(state.activeFgOutput == FGOutput::DLSSG, reused,
+                                                  _swapchainQueue != nullptr))
+    {
+    case FgWrappedSwapchainPolicy::QueueAction::Remember:
+        _swapchainQueue = state.currentCommandQueue;
+        break;
+
+    case FgWrappedSwapchainPolicy::QueueAction::Restore:
+        if (state.currentCommandQueue != _swapchainQueue)
+        {
+            LOG_INFO("Reused swapchain: tracked queue {:X} -> {:X}", (size_t) state.currentCommandQueue,
+                     (size_t) _swapchainQueue);
+
+            if (state.currentD3D12Device != nullptr)
+                WithDx12::SetD3D12Objects(state.currentD3D12Device, _swapchainQueue, D3D12_COMMAND_LIST_TYPE_DIRECT);
+            else
+                state.currentCommandQueue = _swapchainQueue;
+        }
+        break;
+
+    default:
+        break;
+    }
+}
+
+bool FGHooks::KeepsWrappedSwapchain(HWND hWnd)
+{
+    auto& state = State::Instance();
+
+    return FgWrappedSwapchainPolicy::Keep(
+        state.activeFgOutput == FGOutput::DLSSG, Config::Instance()->FGPreserveSwapChain.value_or_default(),
+        state.currentFG != nullptr && state.currentFGSwapchain != nullptr, hWnd != nullptr && _hwnd == hWnd);
+}
+
+void FGHooks::ReleaseWrappedSwapchain(HWND hWnd)
+{
+    auto& state = State::Instance();
+
+    if (state.currentWrappedSwapchain == nullptr || state.currentSwapchainDesc.OutputWindow != hWnd)
+        return;
+
+    if (KeepsWrappedSwapchain(hWnd))
+    {
+        LOG_INFO("Keeping the wrapped swapchain: the DLSS-G swapchain {:X} on this window still uses it",
+                 (size_t) state.currentFGSwapchain);
+        return;
+    }
+
+    auto refCount = state.currentWrappedSwapchain->Release();
+
+    while (refCount > 0 && refCount < 0xffffff00)
+    {
+        refCount = state.currentWrappedSwapchain->Release();
+    }
+
+    state.currentWrappedSwapchain = nullptr;
 }
 
 void FGHooks::HookFGSwapchain(IDXGISwapChain* pSwapChain)
