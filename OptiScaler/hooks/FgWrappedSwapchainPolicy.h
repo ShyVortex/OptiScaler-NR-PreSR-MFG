@@ -13,4 +13,26 @@ constexpr bool Keep(bool outputIsDlssg, bool preserveSwapchain, bool fgSwapchain
 {
     return outputIsDlssg && preserveSwapchain && fgSwapchainExists && sameWindow;
 }
+
+// Streamline creates the real swapchain on its own queue, and State::currentCommandQueue holds that queue afterwards.
+// When the kept swapchain is reused, the game's creation call has just written the game's queue there and no inner
+// creation follows. OptiScaler then gave RTSS the game's queue, RTSS drew into the back buffer from it, and the device
+// was lost (0x887A002B, DXGI_ERROR_ACCESS_DENIED; same doc, section 9).
+enum class QueueAction
+{
+    None,
+    Remember, // a new swapchain: the tracked queue is the one it was created on
+    Restore   // the kept swapchain: put its queue back
+};
+
+constexpr QueueAction AfterCreate(bool outputIsDlssg, bool reusedKeptSwapchain, bool hasRememberedQueue)
+{
+    if (!outputIsDlssg)
+        return QueueAction::None;
+
+    if (!reusedKeptSwapchain)
+        return QueueAction::Remember;
+
+    return hasRememberedQueue ? QueueAction::Restore : QueueAction::None;
+}
 } // namespace FgWrappedSwapchainPolicy

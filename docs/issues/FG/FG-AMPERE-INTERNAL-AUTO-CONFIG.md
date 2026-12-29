@@ -6,9 +6,9 @@
 - **Builds:** 0.10.19-pre1 and 0.10.19-pre2, branch `feat/ampere-internal-auto-config`.
 - **Development system** (checked with `/etc/os-release`, `uname -r`, `nvidia-smi`): SteamOS (Rolling) with `ID=cachyos`,
   kernel `7.4.0-5-cachyos-eac`, NVIDIA GeForce RTX 3080 Ti Laptop GPU, driver `620.85.02`.
-- **Status:** 0.10.19-pre2 confirmed by the maintainer in The Last of Us Part II on Windows: Internal mode generates frames
-  with the `upscaler` and `fsrfg` inputs, and the 0.10.19-pre1 launch crash (section 7) is gone. That test found further
-  problems. Sections 8 and 9 are fixed in code and section 10 adds a menu note, **not yet confirmed in a game.**
+- **Status:** confirmed by the maintainer in The Last of Us Part II on Windows. 0.10.19-pre2: Internal mode generates frames
+  with the `upscaler` and `fsrfg` inputs, and the launch crash (section 7) is gone. 0.10.19-pre3: sections 8 and 10, External
+  mode, and both XeMFG sources. **Not yet confirmed:** FSR FG switched on or off during the game (section 9).
 
 ## 2. Reported Issue
 
@@ -156,7 +156,21 @@ With FSR FG on at launch there is no older swapchain, so nothing goes wrong.
 - On the destroy call, frame generation is stopped first when the swapchain stays. Before, releasing the swapchain did that.
 - Unchanged: XeFG and FSR FG outputs, and `PreserveSwapChain=false`.
 
-**Open:** switching FSR FG off in the game. The code had the same fault there, but neither log contains it.
+**Second crash** (maintainer, 0.10.19-pre3, same steps): the kept swapchain was reused (`ResizeBuffers` succeeded), but the
+device was lost on the next present with `0x887A002B` (`DXGI_ERROR_ACCESS_DENIED`).
+
+- Streamline creates the real swapchain on its own queue, and `State::currentCommandQueue` held that queue.
+- The game's creation call then wrote the game's queue there. With a reused swapchain nothing is created inside, so the
+  value stayed wrong.
+- `hkD3D11On12CreateDevice` gives RTSS (the FPS overlay) the tracked queue. RTSS then drew into the back buffer from a queue
+  the swapchain does not belong to. The log line is `Replaced RTSS CommandQueue with correct one`; no run without a reuse
+  has it.
+
+`FGHooks::TrackSwapchainQueue` now remembers the queue when a swapchain is created and puts it back after a reuse, with
+DLSS-G output only.
+
+**Open:** the second fix is not yet confirmed in a game. Switching FSR FG off in the game is also untested: the code had the
+same fault there, but no log contains it.
 
 **Test:** `tests/ffx_dlssg_swapchain_reuse_unit.cpp`.
 

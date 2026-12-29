@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "SysUtils.h"
+#include <d3d12.h>
 #include <dxgi1_6.h>
 
 #include "Hook_Utils.h"
@@ -53,6 +54,7 @@ class FGHooks
     inline static PFN_Release o_FGRelease = nullptr;
     inline static PFN_GetFrameLatencyWaitableObject o_FGSCGetFrameLatencyWaitableObject = nullptr;
     inline static HWND _hwnd = nullptr;
+    inline static ID3D12CommandQueue* _swapchainQueue = nullptr;
     inline static IDXGISwapChain* _dx12InteropPresentSC = nullptr;
     inline static HWND _dx12InteropPresentHwnd = nullptr;
     inline static bool _skipResize = false;
@@ -63,6 +65,9 @@ class FGHooks
     inline static double _lastFGFrameTime = -1.0;
 
     static void HookFGSwapchain(IDXGISwapChain* pSwapChain);
+
+    // Keeps State::currentCommandQueue on the queue the real swapchain was created on (FgWrappedSwapchainPolicy)
+    static void TrackSwapchainQueue(IDXGISwapChain* previous, IDXGISwapChain* created);
 
     static HRESULT hkSetFullscreenState(IDXGISwapChain* This, BOOL Fullscreen, IDXGIOutput* pTarget);
     static HRESULT hkGetFullscreenDesc(IDXGISwapChain1* This, DXGI_SWAP_CHAIN_FULLSCREEN_DESC* pDesc);

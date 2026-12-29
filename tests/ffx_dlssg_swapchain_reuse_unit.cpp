@@ -19,6 +19,9 @@
 // 4. ReleaseWrappedSwapchain decides through the policy before the first Release and still empties the count otherwise.
 // 5. Destroying the game's swapchain context stops frame generation first when the swapchain stays.
 // 6. DLSSG_Dx12 still reuses the kept swapchain through ResizeBuffers in both creation paths.
+// 7. AfterCreate: DLSS-G output remembers the queue of a new swapchain and restores it for a reused one.
+// 8. Both FGHooks creation paths take the previous swapchain before the creation and track the queue after it.
+// 9. Restoring goes through WithDx12, so the bridge and RTSS see the same queue.
 
 static int g_failures = 0;
 
@@ -82,7 +85,31 @@ int main()
     Check(Count(dlssg, "State::Instance().currentFGSwapchain->ResizeBuffers(") == 2,
           "6. both creation paths reuse the kept swapchain");
 
+    using FgWrappedSwapchainPolicy::AfterCreate;
+    using FgWrappedSwapchainPolicy::QueueAction;
+    Check(AfterCreate(true, false, false) == QueueAction::Remember &&
+              AfterCreate(true, false, true) == QueueAction::Remember &&
+              AfterCreate(true, true, true) == QueueAction::Restore &&
+              AfterCreate(true, true, false) == QueueAction::None &&
+              AfterCreate(false, false, true) == QueueAction::None &&
+              AfterCreate(false, true, true) == QueueAction::None,
+          "7. a reused swapchain gets its own queue back");
+
+    bool tracked = Count(hooks, "TrackSwapchainQueue(previousSwapchain, *ppSwapChain);") == 2;
+    for (const char* create : { "scResult = fg->CreateSwapchain(", "scResult = fg->CreateSwapchain1(" })
+    {
+        const auto call = hooks.find(create);
+        const auto before = hooks.rfind("previousSwapchain = State::Instance().currentFGSwapchain", call);
+        const auto after = hooks.find("TrackSwapchainQueue(previousSwapchain", call);
+        tracked = tracked && call != std::string::npos && before != std::string::npos && call - before < 120 &&
+                  after != std::string::npos && after - call < 220;
+    }
+    Check(tracked, "8. both creation paths track the queue");
+
+    Check(hooks.find("WithDx12::SetD3D12Objects(state.currentD3D12Device, _swapchainQueue") != std::string::npos,
+          "9. the queue is restored through WithDx12");
+
     if (g_failures == 0)
-        std::printf("ALL PASS (6 tests)\n");
+        std::printf("ALL PASS (9 tests)\n");
     return g_failures == 0 ? 0 : 1;
 }
