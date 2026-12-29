@@ -76,7 +76,8 @@ int main()
     {
         const auto featureFunction = Between(sl, "sl::Result StreamlineHooks::hkslGetFeatureFunction(", "\n}\n");
         const auto nonExternal =
-            Between(featureFunction, "if (!State::Instance().externalFrameGeneration && feature == sl::kFeatureDLSS_G)",
+            Between(featureFunction,
+                    "if (hijackDlssg && !State::Instance().externalFrameGeneration && feature == sl::kFeatureDLSS_G)",
                     "auto result = o_slGetFeatureFunction(");
         Check(Has(nonExternal, "if (strcmp(functionName, \"slDLSSGGetState\") == 0)") &&
                   Has(nonExternal, "function = &hkslDLSSGGetState;"),
