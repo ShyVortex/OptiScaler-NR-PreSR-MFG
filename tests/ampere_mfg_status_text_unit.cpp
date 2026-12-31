@@ -264,6 +264,34 @@ int main()
     }
     std::puts("Test 14 PASS: the running headline breaks before the mod version, never inside it");
 
-    std::puts("All Ampere MFG status text tests passed (14/14).");
+    // Test 15
+    {
+        using namespace AmpereMfgStatusText;
+        AmpereMfgLoader::Status openSource = Sdli1995Loaded();
+        openSource.Variant = ModVariant::DlssgSm86OpenSource;
+        openSource.ModName = "dlssg_sm86-open-source v0.4.3-bugfix2";
+        openSource.ModVersion = "0.4.3-bugfix2";
+        assert(IsDlssgSm86OpenSource(openSource) && IsSdli1995Family(openSource));
+        assert(HeadlineText(openSource).find("(dlssg_sm86-open-source v0.4.3-bugfix2)") != std::string::npos);
+        assert(HeadlineText(openSource).find("sdli1995") == std::string::npos &&
+               "open-source identity must not masquerade as sdli1995");
+        assert(DetailsText(openSource, "SM86").find("Mod: dlssg_sm86-open-source v0.4.3-bugfix2") != std::string::npos);
+        assert(IsSdli1995AtLeast041(openSource) && IsSdli1995AtLeast043(openSource));
+        assert(!HardwareBilinearHonoured(openSource) && PresetAutoRunsAsA(openSource));
+        assert(FgKernelStallFixed(openSource));
+        assert(!FgKernelModeStallsFirstStart(openSource, "Performance", 2));
+        openSource.SrFilesFound = true;
+        openSource.RrFilesFound = true;
+        assert(ModPinsDlssPreset(openSource, "Auto-PERF", false));
+        assert(ModPinsDlssPreset(openSource, "Mixed", true));
+        openSource.ModVersion = "0.4.2";
+        assert(!IsSdli1995AtLeast043(openSource));
+        auto sily = Sdli1995Loaded();
+        sily.Variant = ModVariant::SilyNoMeta;
+        assert(!IsDlssgSm86OpenSource(sily) && !IsSdli1995Family(sily));
+    }
+    std::puts("Test 15 PASS: open-source reconstruction has distinct identity with explicit 0.4.3-compatible gates");
+
+    std::puts("All Ampere MFG status text tests passed (15/15).");
     return 0;
 }

@@ -156,6 +156,11 @@ int main()
         write(backend, "sm86 kernels only");
         assert(!HasSm75KernelFamily(proxy));
 
+        // Open-source reconstruction backend: modular SM75 routing without the old cubin_sm75/ptx_sm75 strings
+        write(backend, "DlssgMod_TuringHost sm75 sm86");
+        assert(HasSm75KernelFamily(proxy) &&
+               "open-source reconstruction backend must report SM75 support via DlssgMod_TuringHost");
+
         // A proxy that states it has no SM75 family wins over the backend
         write(backend, "cubin_sm75");
         write(proxy, "The 310.9 backend has no SM75 kernel family; use Router=Auto or SM86");
