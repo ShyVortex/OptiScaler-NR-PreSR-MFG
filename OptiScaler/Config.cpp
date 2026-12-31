@@ -154,6 +154,8 @@ bool Config::Reload(std::filesystem::path iniPath)
             FGDLSSGAmpereMfgHardwareBilinear.set_from_config(readBool("DLSSG", "AmpereMfgHardwareBilinear"));
             FGDLSSGAmpereMfgBlockGameXeFG.set_from_config(readBool("DLSSG", "AmpereMfgBlockGameXeFG"));
             FGDLSSGLinuxCuModuleBridge.set_from_config(readBool("DLSSG", "LinuxCuModuleBridge"));
+            FGDLSSGAmpereMfgOpenSourceCuModuleBridge.set_from_config(
+                readBool("DLSSG", "AmpereMfgOpenSourceCuModuleBridge"));
             if (auto intOpt = readInt("DLSSG", "AmpereMfgOptimized"); intOpt.has_value())
                 FGDLSSGAmpereMfgOptimized.set_from_config(intOpt.value());
             else if (auto boolOpt = readBool("DLSSG", "AmpereMfgOptimized"); boolOpt.has_value())
@@ -191,6 +193,20 @@ bool Config::Reload(std::filesystem::path iniPath)
                 {
                     FGDLSSGAmpereMfgSpoofArchToGame.set_from_config("auto");
                 }
+            }
+            {
+                // Read the raw value: Config::readString() treats "auto" as absent, which would discard an explicit
+                // AmpereMfgSpoofArchValue=Auto written by SaveIni and silently fall back to the default (omitted key).
+                const std::string rawSpoofValue = ini.GetValue("DLSSG", "AmpereMfgSpoofArchValue", "default");
+                if (lstrcmpiA(rawSpoofValue.c_str(), "auto") == 0)
+                    FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Auto");
+                else if (lstrcmpiA(rawSpoofValue.c_str(), "ada") == 0 || lstrcmpiA(rawSpoofValue.c_str(), "0x190") == 0)
+                    FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Ada");
+                else if (lstrcmpiA(rawSpoofValue.c_str(), "blackwell") == 0 ||
+                         lstrcmpiA(rawSpoofValue.c_str(), "0x1b0") == 0)
+                    FGDLSSGAmpereMfgSpoofArchValue.set_from_config("Blackwell");
+                else
+                    FGDLSSGAmpereMfgSpoofArchValue.reset(); // "default" or unknown: omit the companion INI key
             }
 
             if (auto intLog = readInt("DLSSG", "AmpereMfgLogLevel"); intLog.has_value())
@@ -1373,6 +1389,8 @@ bool Config::SaveIni(std::filesystem::path destination)
                      Instance()->FGDLSSGAmpereMfgPreset.value_for_config_or("auto").c_str());
         ini.SetValue("DLSSG", "AmpereMfgSpoofArchToGame",
                      Instance()->FGDLSSGAmpereMfgSpoofArchToGame.value_for_config_or("auto").c_str());
+        ini.SetValue("DLSSG", "AmpereMfgSpoofArchValue",
+                     Instance()->FGDLSSGAmpereMfgSpoofArchValue.value_for_config_or("default").c_str());
         ini.SetValue("DLSSG", "AmpereMfgLogLevel",
                      GetIntValue(Instance()->FGDLSSGAmpereMfgLogLevel.value_for_config()).c_str());
         ini.SetValue("DLSSG", "AmpereMfgLinuxFsrFallback",
@@ -1393,6 +1411,8 @@ bool Config::SaveIni(std::filesystem::path destination)
                      Instance()->FGDLSSGAmpereMfgToggleOfficialKey.value_for_config_or("auto").c_str());
         ini.SetValue("DLSSG", "LinuxCuModuleBridge",
                      GetBoolValue(Instance()->FGDLSSGLinuxCuModuleBridge.value_for_config()).c_str());
+        ini.SetValue("DLSSG", "AmpereMfgOpenSourceCuModuleBridge",
+                     GetBoolValue(Instance()->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.value_for_config()).c_str());
         ini.SetValue("DLSSG", "SmoothMotion", GetBoolValue(Instance()->FGDLSSGSmoothMotion.value_for_config()).c_str());
         ini.Delete("DLSSG", "AmpereMfgSmoothMotion");
         ini.SetValue("SmoothMotion", "EnableNVSmooth30",

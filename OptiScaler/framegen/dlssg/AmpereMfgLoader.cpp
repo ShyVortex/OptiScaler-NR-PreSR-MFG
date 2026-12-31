@@ -419,7 +419,17 @@ static std::string WithSdli043Keys(const std::string& ini, const Status& status)
              options.FgKernelMode, options.SrMode, options.RrMode, options.DebugHud,
              options.ToggleOfficialKey.empty() ? "none" : options.ToggleOfficialKey, files.Sr, files.Rr);
 
-    return AmpereMfgSdli043::AppendSections(ini, options);
+    std::string out = AmpereMfgSdli043::AppendSections(ini, options);
+    out = AppendSpoofArchValueKey(out, cfg->FGDLSSGAmpereMfgSpoofArchValue.value_or(""));
+    if (status.Variant == ModVariant::DlssgSm86OpenSource)
+    {
+        const bool proxyBridge =
+            OpenSourceProxyCuModuleBridgeEnabled(cfg->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.value_or_default(),
+                                                 cfg->FGDLSSGAmpereMfgOpenSourceCuModuleBridge.has_value(),
+                                                 cfg->FGDLSSGLinuxCuModuleBridge.value_or_default());
+        out = AppendLinuxCuModuleBridgeKey(out, proxyBridge);
+    }
+    return out;
 }
 
 std::string GenerateIniContent(bool hasSm75Support, bool is3101Runtime)
@@ -582,7 +592,6 @@ void TrySetup()
 
     if (s_setupAttempted)
         return;
-    s_setupAttempted = true;
 
     const auto& gpu = IdentifyGpu::getPrimaryGpu();
     const bool onLinux = State::Instance().isRunningOnLinux || gpu.usesVkd3dProton;
@@ -633,6 +642,9 @@ void TrySetup()
         LOG_ERROR("AmpereMfgLoader: {}", s_status.ErrorMessage);
         return;
     }
+
+    // latch only after the GPU guards pass so an early probe with incomplete GPU info can retry on the worker call
+    s_setupAttempted = true;
 
     // Locate dlssg_sm86.dll
     auto basePath = Util::DllPath().parent_path();
