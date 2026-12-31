@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "../../nvapi/NgxArchSpoofPolicy.h"
+
 namespace AmpereMfgLoader
 {
 enum class ModVariant : uint32_t
@@ -65,6 +67,24 @@ using PFN_DLSSG_RequestUI = bool (*)(uint32_t mode);
 
 Status LastStatus();
 inline Status GetStatus() { return LastStatus(); }
+
+inline bool UnlockerRuntimeLoaded(const Status& status)
+{
+    return NgxArchSpoofPolicy::RuntimeLoaded(status.DllFound, status.DllLoaded, status.FsrFallbackActive);
+}
+
+// External-mode arch-spoof ownership (ShyVortex/OptiScaler-NR-PreSR-MFG#64). The default sdli1995 package keeps its
+// proxy-owned spoof unchanged. Only the non-sdli1995 fork on this branch is eligible; an open-source reconstruction
+// variant would join it once present. Ownership also requires the runtime actually loaded and an auto/absent
+// SpoofArchToGame setting (explicit 1/0 stays with the user/proxy).
+inline bool ExternalSpoofVariantEligible(ModVariant variant) { return variant == ModVariant::SilyNoMeta; }
+
+inline bool OptiScalerOwnsExternalArchSpoof(const Status& status, const std::string& spoofArchSetting)
+{
+    return NgxArchSpoofPolicy::ExternalOwnsArchSpoof(ExternalSpoofVariantEligible(status.Variant),
+                                                     UnlockerRuntimeLoaded(status),
+                                                     NgxArchSpoofPolicy::IsExplicitSpoofArchSetting(spoofArchSetting));
+}
 
 /// Probes candidate paths for a dlssg_sm86 binary without loading it or writing files.
 /// Populates status with candidate path, mod variant, SM75 support, 310.1 status, etc.
@@ -256,16 +276,16 @@ inline int ValidOptimized(int optimized) { return (optimized >= 0 && optimized <
 
 /// Formats dlssg_sm86.ini content with 0.3.x specification ([General], [FrameGeneration] Optimized 0-3,
 /// MaxGeneratedFrames up to 5, [Compatibility] Preset, SpoofArchToGame, DynamicMFG/DynamicTargetFPS).
-/// In internal mode (internalModeActive) or on Turing hardware (realArch == 0x160), auto/absent
-/// SpoofArchToGame resolves to 0: prevents dlssg_sm86.dll from spoofing architecture to Ada for direct
-/// NGX Super Resolution models (which crashes with illegal instruction CTD on SM75). Explicit 1/0 is
-/// still written as-is (escape hatch).
+/// When OptiScaler owns the architecture spoof (internal mode, or an eligible External session with the runtime
+/// loaded) or on Turing hardware (realArch == 0x160), auto/absent SpoofArchToGame resolves to 0 so the proxy's global
+/// NVAPI hook does not conflict with OptiScaler's caller-scoped GetArchInfo spoof. Explicit 1/0 is still written
+/// as-is (escape hatch).
 inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const std::string& preset = "Auto",
                                        const std::string& kernelImg = "Auto", int hwBilinear = 0,
                                        const std::string& router = "Auto", int logLevel = 1,
                                        const std::string& spoofArch = "Auto", bool dynamicMfg = false,
                                        float dynamicTargetFps = 0.0f, bool hasDynamicMfgSupport = false,
-                                       bool internalModeActive = false, uint32_t realArch = 0)
+                                       bool optiScalerOwnsArchSpoof = false, uint32_t realArch = 0)
 {
     // Clamping of MaxGeneratedFrames for 0.3.x: 1 to 5 (5 = 6X)
     if (maxFrames <= 0 || maxFrames > 5)
@@ -327,7 +347,7 @@ inline std::string FormatIniContent030(int maxFrames, int optimized = 1, const s
         ss << "SpoofArchToGame=1\n";
     else if (spoofArch == "0" || spoofArch == "false")
         ss << "SpoofArchToGame=0\n";
-    else if (internalModeActive || isTuring)
+    else if (optiScalerOwnsArchSpoof || isTuring)
         ss << "SpoofArchToGame=0\n";
     ss << "\n";
     ss << "[Logging]\n";
