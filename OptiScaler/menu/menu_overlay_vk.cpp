@@ -536,6 +536,15 @@ void MenuOverlayVk::DestroyVulkanObjects(bool shutdown)
 
     const bool hadObjects = _vulkanObjectsCreated || _ImVulkan_Info.Device != VK_NULL_HANDLE;
 
+    // ImGui_ImplVulkan_Shutdown destroys the backend's pipeline, descriptor pool, command pool and textures. Wait
+    // for the device first so no in-flight overlay frame still references those objects.
+    if (_ImVulkan_Info.Device != VK_NULL_HANDLE)
+    {
+        auto idleResult = vkDeviceWaitIdle(_ImVulkan_Info.Device);
+        if (idleResult != VK_SUCCESS && !shutdown)
+            LOG_WARN("vkDeviceWaitIdle error: {0:X}", (UINT) idleResult);
+    }
+
     // Only the Vulkan-owned ImGui backend may be shut down. Do this before clearing menuOverlayIsVulkan so a
     // concurrent DX present can never observe the flag cleared while Vulkan still owns BackendRendererUserData.
     if (IsVulkanImGuiBackendActive())
@@ -558,10 +567,6 @@ void MenuOverlayVk::DestroyVulkanObjects(bool shutdown)
 
     if (!shutdown)
         LOG_FUNC();
-
-    auto result = vkDeviceWaitIdle(_ImVulkan_Info.Device);
-    if (result != VK_SUCCESS && !shutdown)
-        LOG_WARN("vkDeviceWaitIdle error: {0:X}", (UINT) result);
 
     if (shutdown)
     {
@@ -908,7 +913,17 @@ void MenuOverlayVk::CreateSwapchain(VkDevice device, VkPhysicalDevice pd, VkInst
         if (MenuOverlayBase::IsInited())
         {
             if (IsVulkanImGuiBackendActive())
+            {
+                // Shutdown destroys the backend's device objects; wait for the device idle first so no submitted
+                // overlay frame still references them.
+                if (_ImVulkan_Info.Device != VK_NULL_HANDLE)
+                {
+                    auto idleResult = vkDeviceWaitIdle(_ImVulkan_Info.Device);
+                    if (idleResult != VK_SUCCESS)
+                        LOG_WARN("vkDeviceWaitIdle error: {0:X}", (UINT) idleResult);
+                }
                 ImGui_ImplVulkan_Shutdown(false);
+            }
             LOG_DEBUG("MenuOverlayBase::Shutdown();");
             MenuOverlayBase::Shutdown();
         }

@@ -239,13 +239,19 @@ int main()
 
     const std::string vkDestroy =
         Between(vkSrc, "void MenuOverlayVk::DestroyVulkanObjects(", "namespace MenuOverlayVk\n{");
+    const auto destroyLock = vkDestroy.find("std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);");
+    const auto destroyWait = vkDestroy.find("if (_ImVulkan_Info.Device != VK_NULL_HANDLE)");
+    const auto destroyIdle = vkDestroy.find("vkDeviceWaitIdle(_ImVulkan_Info.Device);");
     const auto destroyShutdownGuard = vkDestroy.find("if (IsVulkanImGuiBackendActive())");
     const auto destroyShutdown = vkDestroy.find("ImGui_ImplVulkan_Shutdown(false);");
     const auto destroyClearFlag = vkDestroy.find("State::Instance().menuOverlayIsVulkan = false;");
-    Check(destroyShutdownGuard != std::string::npos && destroyShutdown != std::string::npos &&
-              destroyClearFlag != std::string::npos && destroyShutdownGuard < destroyShutdown &&
+    Check(destroyLock != std::string::npos && destroyWait != std::string::npos && destroyIdle != std::string::npos &&
+              destroyShutdownGuard != std::string::npos && destroyShutdown != std::string::npos &&
+              destroyClearFlag != std::string::npos && destroyLock < destroyWait && destroyWait < destroyIdle &&
+              destroyIdle < destroyShutdownGuard && destroyShutdownGuard < destroyShutdown &&
               destroyShutdown < destroyClearFlag,
-          "DestroyVulkanObjects shuts down an active Vulkan ImGui backend before clearing menuOverlayIsVulkan");
+          "DestroyVulkanObjects waits for the device idle under the overlay lock before shutting down the Vulkan "
+          "ImGui backend and clearing menuOverlayIsVulkan");
     Check(vkDestroy.find("_vulkanObjectsCreated = false;") != std::string::npos,
           "DestroyVulkanObjects clears stale _vulkanObjectsCreated state");
 
@@ -257,6 +263,10 @@ int main()
           "CreateSwapchain refuses to replace a non-Vulkan ImGui backend");
     Check(vkSwapchain.find("State::Instance().menuOverlayVulkanFailed = true;") != std::string::npos,
           "CreateSwapchain marks Vulkan unavailable when a foreign backend owns ImGui");
+    const auto swapIdle = vkSwapchain.find("vkDeviceWaitIdle(_ImVulkan_Info.Device);");
+    const auto swapShutdown = vkSwapchain.find("ImGui_ImplVulkan_Shutdown(false);");
+    Check(swapIdle != std::string::npos && swapShutdown != std::string::npos && swapIdle < swapShutdown,
+          "CreateSwapchain waits for the device idle before shutting down the Vulkan ImGui backend on handle change");
     Check(vkSwapchain.find("ImGui::GetIO()") == std::string::npos,
           "CreateSwapchain never calls GetIO before the overlay initializes its ImGui context");
 

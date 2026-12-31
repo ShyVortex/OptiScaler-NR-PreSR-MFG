@@ -42,8 +42,11 @@
   - `MenuOverlayVkPolicy::ShouldTakeOver()` applied the 1x1 hidden-swapchain guard after `sameDevice`, so a 1x1
     swapchain on the same device could still take over a larger owner.
 - **Validity:** code-path hazards confirmed by static trace (GPU-only live reproduction not possible on this host).
-- **Solution:** `MenuOverlayVk::DestroyVulkanObjects()` now takes the overlay lock, shuts down the active Vulkan
-  ImGui backend if it owns it, and only then clears `menuOverlayIsVulkan`, `_vulkanObjectsCreated` and device state;
+- **Solution:** `MenuOverlayVk::DestroyVulkanObjects()` now takes the overlay lock, waits for the overlay device to go
+  idle (`vkDeviceWaitIdle`) before `ImGui_ImplVulkan_Shutdown(false)` destroys the backend's device objects, shuts down
+  the active Vulkan ImGui backend if it owns it, and only then clears `menuOverlayIsVulkan`, `_vulkanObjectsCreated`
+  and device state. The window-handle-change path in `CreateSwapchain()` performs the same idle wait before its
+  `ImGui_ImplVulkan_Shutdown(false)`.
   `CreateVulkanObjects()` uses an `InitFailureGuard` to set `menuOverlayVulkanFailed` on failure and clear it on
   success, with no double shutdown. `hkvkDestroySwapchainKHR`/`hkvkDestroyDevice` hooks call owner-matched
   `OnSwapchainDestroyed()`/`OnDeviceDestroyed()` to clear stale ownership when the overlay swapchain/device disappears.
@@ -54,6 +57,6 @@
   deferred again (prevents fallback flicker). `ShouldTakeOver()` applies the hidden 1x1 candidate guard before the
   same-device shortcut (1x1 vs 1x1 still takes over). `QueueFamilyTable` recording remains for vkd3d-proton's
   skip-hook device because its queues own the visible DX12 present.
-- **Tests:** `tests/menu_overlay_backend_unit.cpp` (58/58), `tests/vk_overlay_owner_unit.cpp` (14/14),
+- **Tests:** `tests/menu_overlay_backend_unit.cpp` (59/59), `tests/vk_overlay_owner_unit.cpp` (14/14),
   `tests/vk_overlay_present_queue_unit.cpp` (48 checks), `tests/vk_overlay_resize_unit.cpp`,
   `tests/fixes_regression_guard_unit.cpp` (23/23).

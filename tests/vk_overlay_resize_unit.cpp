@@ -161,12 +161,17 @@ int main()
 
         const std::string destroy = Between(vk, "void MenuOverlayVk::DestroyVulkanObjects(", "\n}\n");
         assert(destroy.find("_vkSwapchain = VK_NULL_HANDLE;") != std::string::npos);
+        const size_t destroyLock = destroy.find("std::lock_guard<std::recursive_mutex> lock(_vkObjectsMutex);");
+        const size_t destroyWait = destroy.find("if (_ImVulkan_Info.Device != VK_NULL_HANDLE)");
+        const size_t destroyIdle = destroy.find("vkDeviceWaitIdle(_ImVulkan_Info.Device);");
         const size_t destroyShutdownGuard = destroy.find("if (IsVulkanImGuiBackendActive())");
         const size_t destroyShutdown = destroy.find("ImGui_ImplVulkan_Shutdown(false);");
         const size_t destroyFlag = destroy.find("State::Instance().menuOverlayIsVulkan = false;");
-        assert(destroyShutdownGuard != std::string::npos && destroyShutdown != std::string::npos &&
-               destroyFlag != std::string::npos && destroyShutdownGuard < destroyShutdown &&
-               destroyShutdown < destroyFlag);
+        assert(destroyLock != std::string::npos && destroyWait != std::string::npos &&
+               destroyIdle != std::string::npos && destroyShutdownGuard != std::string::npos &&
+               destroyShutdown != std::string::npos && destroyFlag != std::string::npos && destroyLock < destroyWait &&
+               destroyWait < destroyIdle && destroyIdle < destroyShutdownGuard &&
+               destroyShutdownGuard < destroyShutdown && destroyShutdown < destroyFlag);
         assert(destroy.find("_vulkanObjectsCreated = false;") != std::string::npos);
         assert(create.find("ImGui_ImplVulkan_Shutdown") == std::string::npos);
         assert(create.find("InitFailureGuard") != std::string::npos);
