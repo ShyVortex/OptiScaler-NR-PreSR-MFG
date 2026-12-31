@@ -798,4 +798,8 @@ void NvApiHooks::Unhook()
     {
         o_NvAPI_QueryInterface = nullptr;
     }
+
+    // The log callback writes through OptiScaler's logger, which is torn down after unhook. A detached runtime hash
+    // thread may still finish and log; drop the callback once the detour is detached/committed.
+    NrPassBorrow::SetLog(nullptr);
 }
