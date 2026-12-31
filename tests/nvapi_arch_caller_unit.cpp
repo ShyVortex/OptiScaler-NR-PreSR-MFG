@@ -45,12 +45,18 @@ void FilterArchInfoForCaller(MockArchInfo* pGpuArchInfo, const MockGpuInfo& prim
             (callerLower.find("nvngx_dlss.") != std::string::npos ||
              callerLower.find("nvngx_dlssd") != std::string::npos || callerLower.ends_with(".exe"));
 
+        const bool isNvngxCaller = (callerLower == "_nvngx.dll" || callerLower == "nvngx.dll" ||
+                                    callerLower.find("_nvngx") != std::string::npos);
+
+        // On Turing (SM75), never spoof _nvngx.dll to Ada because direct NGX DLSS Super Resolution will attempt to
+        // load Ada cubins that execute unsupported instructions on SM75 hardware.
+        const bool allowNvngxSpoof = (realArch != NV_GPU_ARCHITECTURE_TU100);
+
         const bool isFgCaller =
             !isExplicitNonFgCaller &&
             (callerLower.find("sl.common") != std::string::npos || callerLower.find("sl.dlss_g") != std::string::npos ||
              callerLower.find("sl.interposer") != std::string::npos || callerLower.find("dlssg") != std::string::npos ||
-             callerLower.find("version") != std::string::npos || callerLower == "_nvngx.dll" ||
-             callerLower == "nvngx.dll" || callerLower.find("_nvngx") != std::string::npos);
+             callerLower.find("version") != std::string::npos || (isNvngxCaller && allowNvngxSpoof));
 
         if (mfgUnlock && isFgCaller)
         {
@@ -156,7 +162,9 @@ int main()
         gpuAmpere.nvidiaArchInfo.revision = 0xa1;
         gpuAmpere.nvidiaArchInfo.revision_id = 0xa1;
 
-        // 2a: Caller _nvngx.dll (NGX Snippet Loader) MUST be spoofed to Ada (0x190) so snippet validation accepts GPU
+        // 2a: Caller _nvngx.dll (NGX Snippet Loader) MUST be spoofed to Ada (0x190) in normal mode so snippet
+        // validation accepts GPU. Ampere with Internal MFG active and the 310.9 unlocker runtime actually loaded is
+        // the Blackwell (0x1B0) exception: see tests/ngx_arch_spoof_policy_unit.cpp.
         {
             MockArchInfo arch { NV_GPU_ARCHITECTURE_GA100, NV_GPU_ARCHITECTURE_GA100, 0x102, 0x102, 0xa1, 0xa1 };
             FilterArchInfoForCaller(&arch, gpuAmpere, "_nvngx.dll", true);
@@ -233,10 +241,15 @@ int main()
         gpuTuring.nvidiaArchInfo.architecture_id = NV_GPU_ARCHITECTURE_TU100;
         gpuTuring.nvidiaArchInfo.implementation = 0x104;
 
-        // 3a: _nvngx.dll spoofed to Ada
+        // 3a: _nvngx.dll stays physical Turing (allowNvngxSpoof=false: direct NGX DLSS SR must not load Ada cubins)
         MockArchInfo archNvngx { NV_GPU_ARCHITECTURE_TU100, NV_GPU_ARCHITECTURE_TU100, 0x104, 0x104, 0, 0 };
         FilterArchInfoForCaller(&archNvngx, gpuTuring, "_nvngx.dll", true);
-        assert(archNvngx.architecture == NV_GPU_ARCHITECTURE_AD100 && "_nvngx must be spoofed to Ada on Turing!");
+        assert(archNvngx.architecture == NV_GPU_ARCHITECTURE_TU100 && "_nvngx must remain physical Turing!");
+
+        // 3a2: even when an underlying provider reports Ada, non-FG _nvngx.dll is restored to physical Turing
+        MockArchInfo archNvngxAda { NV_GPU_ARCHITECTURE_AD100, NV_GPU_ARCHITECTURE_AD100, 0x102, 0x102, 0, 0 };
+        FilterArchInfoForCaller(&archNvngxAda, gpuTuring, "_nvngx.dll", true);
+        assert(archNvngxAda.architecture == NV_GPU_ARCHITECTURE_TU100 && "Ada must be restored to Turing for _nvngx!");
 
         // 3b: nvngx_dlss.dll preserved as Turing
         MockArchInfo archDlss { NV_GPU_ARCHITECTURE_TU100, NV_GPU_ARCHITECTURE_TU100, 0x104, 0x104, 0, 0 };
@@ -249,7 +262,7 @@ int main()
         assert(archSl.architecture == NV_GPU_ARCHITECTURE_AD100 && "sl.dlss_g must receive Ada arch on Turing!");
 
         std::printf(
-            "  [PASS] Case 3: RTX 2080 Turing arch protected for DLSS SR, Ada spoofed for Streamline FG & _nvngx\n");
+            "  [PASS] Case 3: RTX 2080 Turing arch protected for DLSS SR & _nvngx, Ada spoofed for Streamline FG\n");
     }
 
     // Case 4: Native RTX 4090 (Ada 0x190)

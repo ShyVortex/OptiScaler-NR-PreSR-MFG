@@ -2,6 +2,7 @@
 #include "NvApiHooks.h"
 #include "NvApiCuModuleBridge.h"
 #include "LinuxFlipConfigPolicy.h"
+#include "NgxArchSpoofPolicy.h"
 #include <NvApiDriverSettings.h>
 #include <framegen/dlssg/AmpereMfgLoader.h>
 #include <framegen/dlssg/DlssgPresetPolicy.h>
@@ -57,13 +58,13 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_GPU_GetArchInfo(NvPhysicalGpuHandle h
         LOG_DEBUG("Original arch: {0:X} impl: {1:X} rev: {2:X}!", static_cast<uint32_t>(pGpuArchInfo->architecture),
                   static_cast<uint32_t>(pGpuArchInfo->implementation), static_cast<uint32_t>(pGpuArchInfo->revision));
 
-        // When external mods (e.g. dlssg_sm86) or OptiScaler Ampere MFG unlock are used
-        // to enable Streamline DLSS-G, FG callers (like sl.dlss_g, external mods, and _nvngx snippet loader)
-        // must see Ada (0x190) architecture so NGX snippet validation and Streamline accept the GPU.
-        // Conversely, non-FG callers (like nvngx_dlss for Super Resolution or nvngx_dlssd for Ray Reconstruction)
-        // must NOT see the spoofed architecture. Otherwise, DLSS SR/RR loads Blackwell/Ada-only cubin shaders
-        // (e.g. DLTSS NW E5M3_SKIP FP8 kernels) that execute illegal instructions on Ampere/Turing hardware,
-        // causing DXGI_ERROR_DEVICE_HUNG (0x887A0006) crashes on startup (e.g. in The Last of Us Part II).
+        // Caller-scoped architecture reporting for the RTX 20/30 MFG unlocker (docs/issues/FG/
+        // FG-AMPERE-NGX-BLACKWELL-ARCH.md, pure policy: nvapi/NgxArchSpoofPolicy.h).
+        // FG callers see Ada (0x190); NGX core on Ampere sees Blackwell when the loaded unlocker runtime is
+        // 310.9 in Internal mode or in an External session OptiScaler owns. Non-FG callers (DLSS SR/RR/NR/DLSS-G
+        // modules, NVAPI, backend, .bin) keep the physical architecture: DLSS SR/RR must not load Ada/Blackwell-only
+        // cubin shaders (e.g. FP8 kernels executing illegal instructions, DXGI_ERROR_DEVICE_HUNG on startup in The
+        // Last of Us Part II).
         const auto primaryGpu = IdentifyGpu::getPrimaryGpu();
         const auto realArch = primaryGpu.nvidiaArchInfo.architecture_id != 0 ? primaryGpu.nvidiaArchInfo.architecture_id
                                                                              : primaryGpu.nvidiaArchInfo.architecture;
@@ -72,46 +73,58 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_GPU_GetArchInfo(NvPhysicalGpuHandle h
         {
             const void* retAddr = _ReturnAddress();
             std::string caller = Util::WhoIsTheCaller(const_cast<void*>(retAddr));
-            std::string callerLower = caller;
-            std::transform(callerLower.begin(), callerLower.end(), callerLower.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
-            const bool isExplicitNonFgCaller =
-                (callerLower.find("nvngx_dlss.") != std::string::npos ||
-                 callerLower.find("nvngx_dlssd") != std::string::npos || callerLower.ends_with(".exe"));
+            const auto* cfg = Config::Instance();
+            const bool externalFg = State::Instance().externalFrameGeneration;
+            const std::string spoofSetting = cfg->FGDLSSGAmpereMfgSpoofArchToGame.value_or("Auto");
 
-            const bool isNvngxCaller = (callerLower == "_nvngx.dll" || callerLower == "nvngx.dll" ||
-                                        callerLower.find("_nvngx") != std::string::npos);
+            NgxArchSpoofPolicy::Inputs inputs;
+            inputs.realArch = static_cast<uint32_t>(realArch);
+            inputs.mfgUnlockEnabled = cfg->FGDLSSGAmpereMfgUnlock.value_or_default();
+            inputs.internalMfgActive = State::Instance().ampereMfgInternalActive;
+            inputs.externalFgMode = externalFg;
 
-            // On Turing (SM75), never spoof _nvngx.dll to Ada because direct NGX DLSS Super Resolution
-            // will attempt to load Ada cubins that execute unsupported instructions on SM75 hardware.
-            const bool allowNvngxSpoof = (realArch != NV_GPU_ARCHITECTURE_TU100);
-
-            const bool isFgCaller = !isExplicitNonFgCaller && (callerLower.find("sl.common") != std::string::npos ||
-                                                               callerLower.find("sl.dlss_g") != std::string::npos ||
-                                                               callerLower.find("sl.interposer") != std::string::npos ||
-                                                               callerLower.find("dlssg") != std::string::npos ||
-                                                               callerLower.find("version") != std::string::npos ||
-                                                               (isNvngxCaller && allowNvngxSpoof));
-
-            const bool mfgUnlock = Config::Instance()->FGDLSSGAmpereMfgUnlock.value_or_default();
-
-            if (mfgUnlock && isFgCaller)
+            AmpereMfgLoader::Status loaderStatus {};
+            bool loaderStatusLoaded = false;
+            const auto& getLoaderStatus = [&]() -> const AmpereMfgLoader::Status&
             {
-                if (pGpuArchInfo->architecture < NV_GPU_ARCHITECTURE_AD100)
+                if (!loaderStatusLoaded)
                 {
-                    pGpuArchInfo->architecture =
-                        static_cast<decltype(pGpuArchInfo->architecture)>(NV_GPU_ARCHITECTURE_AD100);
-                    pGpuArchInfo->architecture_id =
-                        static_cast<decltype(pGpuArchInfo->architecture_id)>(NV_GPU_ARCHITECTURE_AD100);
-                    pGpuArchInfo->implementation = static_cast<decltype(pGpuArchInfo->implementation)>(0x102);
-                    pGpuArchInfo->implementation_id = static_cast<decltype(pGpuArchInfo->implementation_id)>(0x102);
-
-                    LOG_INFO("Spoofed GPU arch to Ada (0x190) for FG caller '{}' (real: {:X})", caller,
-                             static_cast<uint32_t>(realArch));
+                    loaderStatus = AmpereMfgLoader::GetStatus();
+                    loaderStatusLoaded = true;
                 }
+                return loaderStatus;
+            };
+
+            if (externalFg)
+                inputs.externalSpoofOwned =
+                    AmpereMfgLoader::OptiScalerOwnsExternalArchSpoof(getLoaderStatus(), spoofSetting);
+
+            if (inputs.externalSpoofOwned ||
+                (inputs.internalMfgActive && inputs.mfgUnlockEnabled && realArch == NV_GPU_ARCHITECTURE_GA100 &&
+                 NgxArchSpoofPolicy::IsNgxCoreCaller(caller)))
+            {
+                const auto& status = getLoaderStatus();
+                inputs.runtimeLoaded = AmpereMfgLoader::UnlockerRuntimeLoaded(status);
+                inputs.is3101Runtime = status.Is3101Runtime;
             }
-            else if (!isFgCaller && pGpuArchInfo->architecture >= NV_GPU_ARCHITECTURE_AD100)
+
+            const auto decision = NgxArchSpoofPolicy::Decide(caller, inputs);
+
+            if (decision.spoof)
+            {
+                const auto previousArch = static_cast<uint32_t>(pGpuArchInfo->architecture);
+                pGpuArchInfo->architecture = static_cast<decltype(pGpuArchInfo->architecture)>(decision.target);
+                pGpuArchInfo->architecture_id = static_cast<decltype(pGpuArchInfo->architecture_id)>(decision.target);
+                pGpuArchInfo->implementation = static_cast<decltype(pGpuArchInfo->implementation)>(0x102);
+                pGpuArchInfo->implementation_id = static_cast<decltype(pGpuArchInfo->implementation_id)>(0x102);
+
+                if (previousArch != decision.target || decision.target == NgxArchSpoofPolicy::kBlackwell)
+                    LOG_INFO("Spoofed GPU arch to {} (0x{:X}) for FG caller '{}' (real: {:X})",
+                             decision.target == NgxArchSpoofPolicy::kBlackwell ? "Blackwell" : "Ada", decision.target,
+                             caller, static_cast<uint32_t>(realArch));
+            }
+            else if (decision.active && !decision.fgCaller && pGpuArchInfo->architecture >= NV_GPU_ARCHITECTURE_AD100)
             {
                 const auto spoofedArch = pGpuArchInfo->architecture;
                 pGpuArchInfo->architecture = static_cast<decltype(pGpuArchInfo->architecture)>(realArch);
@@ -586,11 +599,13 @@ NvAPI_Status __stdcall NvApiHooks::hkNvAPI_D3D12_SetFlipConfig(void* pCommandQue
 
 void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
 {
-    // Native Reflex, flip metering, architecture/capability queries and driver
+    // Native Reflex, flip metering, capability queries and driver
     // presets belong to the external FG owner in this mode. Returning null for
     // a Reflex query would disable it, so forward to the real function table.
     // However, NvAPI_DRS_GetSetting is intercepted to permit multi-frame count overrides,
     // and NvAPI_D3D12_SetFlipConfig is stubbed if the driver does not implement it (e.g. DXVK-NVAPI on Linux).
+    // NvAPI_GPU_GetArchInfo is answered by OptiScaler only when it owns the external arch spoof (eligible variant,
+    // runtime actually loaded, auto SpoofArchToGame); the default sdli1995 package keeps its proxy-owned spoof.
     if (State::Instance().externalFrameGeneration)
     {
         if (InterfaceId == GET_ID(NvAPI_DRS_GetSetting))
@@ -622,6 +637,17 @@ void* __stdcall NvApiHooks::hkNvAPI_QueryInterface(unsigned int InterfaceId)
             LOG_INFO("hkNvAPI_QueryInterface: NvAPI_D3D12_SetFlipConfig is unimplemented by driver; providing stub "
                      "returning NVAPI_OK");
             return reinterpret_cast<void*>(&hkNvAPI_D3D12_SetFlipConfig);
+        }
+
+        if (InterfaceId == GET_ID(NvAPI_GPU_GetArchInfo) &&
+            AmpereMfgLoader::OptiScalerOwnsExternalArchSpoof(
+                AmpereMfgLoader::GetStatus(), Config::Instance()->FGDLSSGAmpereMfgSpoofArchToGame.value_or("Auto")))
+        {
+            if (o_NvAPI_QueryInterface && !o_NvAPI_GPU_GetArchInfo)
+                o_NvAPI_GPU_GetArchInfo =
+                    reinterpret_cast<decltype(&NvAPI_GPU_GetArchInfo)>(o_NvAPI_QueryInterface(InterfaceId));
+            if (o_NvAPI_GPU_GetArchInfo)
+                return &hkNvAPI_GPU_GetArchInfo;
         }
 
         // DLSS-NR pass borrowing wraps the NR runtime's CUDA kernel entry points (four CuModule ids, whether the
