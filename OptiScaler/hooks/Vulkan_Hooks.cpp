@@ -25,6 +25,12 @@
 
 #include "Hook_Utils.h"
 
+namespace MenuOverlayVk
+{
+void OnSwapchainDestroyed(VkDevice device, VkSwapchainKHR swapchain);
+void OnDeviceDestroyed(VkDevice device);
+} // namespace MenuOverlayVk
+
 // for menu rendering
 static VkDevice _device = VK_NULL_HANDLE;
 static VkInstance _instance = VK_NULL_HANDLE;
@@ -38,6 +44,8 @@ PFN_vkCreateInstance o_vkCreateInstance = nullptr;
 PFN_vkCreateWin32SurfaceKHR o_vkCreateWin32SurfaceKHR = nullptr;
 PFN_vkQueuePresentKHR o_QueuePresentKHR = nullptr;
 PFN_vkCreateSwapchainKHR o_CreateSwapchainKHR = nullptr;
+PFN_vkDestroySwapchainKHR o_DestroySwapchainKHR = nullptr;
+PFN_vkDestroyDevice o_DestroyDevice = nullptr;
 static PFN_vkGetInstanceProcAddr o_vkGetInstanceProcAddr = nullptr;
 static PFN_vkGetDeviceProcAddr o_vkGetDeviceProcAddr = nullptr;
 
@@ -51,6 +59,8 @@ PFN_vkAntiLagUpdateAMD VulkanHooks::o_vkAntiLagUpdateAMD = nullptr;
 static VkResult hkvkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPresentInfo);
 static VkResult hkvkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreateInfoKHR* pCreateInfo,
                                        const VkAllocationCallbacks* pAllocator, VkSwapchainKHR* pSwapchain);
+static void hkvkDestroySwapchainKHR(VkDevice device, VkSwapchainKHR swapchain, const VkAllocationCallbacks* pAllocator);
+static void hkvkDestroyDevice(VkDevice device, const VkAllocationCallbacks* pAllocator);
 
 static void HookDevice(VkDevice InDevice)
 {
@@ -61,6 +71,8 @@ static void HookDevice(VkDevice InDevice)
 
     o_QueuePresentKHR = (PFN_vkQueuePresentKHR) (vkGetDeviceProcAddr(InDevice, "vkQueuePresentKHR"));
     o_CreateSwapchainKHR = (PFN_vkCreateSwapchainKHR) (vkGetDeviceProcAddr(InDevice, "vkCreateSwapchainKHR"));
+    o_DestroySwapchainKHR = (PFN_vkDestroySwapchainKHR) (vkGetDeviceProcAddr(InDevice, "vkDestroySwapchainKHR"));
+    o_DestroyDevice = (PFN_vkDestroyDevice) (vkGetDeviceProcAddr(InDevice, "vkDestroyDevice"));
 
     if (o_CreateSwapchainKHR)
     {
@@ -76,12 +88,20 @@ static void HookDevice(VkDevice InDevice)
         if (o_CreateSwapchainKHR != nullptr)
             DetourAttach(&(PVOID&) o_CreateSwapchainKHR, hkvkCreateSwapchainKHR);
 
+        if (o_DestroySwapchainKHR != nullptr)
+            DetourAttach(&(PVOID&) o_DestroySwapchainKHR, hkvkDestroySwapchainKHR);
+
+        if (o_DestroyDevice != nullptr)
+            DetourAttach(&(PVOID&) o_DestroyDevice, hkvkDestroyDevice);
+
         auto detourResult = DetourTransactionCommit();
         if (detourResult != NO_ERROR)
         {
             LOG_ERROR("Failed to hook VkDevice, error code: {:X}", detourResult);
             o_QueuePresentKHR = nullptr;
             o_CreateSwapchainKHR = nullptr;
+            o_DestroySwapchainKHR = nullptr;
+            o_DestroyDevice = nullptr;
         }
     }
 }
@@ -318,8 +338,12 @@ static VkResult hkvkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPres
 
     // ??? TODO: if we are hooking dxvk's vulkan calls then this present call could be either coming from dxvk or from a
     // native vk game
+    auto& state = State::Instance();
+    if (state.swapchainApi == DX11 || state.swapchainApi == DX12)
+        state.d3dSwapchainPresented = true;
+
     if (!IdentifyGpu::getPrimaryGpu().usesDxvk)
-        State::Instance().swapchainApi = Vulkan;
+        state.swapchainApi = Vulkan;
 
     // Tick feature to let it know if it's frozen
     if (auto currentFeature = State::Instance().currentFeature; currentFeature != nullptr)
@@ -438,6 +462,28 @@ static VkResult hkvkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreateI
 
     LOG_FUNC_RESULT(result);
     return result;
+}
+
+VALIDATE_HOOK(hkvkDestroySwapchainKHR, PFN_vkDestroySwapchainKHR)
+static void hkvkDestroySwapchainKHR(VkDevice device, VkSwapchainKHR swapchain, const VkAllocationCallbacks* pAllocator)
+{
+    LOG_FUNC();
+
+    // Tear down the overlay before its owner swapchain disappears. DestroyVulkanObjects shuts down the Vulkan ImGui
+    // backend and clears menuOverlayIsVulkan/_vulkanObjectsCreated so a later DX present can safely fall back.
+    MenuOverlayVk::OnSwapchainDestroyed(device, swapchain);
+
+    o_DestroySwapchainKHR(device, swapchain, pAllocator);
+}
+
+VALIDATE_HOOK(hkvkDestroyDevice, PFN_vkDestroyDevice)
+static void hkvkDestroyDevice(VkDevice device, const VkAllocationCallbacks* pAllocator)
+{
+    LOG_FUNC();
+
+    MenuOverlayVk::OnDeviceDestroyed(device);
+
+    o_DestroyDevice(device, pAllocator);
 }
 
 VALIDATE_HOOK(hkvkGetInstanceProcAddr, PFN_vkGetInstanceProcAddr)
@@ -591,6 +637,12 @@ void VulkanHooks::Unhook()
     if (o_CreateSwapchainKHR != nullptr)
         DetourDetach(&(PVOID&) o_CreateSwapchainKHR, hkvkCreateSwapchainKHR);
 
+    if (o_DestroySwapchainKHR != nullptr)
+        DetourDetach(&(PVOID&) o_DestroySwapchainKHR, hkvkDestroySwapchainKHR);
+
+    if (o_DestroyDevice != nullptr)
+        DetourDetach(&(PVOID&) o_DestroyDevice, hkvkDestroyDevice);
+
     if (o_vkCreateDevice != nullptr)
         DetourDetach(&(PVOID&) o_vkCreateDevice, hkvkCreateDevice);
 
@@ -612,6 +664,8 @@ void VulkanHooks::Unhook()
     {
         o_QueuePresentKHR = nullptr;
         o_CreateSwapchainKHR = nullptr;
+        o_DestroySwapchainKHR = nullptr;
+        o_DestroyDevice = nullptr;
         o_vkCreateDevice = nullptr;
         o_vkCreateInstance = nullptr;
         o_vkGetInstanceProcAddr = nullptr;

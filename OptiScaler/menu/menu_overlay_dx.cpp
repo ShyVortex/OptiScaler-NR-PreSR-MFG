@@ -47,6 +47,68 @@ static bool _d3d12Captured = false;
 // for showing
 static bool _showRenderImGuiDebugOnce = true;
 
+// DX presents deferred to the preferred Vulkan overlay before falling back when it never initializes.
+static uint32_t _vulkanOverlayWaitPresents = 0;
+
+static const char* ActiveImGuiBackendName()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return "<none>";
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return io.BackendRendererName != nullptr ? io.BackendRendererName : "<null>";
+}
+
+static bool HasForeignImGuiBackendForDx()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return false;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return MenuOverlayBackendPolicy::IsForeignDxImGuiBackend(io.BackendRendererUserData != nullptr,
+                                                             ActiveImGuiBackendName());
+}
+
+static bool HasForeignImGuiBackendForDx11()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return false;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return MenuOverlayBackendPolicy::IsForeignDx11ImGuiBackend(io.BackendRendererUserData != nullptr,
+                                                               ActiveImGuiBackendName());
+}
+
+static bool HasForeignImGuiBackendForDx12()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return false;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return MenuOverlayBackendPolicy::IsForeignDx12ImGuiBackend(io.BackendRendererUserData != nullptr,
+                                                               ActiveImGuiBackendName());
+}
+
+static bool IsDx12ImGuiBackendActive()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return false;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return io.BackendRendererUserData != nullptr &&
+           MenuOverlayBackendPolicy::IsDx12ImGuiBackend(ActiveImGuiBackendName());
+}
+
+static bool IsDxImGuiBackendActive()
+{
+    if (ImGui::GetCurrentContext() == nullptr)
+        return false;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    return io.BackendRendererUserData != nullptr &&
+           MenuOverlayBackendPolicy::IsDxImGuiBackend(ActiveImGuiBackendName());
+}
+
 static IID streamlineRiid {};
 static bool CheckForRealObject(std::string functionName, IUnknown* pObject, IUnknown** ppRealObject)
 {
@@ -134,7 +196,7 @@ static void CleanupRenderTargetDx12(bool clearQueue)
     if (clearQueue)
     {
         if (MenuOverlayBase::IsInited() && g_pd3dDeviceParam != nullptr && g_pd3dSrvDescHeap != nullptr &&
-            ImGui::GetIO().BackendRendererUserData)
+            IsDx12ImGuiBackendActive())
         {
             // std::this_thread::sleep_for(std::chrono::milliseconds(500));
             ImGui_ImplDX12_Shutdown(false);
@@ -207,6 +269,13 @@ static void RenderImGui_DX11(IDXGISwapChain* pSwapChain)
         if (!MenuOverlayBase::IsInited())
             break;
 
+        if (HasForeignImGuiBackendForDx11())
+        {
+            LOG_WARN("MenuOverlayDX11: active ImGui renderer is '{}', not DX11; skipping render",
+                     ActiveImGuiBackendName());
+            break;
+        }
+
         // Draw only when menu activated
         // if (!MenuOverlayBase::IsVisible())
         //    break;
@@ -273,6 +342,13 @@ static void RenderImGui_DX12(IDXGISwapChain* pSwapChainPlain)
 
         if (!MenuOverlayBase::IsInited())
             break;
+
+        if (HasForeignImGuiBackendForDx12())
+        {
+            LOG_WARN("MenuOverlayDX12: active ImGui renderer is '{}', not DX12; skipping render",
+                     ActiveImGuiBackendName());
+            break;
+        }
 
         // Draw only when menu activated
         // if (!MenuOverlayBase::IsVisible())
@@ -576,12 +652,44 @@ void MenuOverlayDx::Present(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT 
         return;
     }
 
-    // On Proton/DXVK and vkd3d-proton the Vulkan overlay draws the menu through the present hook and owns the
-    // process-wide ImGui renderer backend. Initializing DX11/DX12 here as well replaces io.BackendRendererUserData
-    // and crashes the next DX12 present in ImGui_ImplDX12_CreateDeviceObjects (Assetto Corsa Dx11wDx12 fallback).
-    if (MenuOverlayBackendPolicy::UseVulkanOverlay(IdentifyGpu::getPrimaryGpu().usesDxvk,
-                                                   State::Instance().menuOverlayIsVulkan))
+    State::Instance().d3dSwapchainPresented = true;
+
+    // Never touch BackendRendererUserData owned by the Vulkan overlay or another renderer. Using it with
+    // ImGui_ImplDX12_* / ImGui_ImplDX11_* crashes or corrupts the foreign backend.
+    if (HasForeignImGuiBackendForDx())
+    {
+        if (State::Instance().menuOverlayIsVulkan)
+            _vulkanOverlayWaitPresents = 0;
+        static bool loggedForeignBackend = false;
+        if (!loggedForeignBackend)
+        {
+            loggedForeignBackend = true;
+            LOG_WARN("MenuOverlayDx: active ImGui renderer is '{}', not DX11/DX12; skipping DX overlay",
+                     ActiveImGuiBackendName());
+        }
         return;
+    }
+
+    // On Proton/DXVK and vkd3d-proton the Vulkan overlay draws the menu through the present hook and owns the
+    // process-wide ImGui renderer backend, so DX stays out of the way while it initializes/owns the overlay. If
+    // it never initializes or reports failure, allow DX fallback after a bounded deferral. An already active DX
+    // backend is never deferred again, or it would alternate between 120 hidden presents and one rendered frame.
+    auto& state = State::Instance();
+    const bool usesDxvk = IdentifyGpu::getPrimaryGpu().usesDxvk;
+    const bool dxBackendActive = IsDxImGuiBackendActive();
+    if (MenuOverlayBackendPolicy::ShouldDeferToVulkanOverlay(
+            usesDxvk, state.menuOverlayIsVulkan, state.menuOverlayVulkanFailed, _vulkanOverlayWaitPresents,
+            MenuOverlayBackendPolicy::VulkanOverlayFallbackPresents, dxBackendActive))
+    {
+        if (state.menuOverlayIsVulkan)
+            _vulkanOverlayWaitPresents = 0;
+        else if (!state.menuOverlayVulkanFailed &&
+                 _vulkanOverlayWaitPresents < MenuOverlayBackendPolicy::VulkanOverlayFallbackPresents)
+            ++_vulkanOverlayWaitPresents;
+        return;
+    }
+    if (!dxBackendActive)
+        _vulkanOverlayWaitPresents = 0;
 
     if (!ClaimMenuWindow(hWnd))
         return;

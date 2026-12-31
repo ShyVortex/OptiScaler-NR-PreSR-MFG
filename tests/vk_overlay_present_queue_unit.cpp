@@ -127,16 +127,32 @@ static void TestWiring()
     // Menu/FPS drawing delay on the D3D-swapchain + Vulkan-overlay path must only be armed on the Off -> On
     // transition. DLSSG_Dx12::Dispatch calls applyMenuDlssgInterlock every frame there; resetting the delay
     // every frame hides the FPS overlay forever. Native Vulkan DLSS-G keeps the upstream per-frame arming.
+    // The D3D indicator must be persistent: hkvkQueuePresentKHR overwrites swapchainApi with Vulkan for
+    // vkd3d-proton, which made the old swapchainApi test false on every game frame.
     const auto streamline = ReadFile("OptiScaler/hooks/Streamline_Hooks.cpp");
-    CHECK(Has(streamline, "const bool d3dSwapchainVulkanOverlay = state.swapchainApi != API::Vulkan && "
-                          "state.menuOverlayIsVulkan;"));
+    const auto stateHeader = ReadFile("OptiScaler/State.h");
+    const auto vulkanHooks = ReadFile("OptiScaler/hooks/Vulkan_Hooks.cpp");
+    CHECK(Has(stateHeader, "bool d3dSwapchainPresented = false;"));
+    CHECK(Has(vulkanHooks, "if (state.swapchainApi == DX11 || state.swapchainApi == DX12)"));
+    CHECK(Has(vulkanHooks, "state.d3dSwapchainPresented = true;"));
+    CHECK(Has(streamline, "state.d3dSwapchainPresented = true;"));
+    CHECK(Has(streamline, "const bool d3dSwapchainVulkanOverlay = state.menuOverlayIsVulkan && "
+                          "state.d3dSwapchainPresented;"));
     CHECK(Has(streamline, "(!d3dSwapchainVulkanOverlay || state.dlssgLastSetMode == sl::DLSSGMode::eOff)"));
+    CHECK(!Has(streamline, "state.swapchainApi != API::Vulkan && state.menuOverlayIsVulkan"));
     auto armsDelay = [](bool d3dSwapchainVulkanOverlay, bool potentiallyActive, bool menuVisible, bool lastOff)
     { return potentiallyActive && !menuVisible && (!d3dSwapchainVulkanOverlay || lastOff); };
     CHECK(armsDelay(true, true, false, true));   // D3D + Vulkan overlay: Off -> On arms once
     CHECK(!armsDelay(true, true, false, false)); // D3D + Vulkan overlay: still On does not re-arm every frame
     CHECK(armsDelay(false, true, false, false)); // native Vulkan: keeps upstream per-frame arming
     CHECK(armsDelay(false, true, false, true));
+    auto isD3dSwapchainVulkanOverlay = [](bool menuOverlayIsVulkan, bool d3dSwapchainPresented)
+    { return menuOverlayIsVulkan && d3dSwapchainPresented; };
+    // Even after hkvkQueuePresentKHR sets swapchainApi=Vulkan for vkd3d-proton, the persistent D3D flag keeps
+    // the interlock in Off -> On mode.
+    CHECK(isD3dSwapchainVulkanOverlay(true, true));
+    CHECK(!isD3dSwapchainVulkanOverlay(true, false)); // native Vulkan
+    CHECK(!isD3dSwapchainVulkanOverlay(false, true)); // DX fallback, no Vulkan overlay
     CHECK(Has(overlay, "MenuOverlayVkPolicy::SubmitQueueFor(queue, presentFamily, _ImVulkan_Info.Queue"));
     CHECK(Has(overlay, "if (submitChoice == MenuOverlayVkPolicy::SubmitQueue::Skip)"));
     CHECK(Has(overlay, "vkQueueSubmit(submitQueue, 1, &submit_info, fd->Fence)"));
