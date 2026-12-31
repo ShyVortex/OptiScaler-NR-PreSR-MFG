@@ -12,9 +12,14 @@ namespace NrPassBorrowMenu
 {
 
 // selectedPass is 0-based (pass 1 = 0); runPasses is the pass count the run uses; choiceSet means one of this pass's
-// borrow boxes is ticked; runtimeStatus is NrPassBorrow::Status().
-inline std::string StatusText(unsigned selectedPass, unsigned runPasses, bool choiceSet, const char* runtimeStatus)
+// borrow boxes is ticked; runtimeStatus is NrPassBorrow::Status(). unavailable, when non-null and non-empty, is the
+// reason the borrow controls are disabled (native Vulkan or independent resolution), which overrides runtimeStatus
+// so the line never shows a stale "Waiting"/"Borrowing" state. The four-argument form keeps existing callers working.
+inline std::string StatusText(unsigned selectedPass, unsigned runPasses, bool choiceSet, const char* runtimeStatus,
+                              const char* unavailable = nullptr)
 {
+    if (unavailable && *unavailable)
+        return unavailable;
     const auto pass = std::to_string(selectedPass + 1);
     if (selectedPass >= runPasses)
         return "Pass " + pass + " does not run: Passes is " + std::to_string(runPasses) + ". Set Passes to " + pass +

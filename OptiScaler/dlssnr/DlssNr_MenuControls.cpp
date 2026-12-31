@@ -406,7 +406,8 @@ static void RenderPassBorrow(Config* config, unsigned int selectedPass)
     char status[192] {};
     NrPassBorrow::Status(status, sizeof(status));
     const auto text = NrPassBorrowMenu::StatusText(
-        selectedPass, runPasses, pass.borrowTransformer.value_or(false) || pass.borrowBelow.value_or(false), status);
+        selectedPass, runPasses, pass.borrowTransformer.value_or(false) || pass.borrowBelow.value_or(false), status,
+        unavailable);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("%s", text.c_str());
     ImGui::PopStyleColor();

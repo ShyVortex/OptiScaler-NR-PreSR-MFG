@@ -13,6 +13,7 @@
 #include <framegen/nvngx/NvngxFgConfigPolicy.h>
 
 #include <SimpleIni.h>
+#include <limits>
 
 static CSimpleIniA ini;
 
@@ -2505,21 +2506,24 @@ std::optional<uint32_t> Config::readUInt(std::string section, std::string key)
     try
     {
         size_t idx = 0;
-        int result;
+        // std::stoul accepts a leading '-' by wrapping around; reject it so negative values never reach uint32_t.
+        if (s.empty() || s[0] == '-' || s[0] == '+')
+            return std::nullopt;
 
+        unsigned long result;
         // detect hex prefix
         if (s.size() > 2 && (s[0] == '0') && (s[1] == 'x' || s[1] == 'X'))
         {
-            result = std::stoi(s, &idx, 16);
+            result = std::stoul(s, &idx, 16);
         }
         else
         {
-            result = std::stoi(s, &idx, 10);
+            result = std::stoul(s, &idx, 10);
         }
 
-        // ensure we consumed the whole string
-        if (idx == s.size())
-            return result;
+        // ensure we consumed the whole string and it fits uint32_t
+        if (idx == s.size() && result <= std::numeric_limits<uint32_t>::max())
+            return static_cast<uint32_t>(result);
         else
             return std::nullopt;
     }

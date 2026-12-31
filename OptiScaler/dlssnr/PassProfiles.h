@@ -103,8 +103,8 @@ inline BorrowChoice PassBorrow(const Config& cfg, unsigned int pass)
     if (pass == 0 || pass > std::size(cfg.DlssNrPassOverrides) || PassReapplies(cfg, pass))
         return {};
     const auto& extra = cfg.DlssNrPassOverrides[pass - 1];
-    return { extra.borrowTransformer.value_or(false), extra.borrowBelow.value_or(false),
-             extra.borrowLevel.value_or(32u) };
+    const auto level = extra.borrowLevel.value_or(32u);
+    return { extra.borrowTransformer.value_or(false), extra.borrowBelow.value_or(false), level > 32u ? 32u : level };
 }
 
 inline bool PassBorrows(const Config& cfg, unsigned int pass)
